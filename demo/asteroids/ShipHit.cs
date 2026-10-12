@@ -1,0 +1,1 @@
+record ShipHit(Entity Ship);

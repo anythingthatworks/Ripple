@@ -1,0 +1,1 @@
+int Lives = 3;

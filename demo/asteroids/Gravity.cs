@@ -1,0 +1,5 @@
+void Gravity(ref Vector2 Velocity, [Previous] in Vector2 Position)
+{ 
+    var center = new Vector2(ScreenWidth/2f, ScreenHeight/2f);
+    Velocity += BlackHolePull(Position, center, BlackHoleMass) * DeltaTime;
+}

@@ -1,0 +1,230 @@
+using System.Numerics;
+using Ripple.Builtins;
+using Ripple.Core;
+using Ripple.Runtime;
+
+namespace Ripple.Tests;
+
+/// <summary>A temporary copy of the demo, so tests can edit fragments on disk.</summary>
+public sealed class DemoCopy : IDisposable
+{
+    public string Directory { get; } = System.IO.Directory.CreateTempSubdirectory("ripple-reload-").FullName;
+
+    public DemoCopy()
+    {
+        foreach (var file in System.IO.Directory.GetFiles(Demo.Directory, "*.cs"))
+            File.Copy(file, System.IO.Path.Combine(Directory, System.IO.Path.GetFileName(file)));
+    }
+
+    public string Path(string fragment) => System.IO.Path.Combine(Directory, fragment + ".cs");
+
+    public void Edit(string fragment, string from, string to)
+    {
+        var text = File.ReadAllText(Path(fragment));
+        Assert.Contains(from, text);
+        File.WriteAllText(Path(fragment), text.Replace(from, to));
+    }
+
+    public void Write(string fragment, string text) => File.WriteAllText(Path(fragment), text);
+
+    public void Dispose()
+    {
+        try { System.IO.Directory.Delete(Directory, true); } catch (IOException) { }
+    }
+}
+
+/// <summary>M6: hot reload with state preservation and error recovery.</summary>
+public class HotReloadTests
+{
+    private static ProgramHost Load(DemoCopy demo) =>
+        ProgramHost.Load(demo.Directory, new RuntimeOptions { RunSeed = 3, ThrowOnListenerError = true });
+
+    /// <summary>Speed gained in one frame of thrust from rest: thrust * dt, then one frame of drag.</summary>
+    private static float Expected(float thrust) => thrust / 60f * (1 - 0.6f / 60f);
+
+    private static object? Prop(object o, string name) => o.GetType().GetProperty(name)!.GetValue(o);
+
+    /// <summary>The ship's speed gained over one frame of thrust. Gravity is off, so only the thrust counts.</summary>
+    private static float ThrustGain(RippleRuntime rt)
+    {
+        rt.WithoutGravity();
+        var ship = rt.TheShip();
+        rt.SetComponentJson("Velocity", ship, """{"X":0,"Y":0}""");
+        rt.Frame(Key.Up);
+        return rt.GetComponent<Vector2>("Velocity", ship).Length();
+    }
+
+    [Fact]
+    public void ChangingThrustTakesEffectAndStateIsPreserved()
+    {
+        using var demo = new DemoCopy();
+        using var host = Load(demo);
+        var rt = host.Runtime;
+        rt.Frames(30);
+        var before = ThrustGain(rt);
+        Assert.Equal(Expected(250), before, 3);
+
+        rt.SetGlobal("Score", 1234);
+        var ship = rt.TheShip();
+        rt.SetComponentJson("Velocity", ship, """{"X":0,"Y":0}"""); // at rest, so the position must survive the swap unchanged
+        var shipPosition = rt.PositionOf(ship);
+        var asteroids = rt.EntitiesWith("AsteroidSize").ToList();
+        var sizes = rt.AsteroidSizes();
+        var oldProgram = rt.Program;
+
+        demo.Edit("ShipControl", "const float Thrust = 250f;", "const float Thrust = 1000f;");
+        var result = host.Reload();
+        Assert.True(result.Success, string.Join("\n", result.Diagnostics));
+        Assert.True(rt.HasPendingSwap);
+
+        // The swap happens at the next frame boundary; state carries over.
+        rt.Frame();
+        Assert.NotSame(oldProgram, rt.Program);
+        Assert.Equal(1234, rt.GetGlobal<int>("Score"));
+        Assert.Equal(ship, rt.TheShip());
+        Assert.Equal(shipPosition, rt.PositionOf(ship));      // ship was at rest: velocity zeroed above
+        Assert.Equal(asteroids, rt.EntitiesWith("AsteroidSize"));
+        Assert.Equal(sizes, rt.AsteroidSizes());               // enum values migrated to the new assembly's type
+        Assert.Equal(3, rt.GetGlobal<int>("Lives"));
+
+        var after = ThrustGain(rt);
+        Assert.Equal(Expected(1000), after, 3);
+        Assert.Empty(rt.RuntimeDiagnostics);
+    }
+
+    [Fact]
+    public void CompileErrorKeepsTheOldCodeRunning()
+    {
+        using var demo = new DemoCopy();
+        using var host = Load(demo);
+        var rt = host.Runtime;
+        rt.Frames(10);
+        rt.SetGlobal("Score", 77);
+        var oldProgram = rt.Program;
+
+        demo.Edit("ShipControl", "const float Thrust = 250f;", "const float Thrust = 250f +;");
+        var result = host.Reload();
+        Assert.False(result.Success);
+        var error = Assert.Single(result.Diagnostics, d => d.IsError && d.Fragment == "ShipControl");
+        Assert.True(error.Line > 0);
+        Assert.Contains(host.AllDiagnostics, d => d.Fragment == "ShipControl");
+        Assert.False(rt.HasPendingSwap);
+
+        rt.Frames(5);
+        Assert.Same(oldProgram, rt.Program);
+        Assert.Equal(Expected(250), ThrustGain(rt), 3);          // still the old behavior
+        Assert.Equal(77, rt.GetGlobal<int>("Score"));
+
+        // Fixing the error reloads normally.
+        demo.Edit("ShipControl", "const float Thrust = 250f +;", "const float Thrust = 500f;");
+        Assert.True(host.Reload().Success);
+        rt.Frame();
+        Assert.Equal(Expected(500), ThrustGain(rt), 3);
+        Assert.DoesNotContain(host.AllDiagnostics, d => d.IsError);
+    }
+
+    [Fact]
+    public void RuleViolationIsReportedLikeACompileError()
+    {
+        using var demo = new DemoCopy();
+        using var host = Load(demo);
+        host.Runtime.Frames(3);
+        demo.Edit("Wrap", "Vector2 Wrap(Vector2 p, int width, int height)\n{", "Vector2 Wrap(Vector2 p, int width, int height)\n{\n    _ = Score;");
+        var result = host.Reload();
+        Assert.False(result.Success);
+        Assert.Contains(result.Diagnostics, d => d.Code == Codes.ImpureHelper && d.Fragment == "Wrap");
+    }
+
+    [Fact]
+    public void ChangedRecordShapeIsMigrated()
+    {
+        using var demo = new DemoCopy();
+        using var host = Load(demo);
+        var rt = host.Runtime;
+        rt.Frames(10);
+        var ship = rt.TheShip();
+        var invulnerable = (float)Prop(rt.GetComponent("Ship", ship)!, "Invulnerable")!;
+
+        demo.Write("ShipInfo", "record struct ShipInfo(float Invulnerable, int Flashes = 0);\n");
+        Assert.True(host.Reload().Success);
+        rt.Frame();
+
+        var info = rt.GetComponent("Ship", ship)!;
+        Assert.Equal(rt.Program.FindType("ShipInfo"), info.GetType());
+        Assert.Equal(invulnerable - 1f / 60f, (float)Prop(info, "Invulnerable")!, 3);
+        Assert.Equal(0, (int)Prop(info, "Flashes")!);
+    }
+
+    [Fact]
+    public void NewVariablesAreInitialized_RemovedDropped_RetypedReinitializedWithWarning()
+    {
+        using var demo = new DemoCopy();
+        using var host = Load(demo);
+        var rt = host.Runtime;
+        rt.Frames(5);
+        rt.SetGlobal("Score", 50);
+        rt.SetGlobal("Wave", 9);
+
+        demo.Write("Bonus", "int Bonus = 7;\n");
+        demo.Write("BonusScore", "void BonusScore()\n{\n    if (Keys.Pressed(Key.B)) Score += Bonus;\n}\n");
+        demo.Edit("Wave", "int Wave = 0;", "long Wave = 0;");
+        demo.Edit("DrawHud", "for (var i = 0; i < Lives; i++)", "for (var i = 0; i < Lives; i++) // unchanged");
+        Assert.True(host.Reload().Success);
+        rt.Frame();
+
+        Assert.Equal(7, rt.GetGlobal<int>("Bonus"));
+        Assert.Equal(50, rt.GetGlobal<int>("Score"));
+        Assert.IsType<long>(rt.GetGlobal("Wave"));
+        var warning = Assert.Single(rt.RuntimeDiagnostics, d => d.Code == Codes.TypeChangedOnReload);
+        Assert.Equal("Wave", warning.Fragment);
+        Assert.Equal(Severity.Warning, warning.Severity);
+        rt.Frame(Key.B);
+        Assert.Equal(57, rt.GetGlobal<int>("Score"));
+
+        File.Delete(demo.Path("BonusScore"));
+        File.Delete(demo.Path("Bonus"));
+        Assert.True(host.Reload().Success);
+        rt.Frame();
+        Assert.False(rt.State.Globals.ContainsKey("Bonus"));
+    }
+
+    [Fact]
+    public void FailingInitializerKeepsTheOldProgram()
+    {
+        using var demo = new DemoCopy();
+        using var host = Load(demo);
+        var rt = host.Runtime;
+        rt.Frames(5);
+        rt.SetGlobal("Score", 99);
+        var oldProgram = rt.Program;
+
+        demo.Write("Boom", "int Boom = 1 / Zero();\n");
+        demo.Write("Zero", "int Zero() => 0;\n");
+        Assert.True(host.Reload().Success);     // compiles fine; fails when binding state
+        rt.Frame();
+        Assert.Same(oldProgram, rt.Program);
+        Assert.Contains(rt.RuntimeDiagnostics, d => d.Code == Codes.ReloadFailed);
+        Assert.Equal(99, rt.GetGlobal<int>("Score"));
+        rt.Frames(3);
+        Assert.Equal(3, rt.GetGlobal<int>("Lives"));
+    }
+
+    [Fact]
+    public async Task FileWatcherReloadsAutomatically()
+    {
+        using var demo = new DemoCopy();
+        using var host = Load(demo);
+        var rt = host.Runtime;
+        rt.Frames(5);
+        var reloaded = new TaskCompletionSource<ReloadResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.Reloaded += r => reloaded.TrySetResult(r);
+        host.StartWatching(debounceMs: 50);
+
+        demo.Edit("ShipControl", "const float Thrust = 250f;", "const float Thrust = 750f;");
+        var finished = await Task.WhenAny(reloaded.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+        Assert.Same(reloaded.Task, finished);
+        Assert.True((await reloaded.Task).Success);
+        rt.Frame();
+        Assert.Equal(Expected(750), ThrustGain(rt), 3);
+    }
+}

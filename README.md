@@ -1,0 +1,97 @@
+# Ripple
+
+A programming paradigm and tool in which a program has no structure except the data flow between its
+variables. A program is a flat directory of C# fragments: variables, listeners that read and write them,
+and pure helpers. Execution order, triggering, and how you navigate the code are all derived from the
+read/write graph. See [SPEC.md](SPEC.md) for the language, [DECISIONS.md](DECISIONS.md) for interpretation
+choices, and [PROGRESS.md](PROGRESS.md) for status.
+
+```csharp
+// Score.cs
+int Score = 0;
+
+// ScoreOnHit.cs: runs when AsteroidHits changes
+void ScoreOnHit()
+{
+    foreach (var hit in AsteroidHits)
+        Score += Points(hit.Size);
+}
+
+// Integrate.cs: runs once per entity with a Position and a Velocity
+void Integrate(ref Vector2 Position, in Vector2 Velocity)
+{
+    Position += Velocity * DeltaTime;
+}
+```
+
+## Usage
+
+Requires the .NET 10 SDK.
+
+```bash
+dotnet build
+dotnet test
+```
+
+Play the demo (arrow keys to steer and thrust, Space to fire, Enter to restart after game over):
+
+```bash
+dotnet run --project src/Ripple.Cli -- run demo/asteroids
+```
+
+The visual editor at http://localhost:5050 shows the read/write graph with live activity (heat, moving read/write
+markers). You can pause and step frames (F8, F10), inspect any of the last 600 frames in execution order and replay
+it, and see the source lines behind every connection. Edit a function and save, and the game picks up the change
+without losing state. See [EDITOR_SPEC.md](EDITOR_SPEC.md).
+
+The code panel knows the language (see [CODE_EDITING_SPEC.md](CODE_EDITING_SPEC.md)):
+- completion that leaves out what the rules reject and shows live values;
+- parameter hints, and hovers with each name's live state, writers and readers;
+- errors as you type, with a strip that says what saving would do to the graph;
+- go to definition (F12), find references (Shift+F12), go to any declaration (Ctrl+P), show in graph (Alt+G);
+- rename that keeps running state (F2);
+- quick fixes, such as breaking a cycle with `Previous`, and extracting an expression into a helper (Ctrl+.);
+- formatting (Shift+Alt+F), optionally on save.
+
+```bash
+dotnet run --project src/Ripple.Cli -- run demo/asteroids --editor
+```
+
+The runtime remembers the last 10 seconds (see [HISTORY_SPEC.md](HISTORY_SPEC.md)):
+- The transport bar pauses, steps back and forward (Shift+F10, F10), jumps to the oldest frame or back to live
+  (Home, End), and slows time to ½×, ¼× or ⅒× (`[`, `]`).
+- The frame strip is a scrubber, and the game window shows each past frame.
+- Edit code while scrubbed back and press Play: the recorded input replays with the new code, and the strip marks
+  where the new timeline diverges.
+- Loop the whole saved timeline (L) while you edit.
+- Click into the game window to take control again.
+- Replay any frame listener by listener with real values.
+- Ask "why is Score 290?" (W, or the Why links): the Why tab follows the answer back through listeners, frames and
+  entities to the input that started it.
+
+Randomness is `Chaos(keys)`: a pure function of keys from the game's own logic. A change to one random value leaves
+the others alone, and replays match exactly. `RunSeed` is the run's only real entropy: random for each windowed run,
+0 headless, and set with `--run-seed N`.
+
+Other commands:
+
+```bash
+dotnet run --project src/Ripple.Cli -- graph demo/asteroids
+dotnet run --project src/Ripple.Cli -- check demo/asteroids
+dotnet run --project src/Ripple.Cli -- run demo/asteroids --headless --frames 600 --input script.json --dump-state out.json
+dotnet run --project src/Ripple.Cli -- run demo/asteroids --frames 300 --screenshot-every 60 --screenshot-dir shots
+```
+
+## Layout
+
+| Project | Contents |
+|---|---|
+| `src/Ripple.Builtins` | Types that programs compile against: `Entity`, `Component<T>`, `Event<T>`, `InputState`, `Color`, `ProgramBase` (built-ins) |
+| `src/Ripple.Core` | Fragment loading, analyzer, graph, ordering, diagnostics |
+| `src/Ripple.Compiler` | Rewriter, generated glue, in-memory compilation, collectible load contexts |
+| `src/Ripple.Runtime` | State store, entities, scheduler, hot reload host, Raylib host, input scripts, state dumps, history (snapshots, tape, cursor, loops), sandbox replays, why chains |
+| `src/Ripple.Language` | Code intelligence over Roslyn: completion, hovers, live diagnostics, graph preview, navigation, rename, quick fixes, formatting |
+| `src/Ripple.Editor` | ASP.NET backend and the single-page editor (`wwwroot`, embedded) |
+| `src/Ripple.Cli` | The `ripple` command |
+| `tests/Ripple.Tests` | Analyzer, runtime, host, demo, hot reload, editor and language service tests |
+| `demo/asteroids` | The demo program |

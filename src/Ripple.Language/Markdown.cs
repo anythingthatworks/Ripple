@@ -1,0 +1,93 @@
+using System.Collections.Immutable;
+using System.Text;
+using System.Xml.Linq;
+using Microsoft.CodeAnalysis;
+
+namespace Ripple.Language;
+
+internal static class Markdown
+{
+    /// <summary>Roslyn's tagged text as markdown: the first line (the signature) as C# code, the rest as prose.</summary>
+    public static string FromTaggedText(ImmutableArray<TaggedText> parts)
+    {
+        var lines = new List<string>();
+        var current = new StringBuilder();
+        foreach (var part in parts)
+        {
+            if (part.Tag == TextTags.LineBreak)
+            {
+                lines.Add(current.ToString());
+                current.Clear();
+            }
+            else current.Append(part.Text);
+        }
+        lines.Add(current.ToString());
+        var first = lines.FindIndex(l => l.Trim().Length > 0);
+        if (first < 0) return "";
+        var sb = new StringBuilder();
+        sb.Append(Code(lines[first]));
+        var rest = string.Join("\n", lines.Skip(first + 1)).Trim();
+        if (rest.Length > 0) sb.Append("\n\n").Append(Escape(rest));
+        return sb.ToString();
+    }
+
+    public static string Code(string code) => $"```csharp\n{code.Trim()}\n```";
+
+    public static string Escape(string text) =>
+        text.Replace("\\", "\\\\").Replace("*", "\\*").Replace("_", "\\_").Replace("<", "&lt;").Replace(">", "&gt;");
+
+    /// <summary>A link to a program declaration; the editor opens <c>ripple:/Name.cs</c> links in the code panel.</summary>
+    public static string Link(string name) => $"[{name}](ripple:/{name}.cs)";
+
+    public static string Links(IEnumerable<string> names)
+    {
+        var list = names.Distinct().OrderBy(n => n, StringComparer.Ordinal).Select(Link).ToList();
+        return list.Count == 0 ? "none" : string.Join(", ", list);
+    }
+
+    /// <summary>The summary and parameter docs of a symbol's XML documentation comment.</summary>
+    public static (string Summary, IReadOnlyDictionary<string, string> Parameters) Documentation(ISymbol symbol)
+    {
+        var xml = symbol.GetDocumentationCommentXml(expandIncludes: false);
+        if (string.IsNullOrWhiteSpace(xml)) return ("", new Dictionary<string, string>());
+        try
+        {
+            var doc = XElement.Parse(xml.Trim().StartsWith("<member", StringComparison.Ordinal) ? xml : $"<member>{xml}</member>");
+            var summary = Collapse(doc.Element("summary"));
+            var parameters = doc.Elements("param")
+                .Where(p => p.Attribute("name") is not null)
+                .ToDictionary(p => p.Attribute("name")!.Value, Collapse, StringComparer.Ordinal);
+            return (summary, parameters);
+        }
+        catch (System.Xml.XmlException)
+        {
+            return ("", new Dictionary<string, string>());
+        }
+    }
+
+    private static string Collapse(XElement? element)
+    {
+        if (element is null) return "";
+        var sb = new StringBuilder();
+        foreach (var node in element.Nodes())
+        {
+            sb.Append(node switch
+            {
+                XText t => t.Value,
+                XElement { Name.LocalName: "c" or "code" } c => $"`{c.Value}`",
+                XElement { Name.LocalName: "see" or "seealso" } see => $"`{ShortRef(see.Attribute("cref")?.Value ?? see.Attribute("langword")?.Value ?? see.Value)}`",
+                XElement { Name.LocalName: "paramref" or "typeparamref" } r => $"`{r.Attribute("name")?.Value}`",
+                XElement e => e.Value,
+                _ => "",
+            });
+        }
+        return string.Join(" ", sb.ToString().Split((char[])[' ', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private static string ShortRef(string cref)
+    {
+        var name = cref.Contains(':') ? cref[(cref.IndexOf(':') + 1)..] : cref;
+        name = name.Split('(')[0];
+        return name.Contains('.') ? name[(name.LastIndexOf('.') + 1)..] : name;
+    }
+}

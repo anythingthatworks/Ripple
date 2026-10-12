@@ -1,0 +1,202 @@
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Ripple.Core;
+using Ripple.Runtime;
+
+namespace Ripple.Editor;
+
+/// <summary>
+/// One WebSocket client of <c>/api/live</c>. About ten times a second the server sends what happened since the
+/// previous message: which listeners ran (and how long they took), which variables each listener changed, the
+/// frame durations, an aggregate for every variable, the subscribed values, and the diagnostics. A
+/// <c>graphChanged</c> notice follows every reload. The client sends <c>{ "subscribe": ["Score", ...] }</c> to
+/// receive full values for specific variables.
+/// </summary>
+/// <summary>What ran in one frame, for frame-accurate pulses in the editor.</summary>
+internal sealed record FrameActivity(long Frame, string[] Ran, string[] Writes);
+
+internal sealed class LiveSession(ProgramHost host, WebSocket socket)
+{
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+    /// <summary>Activity accumulated between two messages. Guarded by <see cref="_gate"/>.</summary>
+    private sealed class Window
+    {
+        public readonly Dictionary<string, int> Runs = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, double> DurationMs = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, Dictionary<string, long>> Changes = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, int> VariableChanges = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, int> EventsEmitted = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, int> Entities = new(StringComparer.Ordinal);
+        public readonly List<FrameSummary> FrameDurations = [];
+        /// <summary>Per frame: which listeners ran and which (listener, variable) writes changed something.</summary>
+        public readonly List<FrameActivity> Timeline = [];
+        public long Frame = -1;
+    }
+
+    private readonly object _gate = new();
+    private readonly HashSet<string> _subscribed = new(StringComparer.Ordinal);
+    private Window _window = new();
+
+    public async Task RunAsync(CancellationToken cancellation)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        host.Runtime.FrameCompleted += OnFrame;
+        try
+        {
+            var receive = ReceiveLoop(cts.Token);
+            var send = SendLoop(cts.Token);
+            await Task.WhenAny(receive, send);
+            await cts.CancelAsync();
+            try { await Task.WhenAll(receive, send); } catch (OperationCanceledException) { } catch (WebSocketException) { }
+        }
+        finally
+        {
+            host.Runtime.FrameCompleted -= OnFrame;
+        }
+
+        if (socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
+        {
+            try { await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye", CancellationToken.None); }
+            catch (WebSocketException) { }
+        }
+    }
+
+    /// <summary>Runs on the game thread under the runtime lock, so it only copies counts.</summary>
+    private void OnFrame(FrameReport report)
+    {
+        lock (_gate)
+        {
+            var w = _window;
+            w.Frame = report.Frame;
+            foreach (var v in report.Changed) w.VariableChanges[v] = w.VariableChanges.GetValueOrDefault(v) + 1;
+            if (report.Trace is not { } trace)
+            {
+                foreach (var name in report.Ran) w.Runs[name] = w.Runs.GetValueOrDefault(name) + 1;
+                return;
+            }
+
+            w.FrameDurations.Add(new FrameSummary(trace.Frame, trace.DurationMs));
+            w.Timeline.Add(new FrameActivity(trace.Frame,
+                trace.Listeners.Select(r => r.Name).ToArray(),
+                trace.Listeners.SelectMany(r => r.Changed.Keys.Select(v => $"{r.Name}|{v}")).ToArray()));
+            foreach (var run in trace.Listeners)
+            {
+                w.Runs[run.Name] = w.Runs.GetValueOrDefault(run.Name) + 1;
+                w.DurationMs[run.Name] = w.DurationMs.GetValueOrDefault(run.Name) + run.DurationMs;
+                if (run.Entities is { } n) w.Entities[run.Name] = n;
+                if (run.Changed.Count == 0) continue;
+                if (!w.Changes.TryGetValue(run.Name, out var changes)) w.Changes[run.Name] = changes = new(StringComparer.Ordinal);
+                foreach (var (variable, count) in run.Changed) changes[variable] = changes.GetValueOrDefault(variable) + count;
+            }
+            foreach (var (name, count) in trace.EndOfFrame.EventsEmitted)
+                w.EventsEmitted[name] = w.EventsEmitted.GetValueOrDefault(name) + count;
+        }
+    }
+
+    private async Task ReceiveLoop(CancellationToken cancellation)
+    {
+        var buffer = new byte[16 * 1024];
+        var message = new MemoryStream();
+        while (!cancellation.IsCancellationRequested && socket.State == WebSocketState.Open)
+        {
+            var result = await socket.ReceiveAsync(buffer, cancellation);
+            if (result.MessageType == WebSocketMessageType.Close) return;
+            message.Write(buffer, 0, result.Count);
+            if (!result.EndOfMessage) continue;
+
+            try
+            {
+                var json = JsonNode.Parse(message.ToArray());
+                if (json?["subscribe"] is JsonArray names)
+                {
+                    lock (_gate)
+                    {
+                        _subscribed.Clear();
+                        foreach (var n in names) if (n?.GetValue<string>() is { } s) _subscribed.Add(s);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException) { /* ignore malformed client messages */ }
+            message.SetLength(0);
+        }
+    }
+
+    private async Task SendLoop(CancellationToken cancellation)
+    {
+        var lastVersion = host.Version;
+        var hello = HistoryRoutes.Status(host.Runtime);
+        hello["type"] = "hello";
+        hello["version"] = host.Version;
+        await Send(hello, cancellation);
+        while (!cancellation.IsCancellationRequested && socket.State == WebSocketState.Open)
+        {
+            await Task.Delay(100, cancellation);
+
+            if (host.Version != lastVersion)
+            {
+                lastVersion = host.Version;
+                await Send(new JsonObject { ["type"] = "graphChanged", ["version"] = lastVersion }, cancellation);
+            }
+
+            Window w;
+            string[] subscribed;
+            lock (_gate)
+            {
+                w = _window;
+                _window = new Window();
+                subscribed = _subscribed.ToArray();
+            }
+            await Send(BuildMessage(w, subscribed), cancellation);
+        }
+    }
+
+    private JsonObject BuildMessage(Window w, string[] subscribed)
+    {
+        var runtime = host.Runtime;
+
+        var values = new JsonObject();
+        foreach (var name in subscribed) values[name] = runtime.VariableJson(name);
+
+        var aggregates = new JsonObject();
+        foreach (var node in host.LatestAnalysis.Graph.Nodes.Where(n => NodeKinds.IsVariable(n.Kind)))
+            aggregates[node.Id] = node.Kind == NodeKinds.Event ? w.EventsEmitted.GetValueOrDefault(node.Id) : runtime.AggregateJson(node.Id);
+
+        var durations = new JsonObject();
+        foreach (var (name, total) in w.DurationMs) durations[name] = total / Math.Max(1, w.Runs.GetValueOrDefault(name));
+
+        var message = new JsonObject
+        {
+            ["type"] = "live",
+            ["paused"] = runtime.Paused,
+            // The latest completed frame (or the next frame to run if nothing ran since the last message).
+            ["frame"] = w.Frame >= 0 ? w.Frame : runtime.FrameCount - 1,
+            ["frames"] = w.FrameDurations.Count,
+            ["runs"] = ToNode(w.Runs),
+            ["durations"] = durations,
+            ["changes"] = ToNode(w.Changes),
+            ["variableChanges"] = ToNode(w.VariableChanges),
+            ["entities"] = ToNode(w.Entities),
+            ["frameDurations"] = ToNode(w.FrameDurations),
+            // Frame by frame, so the editor can pulse each pathway once per frame it fired.
+            ["timeline"] = ToNode(w.Timeline),
+            ["aggregates"] = aggregates,
+            ["values"] = values,
+            // Kept for older clients: the listeners that ran, by name.
+            ["ran"] = new JsonArray(w.Runs.Keys.Order(StringComparer.Ordinal).Select(r => (JsonNode)r).ToArray()),
+            ["changed"] = new JsonArray(w.VariableChanges.Keys.Order(StringComparer.Ordinal).Select(c => (JsonNode)c).ToArray()),
+            ["diagnostics"] = ToNode(host.AllDiagnostics.Select(DiagnosticDto.From)),
+        };
+        // The transport (HISTORY_SPEC H7): mode, cursor, head, speed, loop and divergence.
+        foreach (var (key, value) in HistoryRoutes.Status(runtime))
+            if (key is not ("paused" or "frame")) message[key] = value?.DeepClone();
+        return message;
+    }
+
+    private static JsonNode? ToNode<T>(T value) => JsonSerializer.SerializeToNode(value, JsonOptions);
+
+    private Task Send(JsonNode message, CancellationToken cancellation) =>
+        socket.SendAsync(Encoding.UTF8.GetBytes(message.ToJsonString()), WebSocketMessageType.Text, true, cancellation);
+}

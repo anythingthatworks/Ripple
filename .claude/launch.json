@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "asteroids-editor",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "src/Ripple.Cli", "-p:OutDir=../../artifacts/preview/", "--", "run", "demo/asteroids", "--headless", "--editor", "--port", "5050"],
+      "port": 5050,
+      "autoPort": false
+    }
+  ]
+}

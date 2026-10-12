@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Ripple.Builtins/Ripple.Builtins.csproj" />
+    <Project Path="src/Ripple.Cli/Ripple.Cli.csproj" />
+    <Project Path="src/Ripple.Compiler/Ripple.Compiler.csproj" />
+    <Project Path="src/Ripple.Core/Ripple.Core.csproj" />
+    <Project Path="src/Ripple.Editor/Ripple.Editor.csproj" />
+    <Project Path="src/Ripple.Language/Ripple.Language.csproj" />
+    <Project Path="src/Ripple.Runtime/Ripple.Runtime.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Ripple.Tests/Ripple.Tests.csproj" />
+  </Folder>
+</Solution>

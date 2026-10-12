@@ -1,0 +1,1 @@
+Event<AsteroidHit> AsteroidHits;

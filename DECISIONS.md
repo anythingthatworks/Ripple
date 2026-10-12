@@ -769,3 +769,9 @@ written line (the line highlight showed).
   Replay chain are removed. The graph always shows the program as it is now, paused, playing back slowly or live,
   and the only controls are the timeline bar's. The frame detail below the strip follows the cursor.
   `POST /api/frames/{n}/replay` and the sandbox remain, and the why chain uses them.
+
+**D75. Cable colors and shapes (requested after D74).** The warm-forward / cool-backward split and the square-versus-round
+distinction are gone. Every line has rounded corners, and cables take their colors from 16 hues evenly spaced around
+the color wheel (`--hue-0..15`). They are handed out in a stride of 5, so neighboring cables differ. Lines that bring
+last frame's data back are still routed around the columns, and `Previous` reads stay dashed. The legend no longer
+describes the old split.

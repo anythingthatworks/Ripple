@@ -187,9 +187,9 @@ function showToast(text) {
 //  - variables only: variable nodes joined by function lines (a function is a narrow bar: its inputs enter on
 //    the left and its outputs leave on the right);
 //  - both: functions and variables as nodes, joined by read and write edges.
-// Each node appears once. Lines inside one frame run forward and are square; lines that bring last frame's data
-// back (a later writer, a Previous read, entities spawned last frame, a function's own carried state) are round and
-// glow blue.
+// Each node appears once. Every line has rounded corners and its own color from the whole spectrum; lines that bring
+// last frame's data back (a later writer, a Previous read, entities spawned last frame, a function's own carried
+// state) are routed around the columns.
 //
 // Navigation: one node is always selected (inspected). The view shows what is within N degrees of it along control
 // flow, one column per degree (N degrees = 2N + 1 columns: upstream left, downstream right); the wheel, +/- and the
@@ -629,7 +629,8 @@ const TRACK = 8;          // spacing between parallel cables
 const CHANNEL_PAD = 20;   // room between a column of blocks and its nearest cable
 const TRAY_GAP = 22;      // distance from the blocks to the innermost return cable
 const CLEARANCE = 9;      // how close a cable may pass a block
-const PALETTE_SIZE = 8;   // --warm-0..7 and --cool-0..7
+const PALETTE_SIZE = 16;  // --hue-0..15, evenly around the color wheel
+const HUE_STRIDE = 5;      // consecutive cables step 5 of 16 around the wheel, so neighbors look different
 
 /**
  * Order of the vertical runs in one channel, left to right, that crosses least. A run joins horizontal stubs that
@@ -839,14 +840,14 @@ function routeCables(nodes, links) {
     l.points = simplifyPolyline(pts);
   }
 
-  // Colors: one per variable (or per function, in the variables view), warm forward and cool backward, handed out
-  // column by column, top to bottom, so neighboring cables differ.
+  // Colors: one per variable (or per function, in the variables view), from the whole spectrum, handed out column by
+  // column, top to bottom, so neighboring cables differ.
   const tones = new Map();
-  let warm = 0, cool = 0;
+  let next = 0;
   for (const net of [...nets.values()].sort((a, b) => a.s - b.s || a.y1 - b.y1)) {
     for (const l of net.links) {
-      const id = `${l.back}|${l.via ?? net.key}`;
-      if (!tones.has(id)) tones.set(id, l.back ? `cool-${cool++ % PALETTE_SIZE}` : `warm-${warm++ % PALETTE_SIZE}`);
+      const id = l.via ?? net.key;
+      if (!tones.has(id)) tones.set(id, `hue-${(next++ * HUE_STRIDE) % PALETTE_SIZE}`);
       l.tone = tones.get(id);
     }
   }
@@ -870,7 +871,6 @@ function simplifyPolyline(pts) {
   return out;
 }
 
-const squarePath = (pts) => `M${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' L')}`;
 
 /** The same corners, rounded. */
 function roundedPath(pts, radius = 7) {
@@ -996,10 +996,10 @@ function drawView(plan, options = {}) {
   const focused = (l) => l.from === plan.center || l.to === plan.center;
   [...links].sort((p, q) => focused(p) - focused(q)).forEach((l) => {
     const a = nodes.get(l.from);
-    // Routed by routeCables: square within a frame, rounded corners for last frame's data.
-    const d = l.back ? roundedPath(l.points) : squarePath(l.points);
+    // Routed by routeCables; every line has rounded corners.
+    const d = roundedPath(l.points);
     $('edges').append(svgEl('path', { class: 'link-casing', d }));
-    const path = svgEl('path', { class: `edge link ${l.kind} ${l.back ? 'backward' : 'forward'} ${focused(l) ? 'focus' : 'context'}`, d });
+    const path = svgEl('path', { class: `edge link ${l.kind} ${focused(l) ? 'focus' : 'context'}`, d });
     path.dataset.tone = l.tone;
     path.style.setProperty('--c', `var(--${l.tone})`);
     if (l.init) path.classList.add('spawn-init');
@@ -1113,7 +1113,7 @@ function showVariableTooltip(variable, event, link) {
   rows.push(['changes/s', formatRate(rateOf(variable))]);
   rows.push(['written by', writers.join(', ') || (n.kind === 'builtin' ? 'the runtime' : '—')]);
   rows.push(['read by', readers.join(', ') || '—']);
-  if (link?.cross) rows.push(['this line', 'carries last frame’s value back (round, blue)']);
+  if (link?.cross) rows.push(['this line', 'carries last frame’s value back']);
   if (n.multiWriter) rows.push(['note', '⚠ written by more than one function']);
   fillTooltip(variable, rows, event);
 }
@@ -1545,7 +1545,7 @@ function pulse(id, now) {
 //  - each firing sets a flash that fades in ~180 ms, so a pathway that fires now and then visibly blinks at that rate;
 //  - each firing also adds heat that cools over ~900 ms, so a pathway firing every frame builds up a bright, steady
 //    glow (at 60 fps the flashes fuse into it).
-// Every cable has its own color, warm for forward and cool for last frame's data. Idle cables are faint; firing
+// Every cable has its own color from the whole spectrum. Idle cables are faint; firing
 // brings a cable up to full strength, and a steady glow warms it a little toward white.
 // With reduced motion there are no flashes, only the slowly changing heat.
 
@@ -1566,13 +1566,13 @@ function parseColor(c) {
 function readGlowStops() {
   glowTones = { hot: parseColor(css('--glow-hot')) };
   for (let i = 0; i < PALETTE_SIZE; i++)
-    for (const family of ['warm', 'cool']) glowTones[`${family}-${i}`] = parseColor(css(`--${family}-${i}`));
+    glowTones[`hue-${i}`] = parseColor(css(`--hue-${i}`));
 }
 
 /** A cable's own color, a little whiter as it glows steadily. */
 function glowColor(b, tone) {
   if (!glowTones) readGlowStops();
-  const base = glowTones[tone] ?? glowTones['warm-0'];
+  const base = glowTones[tone] ?? glowTones['hue-0'];
   const t = Math.max(0, (b - 0.6) / 0.4) * 0.35; // the hue stays recognizable at full glow
   return `rgb(${base.map((x, i) => Math.round(x + (glowTones.hot[i] - x) * t)).join(',')})`;
 }

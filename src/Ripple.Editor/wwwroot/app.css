@@ -358,20 +358,20 @@ body.mode-flow .graph-only, body.mode-graph .flow-only { display: none !importan
 
 /* ------------------------------------------------------------------ inspection, glow, navigation */
 :root {
-  /* Cable colors: distinct warm hues for lines within a frame, distinct cool hues for last frame's data.
+  /* Cable colors: 16 hues evenly around the color wheel; cables take them in a stride so neighbors differ.
      A steady glow runs a cable toward --glow-hot. */
-  --warm-0: #ff5a4e; --warm-1: #ffa630; --warm-2: #ffd23f; --warm-3: #ff7aa2;
-  --warm-4: #e07a5f; --warm-5: #f5cb8c; --warm-6: #ff4f9a; --warm-7: #c8a03c;
-  --cool-0: #4cc9f0; --cool-1: #4d7cff; --cool-2: #5ee6a8; --cool-3: #9b8cff;
-  --cool-4: #2ec4b6; --cool-5: #7fb2ff; --cool-6: #c084fc; --cool-7: #6c63ff;
+  --hue-0: hsl(0 85% 62%); --hue-1: hsl(22 85% 62%); --hue-2: hsl(45 85% 62%); --hue-3: hsl(67 85% 62%);
+  --hue-4: hsl(90 85% 62%); --hue-5: hsl(112 85% 62%); --hue-6: hsl(135 85% 62%); --hue-7: hsl(157 85% 62%);
+  --hue-8: hsl(180 85% 62%); --hue-9: hsl(202 85% 62%); --hue-10: hsl(225 85% 62%); --hue-11: hsl(247 85% 62%);
+  --hue-12: hsl(270 85% 62%); --hue-13: hsl(292 85% 62%); --hue-14: hsl(315 85% 62%); --hue-15: hsl(337 85% 62%);
   --glow-hot: #ffffff;
 }
 @media (prefers-color-scheme: light) {
   :root {
-    --warm-0: #d62828; --warm-1: #e07a00; --warm-2: #b38f00; --warm-3: #d6336c;
-    --warm-4: #b5552f; --warm-5: #9c6b30; --warm-6: #c2185b; --warm-7: #8a6d1a;
-    --cool-0: #0077b6; --cool-1: #2747d6; --cool-2: #1b9e5a; --cool-3: #6a4cd6;
-    --cool-4: #0f8b80; --cool-5: #3a6fc4; --cool-6: #2a9d8f; --cool-7: #4a3fcf;
+    --hue-0: hsl(0 75% 38%); --hue-1: hsl(22 75% 38%); --hue-2: hsl(45 75% 38%); --hue-3: hsl(67 75% 38%);
+    --hue-4: hsl(90 75% 38%); --hue-5: hsl(112 75% 38%); --hue-6: hsl(135 75% 38%); --hue-7: hsl(157 75% 38%);
+    --hue-8: hsl(180 75% 38%); --hue-9: hsl(202 75% 38%); --hue-10: hsl(225 75% 38%); --hue-11: hsl(247 75% 38%);
+    --hue-12: hsl(270 75% 38%); --hue-13: hsl(292 75% 38%); --hue-14: hsl(315 75% 38%); --hue-15: hsl(337 75% 38%);
     --glow-hot: #111111;
   }
 }
@@ -412,14 +412,9 @@ body.mode-flow #graph { cursor: default; }
 body:not(.show-variables) .vars-only, body:not(.show-functions) .fns-only,
 body.show-variables .vars-hidden, body.show-functions .fns-hidden { display: none !important; }
 .legend div.vars-hidden, .legend div.fns-hidden { grid-column: span 2; }
-.lg-forward { stroke: var(--warm-1); }
-.lg-forward.b { stroke: var(--warm-0); }
-.lg-backward { stroke: var(--cool-0); }
-.lg-backward.b { stroke: var(--cool-2); }
 .spacer { flex: 1; }
 
 .link { stroke: var(--c, var(--edge-strong)); stroke-opacity: .45; stroke-width: 1.15; }
-.link.forward { stroke-linejoin: miter; }
 .link.previousRead { stroke-dasharray: 5 4; }
 .link.hl { stroke: var(--focus) !important; stroke-width: 2.2px !important; opacity: 1; }
 .link-hit { fill: none; stroke: transparent; stroke-width: 9; cursor: pointer; pointer-events: stroke; }

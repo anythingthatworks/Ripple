@@ -1,6 +1,7 @@
 // A black disc inside a shimmering accretion disc that fades out toward the edge.
 void DrawBlackHole()
 {
+    if(!BlackHoleEnabled) return;
     var center = new Vector2(ScreenWidth / 2f, ScreenHeight / 2f);
     for (var i = 0; i < 6; i++)
     {

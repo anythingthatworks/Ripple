@@ -5,7 +5,8 @@ void ShipCrash()
     var hole = new Vector2(ScreenWidth / 2f, ScreenHeight / 2f);
     foreach (var (ship, info) in Ship)
     {
-        if (Vector2.Distance(Position[ship], hole) < EventHorizon)
+        if (BlackHoleEnabled &&
+            Vector2.Distance(Position[ship], hole) < EventHorizon)
         {
             ShipHits.Emit(new ShipHit(ship));
             continue;

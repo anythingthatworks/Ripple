@@ -14,7 +14,7 @@ void FireBullets()
         Lifetime[bullet] = 1.1f;
         Radius[bullet] = 2;
         Bullet[bullet] = true;
-        //Velocity[ship] -= Heading(Rotation[ship]);
+        Velocity[ship] -= 10*Heading(Rotation[ship]);
     }
 }
 

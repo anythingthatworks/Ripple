@@ -2,6 +2,8 @@
 // ShipCrash.)
 void Swallow()
 {
+    if(!BlackHoleEnabled) return;
+
     var center = new Vector2(ScreenWidth / 2f, ScreenHeight / 2f);
     foreach (var (rock, _) in AsteroidSize)
         if (Vector2.Distance(Position[rock], center) < EventHorizon) Destroy(rock);

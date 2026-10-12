@@ -5,6 +5,9 @@ void StartWave()
 
     foreach (var (old, _) in AsteroidSize) Destroy(old);
     Wave += 1;
+    
+    BlackHoleEnabled = Wave > 1;
+    
     // Chaos keys: this run, this round, this wave. Each asteroid adds its index and a salt per value.
     var round = Chaos(RunSeed, RoundStart, Wave);
     for (var i = 0; i < 3 + Wave; i++)

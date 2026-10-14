@@ -24,10 +24,10 @@ public interface ILiveInfo
     bool Paused { get; }
     long Frame { get; }
     string? ValueJson(string variable);
-    string? PreviousValueJson(string variable);
     int? EntityCount(string component);
     double? ChangesPerSecond(string variable);
-    double? EmitsPerSecond(string evt);
+    /// <summary>Happenings per second: every write, even of the same value.</summary>
+    double? WritesPerSecond(string variable);
     ListenerStats? Listener(string name);
 }
 
@@ -65,10 +65,10 @@ public sealed record KindChange(string From, string To);
 
 public sealed record GraphDelta(
     IReadOnlyList<EdgeKey> AddedEdges, IReadOnlyList<EdgeKey> RemovedEdges, KindChange? KindChange,
-    IReadOnlyList<string> NewMultiWriters, IReadOnlyList<IReadOnlyList<string>> NewCycles, int OrderChanges)
+    IReadOnlyList<string> NewConflicts, IReadOnlyList<IReadOnlyList<string>> NewCycles, int OrderChanges)
 {
     public bool IsEmpty => AddedEdges.Count == 0 && RemovedEdges.Count == 0 && KindChange is null &&
-                           NewMultiWriters.Count == 0 && NewCycles.Count == 0 && OrderChanges == 0;
+                           NewConflicts.Count == 0 && NewCycles.Count == 0 && OrderChanges == 0;
 
     public static readonly GraphDelta Empty = new([], [], null, [], [], 0);
 }

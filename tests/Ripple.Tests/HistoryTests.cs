@@ -102,10 +102,10 @@ public class HistoryTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void HiddenStatePressedAndReleasedKeys()
+    public void HiddenStateKeysOfThePreviousInstant()
     {
         using var rt = Run.Start("int Presses = 0;", "int Releases = 0;",
-            "void Count() { if (Keys.Pressed(Key.Space)) Presses++; if (Keys.Released(Key.Space)) Releases++; }");
+            "void Count(bool KeySpace) { if (KeySpace) Presses++; else Releases++; }");
         rt.Frame();
         rt.Frame(Key.Space);          // frame 1: pressed
         rt.Frame(Key.Space);          // frame 2: held
@@ -120,7 +120,7 @@ public class HistoryTests(ITestOutputHelper output)
     [Fact]
     public void HiddenStateCarryOverFromAHostEdit()
     {
-        using var rt = Run.Start("int A = 0;", "int B = 0;", "void Double() { B = A * 2; }");
+        using var rt = Run.Start("int A = 0;", "int B = 0;", "void Double(int A) { B = A * 2; }");
         rt.Frames(5);
         rt.SetGlobal("A", 21);         // a host edit between frames 4 and 5: Double runs in frame 5 because of it
         rt.Frames(3);
@@ -131,7 +131,7 @@ public class HistoryTests(ITestOutputHelper output)
 
         // Structural changes carry over too: spawns at the end of a frame trigger readers of Entities in the next.
         using var spawner = Run.Start("int Count = 0;", "Component<int> Tag;",
-            "void Spawner() { if (FrameCount == 2) { var e = Spawn(); Tag[e] = 1; } }", "void Counter() { Count = Tag.Count; }");
+            "void Spawner(Written<float> DeltaTime) { if (FrameCount == 2) { var e = Spawn(); Tag[e] = 1; } }", "void Counter(Written<float> DeltaTime) { Count = Tag.Count; }");
         spawner.Frames(6);
         Assert.Equal(1, spawner.GetGlobal<int>("Count"));
         ReplayFrom(spawner, 2, 3);
@@ -141,7 +141,7 @@ public class HistoryTests(ITestOutputHelper output)
     [Fact]
     public void HiddenStatePreviousSnapshot()
     {
-        using var rt = Run.Start("int X = 0;", "int Lag = 0;", "void Grow() { X = (int)FrameCount * 3; }", "void Follow() { Lag = Previous(X); }");
+        using var rt = Run.Start("int X = 0;", "int Lag = 0;", "void Grow(Written<float> DeltaTime) { X = (int)FrameCount * 3; }", "void Follow(Written<float> DeltaTime) { Lag = Previous(X); }");
         rt.Frames(10);
         var lag = rt.GetGlobal<int>("Lag");
         ReplayFrom(rt, 5, 4);
@@ -152,7 +152,7 @@ public class HistoryTests(ITestOutputHelper output)
     [Fact]
     public void HiddenStateNextEntityId()
     {
-        using var rt = Run.Start("Component<int> Born;", "void Breed() { var e = Spawn(); Born[e] = (int)FrameCount; }");
+        using var rt = Run.Start("Component<int> Born;", "void Breed(Written<float> DeltaTime) { var e = Spawn(); Born[e] = (int)FrameCount; }");
         rt.Frames(8);
         var ids = rt.EntitiesWith("Born").Select(e => e.Id).ToList();
         ReplayFrom(rt, 3, 4);
@@ -161,11 +161,11 @@ public class HistoryTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void HiddenStateRunAllGlobalsAfterAReload()
+    public void HiddenStateAReloadDoesNotRefireExistingVariables()
     {
         using var demo = new DemoCopy();
         demo.Write("Runs", "int Runs = 0;");
-        demo.Write("Once", "void Once() { Runs++; }"); // runs only when everything runs: frame 0 and right after a reload
+        demo.Write("Once", "void Once(Written<bool> Started) { Runs++; }"); // the first instant only: a reload does not refire existing variables
         using var host = ProgramHost.Load(demo.Directory, new RuntimeOptions { ThrowOnListenerError = true });
         var rt = host.Runtime;
         rt.Frames(5);
@@ -173,14 +173,14 @@ public class HistoryTests(ITestOutputHelper output)
         demo.Edit("ShipControl", "const float Drag = 0.6f;", "const float Drag = 0.7f;");
         Assert.True(host.Reload().Success);
         rt.Frames(5);                                                   // the swap happens in frame 5
-        Assert.Equal(2, rt.GetGlobal<int>("Runs"));
+        Assert.Equal(1, rt.GetGlobal<int>("Runs"));
         Assert.Equal(host.Version, rt.Record(5)!.CodeVersion);
         Assert.Equal(0, rt.Record(4)!.CodeVersion);
 
-        ReplayFrom(rt, 7, 2);                                           // same program: no extra run
-        Assert.Equal(2, rt.GetGlobal<int>("Runs"));
-        ReplayFrom(rt, 2, 1);                                           // older code: a hot reload into the past runs all
-        Assert.Equal(2, rt.GetGlobal<int>("Runs"));                     // 1 at frame 2, +1 for the reload
+        ReplayFrom(rt, 7, 2);                                           // same program
+        Assert.Equal(1, rt.GetGlobal<int>("Runs"));
+        ReplayFrom(rt, 2, 1);                                           // older code: a hot reload into the past
+        Assert.Equal(1, rt.GetGlobal<int>("Runs"));                     // existing variables do not refire
     }
 
     [Fact]
@@ -189,7 +189,7 @@ public class HistoryTests(ITestOutputHelper output)
         using var demo = new DemoCopy();
         demo.Write("Stats", "record Stats(int Kills);");
         demo.Write("Tally", "Stats Tally = new Stats(0);");
-        demo.Write("Count", "void Count() { Tally = Tally with { Kills = (int)FrameCount }; }");
+        demo.Write("Count", "void Count(Written<float> DeltaTime) { Tally = Tally with { Kills = (int)FrameCount }; }");
         using var host = ProgramHost.Load(demo.Directory, new RuntimeOptions { ThrowOnListenerError = true });
         var rt = host.Runtime;
         rt.Frames(10);
@@ -209,8 +209,7 @@ public class HistoryTests(ITestOutputHelper output)
     {
         // Lists hash by reference, so a hash set of fresh lists iterates in a different order every time it is built.
         using var rt = Run.Start("ImmutableList<int> Order = ImmutableList<int>.Empty;",
-            "void Shuffle() { var set = Enumerable.Range(0, 12).Select(i => ImmutableList.Create(i + (int)FrameCount * 0)).ToImmutableHashSet(); Order = set.Select(s => s[0]).ToImmutableList(); }",
-            "void Tick() { if (FrameCount >= 0) Order = Order; }");
+            "void Shuffle(Written<float> DeltaTime) { var set = Enumerable.Range(0, 12).Select(i => ImmutableList.Create(i + (int)FrameCount * 0)).ToImmutableHashSet(); Order = set.Select(s => s[0]).ToImmutableList(); }");
         rt.Frames(6);
         Assert.True(rt.Seek(2));
         rt.Resume();                                                    // playback
@@ -223,7 +222,7 @@ public class HistoryTests(ITestOutputHelper output)
     [Fact]
     public void HistoryKeepsTheLast600FramesAndDescribesThem()
     {
-        using var rt = Run.Start("int N = 0;", "void Tick() { N = (int)FrameCount; }");
+        using var rt = Run.Start("int N = 0;", "void Tick(Written<float> DeltaTime) { N = (int)FrameCount; }");
         rt.Frames(650);
         var history = rt.History();
         Assert.Equal(50, history.Oldest);

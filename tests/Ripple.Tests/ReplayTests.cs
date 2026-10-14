@@ -62,7 +62,7 @@ public class ReplayTests
         using var host = PlayCopy(demo, 90);
         var rt = host.Runtime;
         Assert.True(rt.Seek(30));
-        demo.Edit("DrawHud", "Color.White", "Color.Yellow");
+        demo.Edit("DrawBullets", "Color.Yellow", "Color.Orange");
         Assert.True(host.Reload().Success);
         Assert.Equal(59, PlayToEnd(rt));
         Assert.Null(rt.Divergence);

@@ -73,11 +73,11 @@ internal static class HistoryRoutes
             return Results.Text(status.ToJsonString(), "application/json");
         });
 
-        app.MapPost("/api/frames/{n:long}/replay", (long n) =>
+        app.MapGet("/api/frames/{n:long}/trace", (long n) =>
         {
-            if (runtime.ReplayFrame(n) is not { } replay)
-                return Results.NotFound(new { error = $"Frame {n} is not in the history (or was recorded before a change behind it)." });
-            return Results.Text(ReplayJson(replay, runtime).ToJsonString(), "application/json");
+            if (runtime.FindTrace(n) is not { } trace)
+                return Results.NotFound(new { error = $"Frame {n} is not in the history." });
+            return Results.Text(TraceJson(trace, runtime.Record(n)).ToJsonString(), "application/json");
         });
 
         var why = new WhyChain(runtime);
@@ -87,10 +87,9 @@ internal static class HistoryRoutes
             try { body = await JsonNode.ParseAsync(request.Body); }
             catch (JsonException) { body = null; }
             if (Text(body, "variable") is not { } variable || Long(body, "frame") is not { } frame)
-                return Results.BadRequest(new { error = "Expected { \"variable\": \"Score\", \"frame\": N, \"entity\"?: id, \"beforeOrder\"?: k }." });
+                return Results.BadRequest(new { error = "Expected { \"variable\": \"Score\", \"frame\": N, \"entity\"?: id }." });
             var entity = Long(body, "entity") is { } e ? (int?)e : null;
-            var beforeOrder = Long(body, "beforeOrder") is { } o ? (int?)o : null;
-            var question = new WhyQuestion(variable, frame, entity, beforeOrder);
+            var question = new WhyQuestion(variable, frame, entity);
             if (why.Step(question) is not { } step)
                 return Results.NotFound(new { error = $"Frame {frame} is not in the history ({runtime.Oldest}–{runtime.Head})." });
             return Results.Text(new JsonObject { ["step"] = StepJson(step) }.ToJsonString(), "application/json");
@@ -107,81 +106,80 @@ internal static class HistoryRoutes
         });
     }
 
-    // ------------------------------------------------------------------ sandbox replays and why steps as JSON
+    // ------------------------------------------------------------------ instant detail and why steps as JSON
 
-    public static JsonObject ReplayJson(SandboxReplay replay, RippleRuntime runtime)
+    /// <summary>Most happenings and invocations an instant's detail lists (the rest are counted).</summary>
+    private const int DetailLimit = 400;
+
+    /// <summary>
+    /// One instant as the timeline's detail shows it (TRIGGERS_SPEC 7.5): deliveries, the world's writes, invocations grouped
+    /// by trigger depth with the happenings they made, settled values with their contributions and conflicts, then output.
+    /// </summary>
+    public static JsonObject TraceJson(FrameTrace trace, FrameRecord? record)
     {
-        var analysis = runtime.Analysis;
+        var happenings = trace.Happenings;
+        var byInvocation = happenings.Where(h => h.Invocation is not null).ToLookup(h => h.Invocation!.Value);
+        var depths = trace.Invocations.Take(DetailLimit).GroupBy(i => i.Depth).OrderBy(g => g.Key).Select(g => (JsonNode)new JsonObject
+        {
+            ["depth"] = g.Key,
+            ["invocations"] = new JsonArray(g.Select(i => (JsonNode)new JsonObject
+            {
+                ["index"] = i.Index,
+                ["function"] = i.Function,
+                ["order"] = i.Order,
+                ["trigger"] = i.Trigger,
+                ["variables"] = new JsonArray(i.Variables.Select(v => (JsonNode)v).ToArray()),
+                ["entity"] = i.Entity,
+                ["happening"] = i.Happening,
+                ["writes"] = new JsonArray(byInvocation[i.Index].Take(32).Select(HappeningJson).ToArray()),
+            }).ToArray()),
+        }).ToArray();
         return new JsonObject
         {
-            ["frame"] = replay.Frame,
-            ["codeVersion"] = replay.CodeVersion,
-            ["durationMs"] = Math.Round(replay.DurationMs, 3),
-            ["input"] = StateJson.ToNode(replay.Input),
-            ["hostEdits"] = new JsonArray(replay.HostEdits.Select(e => (JsonNode)e.GetType().Name.Replace("Edit", "")).ToArray()),
-            ["payloads"] = Payloads(replay.Payloads, replay.EventCounts),
-            ["steps"] = new JsonArray(replay.Listeners.Select(run => (JsonNode)new JsonObject
+            ["frame"] = trace.Frame,
+            ["durationMs"] = Math.Round(trace.DurationMs, 3),
+            ["input"] = record is null ? null : StateJson.ToNode(record.Input),
+            ["hostEdits"] = record is null ? null : new JsonArray(record.HostEdits.Select(e => (JsonNode)e.GetType().Name.Replace("Edit", "")).ToArray()),
+            ["delivered"] = new JsonArray(trace.Delivered.Take(DetailLimit).Select(p => (JsonNode)new JsonObject
             {
-                ["listener"] = run.Listener,
-                ["order"] = run.Order,
-                ["perEntity"] = run.PerEntity,
-                ["entities"] = run.Entities is null ? null : new JsonObject
-                {
-                    ["count"] = run.Entities.Count,
-                    ["ids"] = new JsonArray(run.Entities.Take(FrameObserverLimit).Select(i => (JsonNode)i).ToArray()),
-                },
-                ["reads"] = new JsonArray(run.Reads.Select(r => Read(r.Key, r.Value, false))
-                    .Concat(run.PreviousReads.Select(r => Read(r.Key, r.Value, true))).ToArray()),
-                ["writes"] = new JsonArray(run.Writes.Select(w => (JsonNode)WriteJson(w)).ToArray()),
-                // Where each written variable is written (a ref parameter: the body lines that assign it).
-                ["lines"] = new JsonArray((analysis.Listeners.TryGetValue(run.Listener, out var l) ? l.Writes.ToList() : [])
-                    .SelectMany(v => SourceSites.Writes(l!, v).Select(s => (Variable: v, Site: s)))
-                    .Select(x => (JsonNode)new JsonObject
-                    {
-                        ["variable"] = x.Variable, ["fragment"] = x.Site.Fragment, ["line"] = x.Site.Line, ["text"] = x.Site.Text,
-                    }).ToArray()),
+                ["variable"] = p.Variable, ["entity"] = p.Entity, ["writer"] = p.Writer, ["write"] = p.Write, ["change"] = p.Change,
+                ["only"] = p.OnlyFunction, ["old"] = Values.Json(p.Old), ["new"] = Values.Json(p.New),
             }).ToArray()),
+            ["world"] = new JsonArray(happenings.Where(h => h.Invocation is null).Take(DetailLimit).Select(HappeningJson).ToArray()),
+            ["happenings"] = happenings.Count,
+            ["invocationCount"] = trace.Invocations.Count,
+            ["depths"] = new JsonArray(depths),
+            ["settled"] = new JsonArray(trace.Settled.Take(DetailLimit).Select(s => (JsonNode)new JsonObject
+            {
+                ["variable"] = s.Variable,
+                ["entity"] = s.Entity,
+                ["start"] = Values.Json(s.Start),
+                ["settled"] = Values.Json(s.Settled),
+                ["changed"] = s.Changed,
+                ["conflict"] = s.Conflict,
+                ["contributions"] = new JsonArray(s.Contributions.Select(c => (JsonNode)new JsonObject
+                {
+                    ["function"] = c.Function, ["invocation"] = c.Invocation, ["kind"] = c.Kind, ["value"] = Values.Json(c.Value),
+                }).ToArray()),
+            }).ToArray()),
+            ["settledCount"] = trace.Settled.Count,
+            ["conflicts"] = new JsonArray(trace.Conflicts.Select(c => (JsonNode)c).ToArray()),
+            ["outputMs"] = Math.Round(trace.SinkDurationMs, 3),
+            ["spawned"] = trace.EndOfFrame.Spawned,
+            ["destroyed"] = trace.EndOfFrame.Destroyed,
         };
-
-        static JsonNode Read(string name, object? value, bool previous) =>
-            new JsonObject { ["variable"] = name, ["previous"] = previous, ["value"] = Values.Json(value) };
     }
 
-    private const int FrameObserverLimit = 64;
-
-    private static JsonObject WriteJson(VariableWrite w) => new()
+    private static JsonNode HappeningJson(Happening h) => new JsonObject
     {
-        ["variable"] = w.Variable,
-        ["kind"] = w.Kind,
-        ["changed"] = w.Changed,
-        ["before"] = w.Kind == "global" ? Values.Json(w.Before) : null,
-        ["after"] = w.Kind == "global" ? Values.Json(w.After) : null,
-        ["changes"] = new JsonArray(w.Changes.Select(c => (JsonNode)new JsonObject
-        {
-            ["entity"] = c.Entity,
-            ["before"] = c.Existed ? Values.Json(c.Before) : null,
-            ["after"] = c.Exists ? Values.Json(c.After) : null,
-            ["existed"] = c.Existed,
-            ["exists"] = c.Exists,
-        }).ToArray()),
-        ["more"] = w.MoreChanges,
-        ["emitted"] = new JsonArray(w.Emitted.Select(p => StateJson.ToNode(p)).ToArray()),
-        ["moreEmitted"] = w.MoreEmitted,
-        ["spawned"] = new JsonArray(w.Spawned.Select(i => (JsonNode)i).ToArray()),
-        ["destroyed"] = new JsonArray(w.Destroyed.Select(i => (JsonNode)i).ToArray()),
+        ["index"] = h.Index, ["writer"] = h.Writer, ["variable"] = h.Variable, ["entity"] = h.Entity,
+        ["old"] = Values.Json(h.Old), ["new"] = Values.Json(h.New),
     };
 
-    public static JsonObject Payloads(IReadOnlyDictionary<string, IReadOnlyList<object?>>? payloads, IReadOnlyDictionary<string, int> counts)
+    private static JsonObject? QuestionJson(WhyQuestion? q) => q is null ? null : new JsonObject
     {
-        var result = new JsonObject();
-        foreach (var (name, items) in payloads ?? new Dictionary<string, IReadOnlyList<object?>>())
-            result[name] = new JsonObject
-            {
-                ["items"] = new JsonArray(items.Select(p => StateJson.ToNode(p)).ToArray()),
-                ["count"] = counts.GetValueOrDefault(name, items.Count),
-            };
-        return result;
-    }
+        ["variable"] = q.Variable, ["frame"] = q.Frame, ["entity"] = q.Entity,
+    };
 
     public static JsonObject StepJson(WhyStep step) => new()
     {
@@ -189,24 +187,34 @@ internal static class HistoryRoutes
         ["variable"] = step.Variable,
         ["entity"] = step.Entity,
         ["frame"] = step.Frame,
-        ["order"] = step.Order,
         ["by"] = new JsonObject { ["kind"] = step.By.Kind, ["name"] = step.By.Name },
         ["before"] = Values.Json(step.Before),
         ["after"] = Values.Json(step.After),
-        ["lines"] = new JsonArray(step.Lines.Select(l => (JsonNode)new JsonObject
+        ["conflict"] = step.Conflict,
+        ["contributions"] = new JsonArray(step.Contributions.Select(c => (JsonNode)new JsonObject
         {
-            ["fragment"] = l.Fragment, ["line"] = l.Line, ["text"] = l.Text,
+            ["function"] = c.Function,
+            ["invocation"] = c.Invocation,
+            ["kind"] = c.Kind,
+            ["value"] = Values.Json(c.Value),
+            ["trigger"] = new JsonObject
+            {
+                ["kind"] = c.Trigger.Kind,
+                ["variables"] = new JsonArray(c.Trigger.Variables.Select(v => (JsonNode)v).ToArray()),
+                ["description"] = c.Trigger.Description,
+                ["why"] = QuestionJson(c.Trigger.Why),
+            },
+            ["lines"] = new JsonArray(c.Lines.Select(l => (JsonNode)new JsonObject
+            {
+                ["fragment"] = l.Fragment, ["line"] = l.Line, ["text"] = l.Text,
+            }).ToArray()),
         }).ToArray()),
         ["reads"] = new JsonArray(step.Reads.Select(r => (JsonNode)new JsonObject
         {
             ["variable"] = r.Variable,
             ["entity"] = r.Entity,
             ["value"] = Values.Json(r.Value),
-            ["previous"] = r.Previous,
-            ["why"] = r.Why is { } q ? new JsonObject
-            {
-                ["variable"] = q.Variable, ["frame"] = q.Frame, ["entity"] = q.Entity, ["beforeOrder"] = q.BeforeOrder,
-            } : null,
+            ["why"] = QuestionJson(r.Why),
         }).ToArray()),
         ["summary"] = step.Summary,
     };
@@ -291,14 +299,15 @@ public static class SnapshotJson
             foreach (var (id, value) in table.Live) obj[id.ToString()] = StateJson.ToNode(value);
             return obj;
         }
-        if (snapshot.Events.Any(e => e.Name == name)) return new JsonArray(); // events are empty at frame boundaries
         return name switch
         {
             "Time" => snapshot.Time,
             "FrameCount" => snapshot.FrameCount,
             "ScreenWidth" => snapshot.ScreenWidth,
             "ScreenHeight" => snapshot.ScreenHeight,
-            "Keys" => StateJson.ToNode(snapshot.Keys),
+            "Started" => snapshot.Started,
+            "Screen" => snapshot.Screen.Count,
+            _ when name.StartsWith("Key", StringComparison.Ordinal) && Enum.TryParse<Ripple.Builtins.Key>(name[3..], out var key) => snapshot.Keys.Down(key),
             "Entities" => snapshot.Entities.Live.Length,
             _ => null,
         };
@@ -308,8 +317,6 @@ public static class SnapshotJson
     public static JsonNode? Aggregate(StateSnapshot snapshot, string name)
     {
         if (snapshot.Table(name) is { } table) return table.Live.Count;
-        if (snapshot.Events.Any(e => e.Name == name)) return 0;
-        if (name == "Keys") return new JsonArray(snapshot.Keys.DownKeys.Order().Select(k => (JsonNode)k.ToString()).ToArray());
         return Value(snapshot, name);
     }
 }

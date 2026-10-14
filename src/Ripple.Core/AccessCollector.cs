@@ -4,22 +4,25 @@ using Ripple.Builtins;
 
 namespace Ripple.Core;
 
-internal enum AccessKind { Read, Write, ReadWrite, PreviousRead }
+internal enum AccessKind { Read, Write }
 
-/// <param name="SpawnInit">A component write to an entity spawned in the same listener (<c>var e = Spawn(); Position[e] = ...</c>).</param>
-internal sealed record Access(string Variable, AccessKind Kind, Location Location, bool SpawnInit = false);
+/// <param name="Add">A write that adds (<c>+=</c>, <c>-=</c>, <c>++</c>, <c>--</c> on the variable itself); otherwise it sets.</param>
+/// <param name="SpawnInit">A component write to an entity spawned in the same function (<c>var e = Spawn(); Position[e] = ...</c>).</param>
+internal sealed record Access(string Variable, AccessKind Kind, Location Location, bool Add = false, bool SpawnInit = false);
 
 internal sealed record NamedUse(string Name, Location Location);
 
-internal sealed record UseError(string Code, string Message, Location Location);
+internal sealed record UseError(string Code, string Message, Location Location, Severity Severity = Severity.Error);
 
 /// <summary>Everything the analyzer needs to know about one method body or initializer.</summary>
 internal sealed class BodyFacts
 {
     public List<Access> Accesses { get; } = [];
-    public List<NamedUse> DrawingCalls { get; } = [];
     public List<NamedUse> HelperCalls { get; } = [];
     public List<NamedUse> ListenerCalls { get; } = [];
+
+    /// <summary>Calls to Spawn and Destroy: they change which entities exist, so only functions may make them.</summary>
+    public List<NamedUse> EntityCalls { get; } = [];
     public List<UseError> Errors { get; } = [];
 }
 
@@ -29,9 +32,10 @@ internal sealed class ProgramSymbols
     public required INamedTypeSymbol Program { get; init; }
     public required INamedTypeSymbol ProgramBase { get; init; }
     public required INamedTypeSymbol ComponentDefinition { get; init; }
-    public required INamedTypeSymbol EventDefinition { get; init; }
     public required INamedTypeSymbol EntityType { get; init; }
     public required INamedTypeSymbol PreviousAttribute { get; init; }
+    public required INamedTypeSymbol WrittenDefinition { get; init; }
+    public required INamedTypeSymbol ChangedDefinition { get; init; }
 
     public Dictionary<string, VariableDecl> Variables { get; } = new(StringComparer.Ordinal);
     public HashSet<string> Listeners { get; } = new(StringComparer.Ordinal);
@@ -47,24 +51,22 @@ internal sealed class ProgramSymbols
         return IsProgramMember(field) && !field.IsConst && Variables.TryGetValue(field.Name, out variable!);
     }
 
-    public bool IsTable(ITypeSymbol? type, out bool isEvent)
-    {
-        isEvent = false;
-        if (type is not INamedTypeSymbol { IsGenericType: true } named) return false;
-        var def = named.OriginalDefinition;
-        if (SymbolEqualityComparer.Default.Equals(def, ComponentDefinition)) return true;
-        if (SymbolEqualityComparer.Default.Equals(def, EventDefinition)) { isEvent = true; return true; }
-        return false;
-    }
+    public bool IsComponent(ITypeSymbol? type) =>
+        type is INamedTypeSymbol { IsGenericType: true } named && SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, ComponentDefinition);
+
+    /// <summary>The removed <c>Event&lt;T&gt;</c> (TRIGGERS_SPEC 3.4), recognized by name so the analyzer can explain.</summary>
+    public static bool IsRemovedEvent(ITypeSymbol? type) =>
+        type is INamedTypeSymbol { Name: "Event", IsGenericType: true, TypeArguments.Length: 1 };
 }
 
 /// <summary>
-/// Walks a method body's <see cref="IOperation"/> tree and records every read, write and previous-read
-/// of a program variable, including inside lambdas and local functions (section 5.1).
+/// Walks a method body's <see cref="IOperation"/> tree and records every read and write of a program variable or a world
+/// variable, including inside lambdas and local functions, and whether each write sets or adds (TRIGGERS_SPEC 6).
 /// </summary>
 internal static class AccessCollector
 {
-    public static BodyFacts Collect(IOperation root, ProgramSymbols symbols)
+    /// <param name="function">The function whose body this is, so writes through its <c>ref</c> iteration parameters count as writes of the component.</param>
+    public static BodyFacts Collect(IOperation root, ProgramSymbols symbols, ListenerDecl? function = null)
     {
         var facts = new BodyFacts();
         var privateSpawned = PrivateSpawnedLocals(root, symbols);
@@ -73,20 +75,33 @@ internal static class AccessCollector
             switch (op)
             {
                 case IFieldReferenceOperation field when symbols.TryGetVariable(field.Field, out var variable):
-                    if (IsPreviousArgument(field, symbols)) break; // handled at the Previous(...) call
                     RecordVariableUse(field, variable, facts, privateSpawned);
                     break;
 
+                case IFieldReferenceOperation field when SymbolEqualityComparer.Default.Equals(field.Field.ContainingType, symbols.Program)
+                                                       && ProgramSymbols.IsRemovedEvent(field.Field.Type):
+                    break; // reported where the event is declared
+
+                case IPropertyReferenceOperation { Property.Name: "Keys" } prop when symbols.IsBuiltinMember(prop.Property):
+                    facts.Errors.Add(new(Codes.KeysRemoved,
+                        "'Keys' was removed: every key is a variable of its own. Read one (KeySpace, KeyLeft, …), or trigger on it with a parameter: 'void Fire(bool KeySpace)' runs when Space goes down or up.",
+                        prop.Syntax.GetLocation()));
+                    break;
+
                 case IPropertyReferenceOperation prop when symbols.IsBuiltinMember(prop.Property) && BuiltinNames.Variables.ContainsKey(prop.Property.Name):
-                    facts.Accesses.Add(new(prop.Property.Name, AccessKind.Read, prop.Syntax.GetLocation()));
+                    RecordBuiltinUse(prop, facts);
                     break;
 
                 case IPropertyReferenceOperation prop when symbols.IsBuiltinMember(prop.Property):
                     facts.Errors.Add(new(Codes.ReservedName, $"'{prop.Property.Name}' is internal to the runtime and cannot be used.", prop.Syntax.GetLocation()));
                     break;
 
+                case IParameterReferenceOperation parameter when function is not null && IsRefIteration(function, parameter.Parameter):
+                    RecordIterationWrite(parameter, facts);
+                    break;
+
                 case IInvocationOperation call when symbols.IsBuiltinMember(call.TargetMethod):
-                    RecordBuiltinCall(call, symbols, facts);
+                    RecordBuiltinCall(call, facts);
                     break;
 
                 case IInvocationOperation call when symbols.IsProgramMember(call.TargetMethod):
@@ -106,25 +121,22 @@ internal static class AccessCollector
         return facts;
     }
 
+    private static bool IsRefIteration(ListenerDecl function, IParameterSymbol parameter) =>
+        SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, function.Symbol) &&
+        function.Params.Any(p => p.IsRef && p.Component == parameter.Name);
+
     private static void RecordProgramCall(string name, Location location, ProgramSymbols symbols, BodyFacts facts)
     {
         if (symbols.Listeners.Contains(name)) facts.ListenerCalls.Add(new(name, location));
         else if (symbols.Helpers.Contains(name)) facts.HelperCalls.Add(new(name, location));
     }
 
-    private static void RecordBuiltinCall(IInvocationOperation call, ProgramSymbols symbols, BodyFacts facts)
+    private static void RecordBuiltinCall(IInvocationOperation call, BodyFacts facts)
     {
         var name = call.TargetMethod.Name;
         var location = call.Syntax.GetLocation();
-        if (BuiltinNames.EntityFunctions.Contains(name))
-        {
-            facts.Accesses.Add(new(BuiltinNames.Entities, AccessKind.Write, location));
-        }
-        else if (BuiltinNames.DrawingFunctions.Contains(name))
-        {
-            facts.DrawingCalls.Add(new(name, location));
-        }
-        else if (BuiltinNames.RandomFunctions.Contains(name))
+        if (BuiltinNames.EntityFunctions.Contains(name)) facts.EntityCalls.Add(new(name, location));
+        if (BuiltinNames.RandomFunctions.Contains(name))
         {
             var replacement = name == "RandomRange" ? "ChaosRange(min, max, keys...)" : "Chaos(keys...)";
             facts.Errors.Add(new(Codes.Randomness,
@@ -134,57 +146,54 @@ internal static class AccessCollector
         }
         else if (name == BuiltinNames.Previous)
         {
-            var arg = call.Arguments.Length == 1 ? SkipConversions(call.Arguments[0].Value) : null;
-            if (arg is IFieldReferenceOperation f && symbols.TryGetVariable(f.Field, out var variable))
-            {
-                facts.Accesses.Add(new(variable.Name, AccessKind.PreviousRead, location));
-                if (variable.Kind is VariableKind.Component or VariableKind.Event)
-                {
-                    var use = ClassifyTableUse(call, variable.Kind == VariableKind.Event, NoLocals);
-                    if (use.Error is not null)
-                        facts.Errors.Add(new(Codes.ComponentAliasing, $"Previous({variable.Name}): {use.Error}", location));
-                    else if (use.Kind != AccessKind.Read)
-                        facts.Errors.Add(new(Codes.InvalidPrevious,
-                            $"Previous({variable.Name}) is read-only; write to '{variable.Name}' itself instead.", location));
-                }
-            }
-            else
-            {
-                facts.Errors.Add(new(Codes.InvalidPrevious,
-                    "Previous(...) must be applied directly to a program variable, e.g. Previous(Score) or Previous(Position)[e].", location));
-            }
+            // Previous(X) is X now: reads see the start of the instant. The argument is recorded as an ordinary read.
+            facts.Errors.Add(new(Codes.PreviousNotNeeded,
+                "Previous(...) is no longer needed: every read already sees the value at the start of the instant. Remove it.",
+                location, Severity.Warning));
         }
     }
 
     private static void RecordVariableUse(IFieldReferenceOperation field, VariableDecl variable, BodyFacts facts, IReadOnlySet<ILocalSymbol> privateSpawned)
     {
         var location = field.Syntax.GetLocation();
-        if (variable.Kind is VariableKind.Component or VariableKind.Event)
+        if (variable.Kind == VariableKind.Component)
         {
-            var use = ClassifyTableUse(field, variable.Kind == VariableKind.Event, privateSpawned);
+            var use = ClassifyTableUse(field, privateSpawned);
             if (use.Error is not null)
             {
-                facts.Errors.Add(new(Codes.ComponentAliasing, $"'{variable.Name}': {use.Error}", location));
+                facts.Errors.Add(new(use.ErrorCode ?? Codes.ComponentAliasing, $"'{variable.Name}': {use.Error}", location));
                 return;
             }
-            Add(facts, variable.Name, use.Kind, location, use.SpawnInit);
+            Add(facts, variable.Name, use.Use, location, use.SpawnInit);
             return;
         }
 
-        Add(facts, variable.Name, ClassifyValueUse(field), location);
+        var value = ClassifyValueUse(field);
+        if (value.Error is not null) facts.Errors.Add(new(Codes.VariableByRef, $"'{variable.Name}': {value.Error}", location));
+        Add(facts, variable.Name, value, location);
     }
 
-    private static void Add(BodyFacts facts, string variable, AccessKind kind, Location location, bool spawnInit = false)
+    private static void RecordBuiltinUse(IPropertyReferenceOperation prop, BodyFacts facts)
     {
-        if (kind == AccessKind.ReadWrite)
-        {
-            facts.Accesses.Add(new(variable, AccessKind.Read, location));
-            facts.Accesses.Add(new(variable, AccessKind.Write, location));
-        }
-        else
-        {
-            facts.Accesses.Add(new(variable, kind, location, spawnInit));
-        }
+        var name = prop.Property.Name;
+        var location = prop.Syntax.GetLocation();
+        var value = ClassifyValueUse(prop);
+        if (value.Error is not null) facts.Errors.Add(new(Codes.VariableByRef, $"'{name}': {value.Error}", location));
+        Add(facts, name, value, location);
+    }
+
+    /// <summary>A write through a per-entity function's <c>ref</c> parameter is a write of the component for that entity.</summary>
+    private static void RecordIterationWrite(IParameterReferenceOperation parameter, BodyFacts facts)
+    {
+        var value = ClassifyValueUse(parameter);
+        if (!value.Writes) return; // reading the parameter: the read is the parameter itself
+        facts.Accesses.Add(new(parameter.Parameter.Name, AccessKind.Write, parameter.Syntax.GetLocation(), value.Add));
+    }
+
+    private static void Add(BodyFacts facts, string variable, ValueUse use, Location location, bool spawnInit = false)
+    {
+        if (use.Reads) facts.Accesses.Add(new(variable, AccessKind.Read, location));
+        if (use.Writes) facts.Accesses.Add(new(variable, AccessKind.Write, location, use.Add, spawnInit));
     }
 
     private static readonly IReadOnlySet<ILocalSymbol> NoLocals = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
@@ -193,12 +202,10 @@ internal static class AccessCollector
         index is not null && SkipConversions(index) is ILocalReferenceOperation local && privateSpawned.Contains(local.Local);
 
     /// <summary>
-    /// Locals declared as <c>var e = Spawn();</c> whose entity id never leaves the listener. A just-spawned
-    /// entity is invisible to queries until next frame, so as long as nobody else can learn its id, writes to
-    /// its components cannot be observed by any other listener this frame. The id stays private when every
-    /// use of the local is a component index (<c>Position[e]</c>), <c>Has</c>/<c>TryGet</c>/<c>Remove</c>, or
-    /// <c>Destroy(e)</c>. Anything else (emitting it, storing it, passing it to a helper, reassigning the
-    /// local) lets the id escape.
+    /// Locals declared as <c>var e = Spawn();</c> whose entity id never leaves the function. A just-spawned entity does not
+    /// exist until the next instant, so as long as nobody else can learn its id, writes to its components only initialize it.
+    /// The id stays private when every use of the local is a component index (<c>Position[e]</c>),
+    /// <c>Has</c>/<c>TryGet</c>/<c>Remove</c>, or <c>Destroy(e)</c>.
     /// </summary>
     private static IReadOnlySet<ILocalSymbol> PrivateSpawnedLocals(IOperation root, ProgramSymbols symbols)
     {
@@ -227,20 +234,11 @@ internal static class AccessCollector
         if (cur.Parent is not IArgumentOperation argument) return false;
         return argument.Parent switch
         {
-            IPropertyReferenceOperation { Property.IsIndexer: true } indexer => symbols.IsTable(indexer.Instance?.Type, out var isEvent) && !isEvent,
+            IPropertyReferenceOperation { Property.IsIndexer: true } indexer => symbols.IsComponent(indexer.Instance?.Type),
             IInvocationOperation call when symbols.IsBuiltinMember(call.TargetMethod) => call.TargetMethod.Name == "Destroy",
-            IInvocationOperation call => symbols.IsTable(call.Instance?.Type, out var isEvent) && !isEvent &&
-                                         call.TargetMethod.Name is "Has" or "TryGet" or "Remove",
+            IInvocationOperation call => symbols.IsComponent(call.Instance?.Type) && call.TargetMethod.Name is "Has" or "TryGet" or "Remove",
             _ => false,
         };
-    }
-
-    private static bool IsPreviousArgument(IOperation op, ProgramSymbols symbols)
-    {
-        var cur = op;
-        while (cur.Parent is IConversionOperation conv) cur = conv;
-        return cur.Parent is IArgumentOperation { Parent: IInvocationOperation call } &&
-               symbols.IsBuiltinMember(call.TargetMethod) && call.TargetMethod.Name == BuiltinNames.Previous;
     }
 
     private static IOperation SkipConversions(IOperation op)
@@ -249,55 +247,63 @@ internal static class AccessCollector
         return op;
     }
 
-    private readonly record struct TableUse(AccessKind Kind, string? Error = null, bool SpawnInit = false);
+    /// <summary>How a value is used. <see cref="Add"/>: every write is an addition to the value itself.</summary>
+    internal readonly record struct ValueUse(bool Reads, bool Writes, bool Add = false, string? Error = null)
+    {
+        public static readonly ValueUse Read = new(true, false);
+    }
 
-    /// <summary>How a component table or event channel expression is used.</summary>
-    private static TableUse ClassifyTableUse(IOperation table, bool isEvent, IReadOnlySet<ILocalSymbol> privateSpawned)
+    private readonly record struct TableUse(ValueUse Use, string? Error = null, string? ErrorCode = null, bool SpawnInit = false);
+
+    /// <summary>How a component table expression is used.</summary>
+    private static TableUse ClassifyTableUse(IOperation table, IReadOnlySet<ILocalSymbol> privateSpawned)
     {
         var cur = table;
         while (cur.Parent is IConversionOperation conv) cur = conv;
-        var what = isEvent ? "an event" : "a component table";
-        var allowed = isEvent
-            ? "use .Emit(...), .Count, or foreach"
-            : "use [entity], .Has, .TryGet, .Remove, .Count, or foreach";
+        const string allowed = "use [entity], .Has, .TryGet, .Remove, .Count, or foreach";
 
         switch (cur.Parent)
         {
             case IPropertyReferenceOperation prop when prop.Instance == cur:
                 if (prop.Property.IsIndexer)
                 {
-                    var kind = ClassifyValueUse(prop);
-                    return new(kind, SpawnInit: kind == AccessKind.Write && IsPrivateSpawnedLocal(prop.Arguments.FirstOrDefault()?.Value, privateSpawned));
+                    var use = ClassifyValueUse(prop);
+                    if (use.Error is not null) return new(use, use.Error, Codes.VariableByRef);
+                    return new(use, SpawnInit: use.Writes && IsPrivateSpawnedLocal(prop.Arguments.FirstOrDefault()?.Value, privateSpawned));
                 }
-                if (prop.Property.Name == "Count") return new(AccessKind.Read);
-                return new(AccessKind.Read, $"'.{prop.Property.Name}' is not available on {what}; {allowed}.");
+                if (prop.Property.Name == "Count") return new(ValueUse.Read);
+                return new(ValueUse.Read, $"'.{prop.Property.Name}' is not available on a component table; {allowed}.");
 
             case IInvocationOperation call when call.Instance == cur:
                 return call.TargetMethod.Name switch
                 {
-                    "Has" or "TryGet" or "GetEnumerator" => new(AccessKind.Read),
-                    "Remove" when !isEvent => new(AccessKind.Write),
-                    "Emit" when isEvent => new(AccessKind.Write),
-                    _ => new(AccessKind.Read, $"'.{call.TargetMethod.Name}(...)' is not available on {what}; {allowed}."),
+                    "Has" or "TryGet" or "GetEnumerator" => new(ValueUse.Read),
+                    "Remove" => new(new ValueUse(false, true), SpawnInit: IsPrivateSpawnedLocal(call.Arguments.FirstOrDefault()?.Value, privateSpawned)),
+                    _ => new(ValueUse.Read, $"'.{call.TargetMethod.Name}(...)' is not available on a component table; {allowed}."),
                 };
 
             case IForEachLoopOperation loop when loop.Collection == cur:
-                return new(AccessKind.Read);
+                return new(ValueUse.Read);
 
             case IArgumentOperation { Parent: IInvocationOperation call }
                 when call.TargetMethod.ContainingNamespace?.ToDisplayString() == "System.Linq":
-                return new(AccessKind.Read);
+                return new(ValueUse.Read);
 
             default:
-                return new(AccessKind.Read,
-                    $"{what} cannot be stored, passed around, or assigned; {allowed} directly so every read and write stays visible.");
+                return new(ValueUse.Read,
+                    $"a component table cannot be stored, passed around, or assigned; {allowed} directly so every read and write stays visible.");
         }
     }
 
-    /// <summary>How a value (a global variable or a component indexer) is used: read, written, or both.</summary>
-    private static AccessKind ClassifyValueUse(IOperation op)
+    /// <summary>
+    /// How a value (a global, a built-in variable, a component entry or a <c>ref</c> parameter) is used. A write is an
+    /// addition when the variable itself is the target of <c>+=</c> or <c>-=</c> (with an addition or subtraction operator)
+    /// or of <c>++</c>/<c>--</c>; assigning a member (<c>Pos.X = 1</c>) sets the whole value.
+    /// </summary>
+    internal static ValueUse ClassifyValueUse(IOperation op)
     {
         var cur = op;
+        var member = false;
 
         // ShipPos.X = 3 writes ShipPos: climb through members of value types.
         while (true)
@@ -308,6 +314,7 @@ internal static class AccessCollector
                  (parent is IPropertyReferenceOperation pp && pp.Instance == cur)))
             {
                 cur = parent;
+                member = true;
                 continue;
             }
             break;
@@ -316,31 +323,33 @@ internal static class AccessCollector
         switch (cur.Parent)
         {
             case ISimpleAssignmentOperation a when a.Target == cur:
-                return AccessKind.Write;
+                return new(member, true);
             case ICompoundAssignmentOperation a when a.Target == cur:
-                return AccessKind.ReadWrite;
+                // An add does not read: its effect is the amount (TRIGGERS_SPEC 6). A function that also sets the variable reads it
+                // after all (see the analyzer's ValidateFunction).
+                return a.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract && !member ? new(false, true, true) : new(true, true);
             case ICoalesceAssignmentOperation a when a.Target == cur:
-                return AccessKind.ReadWrite;
+                return new(true, true);
             case IIncrementOrDecrementOperation i when i.Target == cur:
-                return AccessKind.ReadWrite;
-            case IArgumentOperation arg:
-                return arg.Parameter?.RefKind switch
-                {
-                    RefKind.Ref => AccessKind.ReadWrite,
-                    RefKind.Out => AccessKind.Write,
-                    _ => AccessKind.Read,
-                };
+                return member ? new(true, true) : new(false, true, true);
+            case IArgumentOperation arg when arg.Parameter?.RefKind is RefKind.Ref or RefKind.Out:
+                return new(true, true, false,
+                    op is IParameterReferenceOperation ? null : "a variable cannot be passed by ref or out: every write must be an assignment the runtime sees. Assign the method's result instead.");
             case ITupleOperation tuple:
                 IOperation t = tuple;
                 while (t.Parent is ITupleOperation outer) t = outer;
-                return t.Parent is IDeconstructionAssignmentOperation d && d.Target == t ? AccessKind.Write : AccessKind.Read;
+                return t.Parent is IDeconstructionAssignmentOperation d && d.Target == t ? new(false, true) : ValueUse.Read;
             case IInvocationOperation call when call.Instance == cur && cur.Type is INamedTypeSymbol { IsValueType: true, IsReadOnly: false }
                                                 && !call.TargetMethod.IsReadOnly && !call.TargetMethod.IsStatic:
-                return AccessKind.ReadWrite; // a mutating struct method
+                return op is IParameterReferenceOperation
+                    ? new(true, true)
+                    : new(true, true, false, $"'{call.TargetMethod.Name}' changes the value in place, which the runtime cannot see; assign a new value instead.");
             case IVariableInitializerOperation { Parent: IVariableDeclaratorOperation decl } when decl.Symbol.RefKind == RefKind.Ref:
-                return AccessKind.ReadWrite; // ref var x = ref Score;
+                return op is IParameterReferenceOperation
+                    ? new(true, true)
+                    : new(true, true, false, "a 'ref' local to a variable is not allowed: every write must be an assignment the runtime sees.");
             default:
-                return AccessKind.Read;
+                return ValueUse.Read;
         }
     }
 }

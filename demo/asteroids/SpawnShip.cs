@@ -1,6 +1,6 @@
 // Puts a ship to the right of the black hole whenever there is none, unless the game is over. Asteroids enter from
 // the top and left edges, so this side starts clear.
-void SpawnShip()
+void SpawnShip(Written<float> DeltaTime)
 {
     if (Ship.Count > 0 || GameOver) return;
 

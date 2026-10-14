@@ -18,7 +18,7 @@
     <div class="spacer"></div>
     <div class="toolbar">
       <button id="clear" title="Unpin everything, collapse everything, and show the whole graph">Clear</button>
-      <button id="new-fragment" title="Insert new code: a function, variable, event, helper or type (or right-click the graph; hold for a menu)">+ Insert</button>
+      <button id="new-fragment" title="Insert new code: a function, variable, helper or type (or right-click the graph; hold for a menu)">+ Insert</button>
     </div>
     <div id="status" class="status">
       <span id="conn" class="dot" title="Connection to the running program"></span>
@@ -32,6 +32,7 @@
           <g id="edges"></g>
           <g id="markers"></g>
           <g id="nodes"></g>
+          <g id="marks"></g>
         </g>
       </svg>
       <div class="graph-tools">
@@ -39,6 +40,7 @@
           <button data-show="variables" title="Show variables as nodes. When hidden, functions are joined by variable lines.">Variables</button>
           <button data-show="functions" title="Show functions as nodes. When hidden, variables are joined by function lines.">Functions</button>
         </span>
+        <button id="group-hubs" class="group-hubs" title="Collapse DeltaTime, Time and Screen: functions that run every frame and functions that draw get a badge instead of a line to each">Group frame · draws</button>
         <span class="degree" role="group" aria-label="Degrees of control flow in view">
           <span id="inspecting" class="inspecting"></span>
           <span id="degree-label" class="degree-label">1°</span>
@@ -53,15 +55,19 @@
       <details class="legend-box">
       <summary>Legend</summary>
       <div class="legend" aria-label="Legend">
-        <div class="vars-only"><svg width="18" height="12"><ellipse cx="9" cy="6" rx="8" ry="5" class="lg-shape"></ellipse></svg>global</div>
+        <div class="vars-only"><svg width="18" height="12"><ellipse cx="9" cy="6" rx="8" ry="5" class="lg-shape"></ellipse></svg>variable</div>
         <div class="vars-only"><svg width="18" height="12"><path d="M1,1 H17 V11 H1 Z M5,1 V11" class="lg-shape"></path></svg>component</div>
-        <div class="vars-only"><svg width="18" height="12"><path d="M1,1 H13 L17,6 L13,11 H1 Z" class="lg-shape"></path></svg>event</div>
-        <div class="vars-only"><svg width="18" height="12"><ellipse cx="9" cy="6" rx="8" ry="5" class="lg-shape dotted"></ellipse></svg>built-in</div>
-        <div class="fns-only"><svg width="18" height="12"><rect x="1" y="1" width="16" height="10" rx="3" class="lg-shape"></rect></svg>listener</div>
+        <div class="vars-only"><svg width="18" height="12"><ellipse cx="9" cy="6" rx="8" ry="5" class="lg-shape dotted"></ellipse></svg>world input / output</div>
+        <div class="fns-only"><svg width="18" height="12"><rect x="1" y="1" width="16" height="10" rx="3" class="lg-shape"></rect></svg>function</div>
         <div class="fns-only"><svg width="18" height="12"><rect x="3" y="0.5" width="14" height="8" rx="2" class="lg-shape faint"></rect><rect x="1" y="3" width="14" height="8" rx="2" class="lg-shape"></rect></svg>per-entity</div>
-        <div class="fns-only"><svg width="18" height="12"><path d="M4,1 H17 L14,11 H1 Z" class="lg-shape"></path></svg>sink</div>
+        <div><svg width="18" height="12"><path d="M1,6 H17" class="lg-edge lg-onchange"></path></svg>runs when it changes</div>
+        <div><svg width="18" height="12"><path d="M2,6 H17" class="lg-edge lg-onset"></path></svg>runs on every write</div>
+        <div><svg width="18" height="12"><path d="M1,6 H17" class="lg-edge lg-read"></path></svg>reads (start of frame)</div>
+        <div><svg width="18" height="12"><path d="M1,6 H17" class="lg-edge lg-deferred"></path></svg>deferred to next frame</div>
+        <div><svg width="18" height="12"><text x="4" y="10" class="lg-mark">=</text><text x="11" y="10" class="lg-mark">+</text></svg>write: sets / adds</div>
         <div class="fns-hidden"><svg width="18" height="12"><path d="M1,6 H6 V2 H17 M6,6 V10 H17" class="lg-edge"></path></svg>function: what it reads → what it writes</div>
         <div class="vars-hidden"><svg width="18" height="12"><path d="M1,6 H6 V2 H17 M6,6 V10 H17" class="lg-edge"></path></svg>variable: writer → readers</div>
+        <div><svg width="18" height="12"><text x="1" y="10" class="lg-mark">⟳</text></svg>runs every frame (grouped)</div>
         <div><span class="lg-heat"></span>node heat: rare → every frame</div>
       </div>
       </details>
@@ -176,6 +182,7 @@
       <div class="insert-fields">
         <label>Name <input id="insert-name" autocomplete="off" spellcheck="false" placeholder="e.g. SpawnPowerUp"></label>
         <label id="insert-type-row">Type <input id="insert-type" autocomplete="off" spellcheck="false"></label>
+        <label id="insert-trigger-row">Runs <select id="insert-trigger"></select></label>
       </div>
       <fieldset id="insert-params-row" class="insert-params-row">
         <legend>Components it takes: <b>in</b> to read one, <b>ref</b> to write it</legend>

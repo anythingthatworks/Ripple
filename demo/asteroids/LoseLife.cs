@@ -1,5 +1,4 @@
-void LoseLife()
+void LoseLife(Entity e, Written<ShipHit> Crash)
 {
-    foreach (var hit in ShipHits)
-        Lives = Math.Max(0, Lives - 1);
+    Lives -= 1;
 }

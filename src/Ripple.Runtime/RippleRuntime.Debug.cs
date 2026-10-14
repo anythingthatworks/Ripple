@@ -1,4 +1,5 @@
 using Ripple.Builtins;
+using Ripple.Core;
 
 namespace Ripple.Runtime;
 
@@ -11,7 +12,7 @@ public sealed partial class RippleRuntime
 {
     public object? GetGlobal(string name)
     {
-        lock (Sync) return State.Globals.TryGetValue(name, out var slot) ? slot.Box.Value : throw new KeyNotFoundException($"No global '{name}'.");
+        lock (Sync) return State.Globals.TryGetValue(name, out var slot) ? slot.Cell.Committed : throw new KeyNotFoundException($"No global '{name}'.");
     }
 
     public T GetGlobal<T>(string name) => (T)GetGlobal(name)!;
@@ -24,8 +25,9 @@ public sealed partial class RippleRuntime
             BeforeHostEdit();
             // A replayed edit may carry a value from an older program: migrate it to the current type.
             if (value is not null && !slot.Type.IsInstanceOfType(value) && ValueMigrator.TryConvert(value, slot.Type, out var migrated)) value = migrated;
-            slot.Box.Value = value;
-            Touched(name);
+            var old = slot.Cell.Committed;
+            slot.Cell.Committed = value;
+            Touched(name, null, old, value);
             RecordEdit(new SetGlobalEdit(name, value));
         }
     }
@@ -56,8 +58,9 @@ public sealed partial class RippleRuntime
             var table = State.Tables[component].Table;
             BeforeHostEdit();
             if (value is not null && !table.ValueType.IsInstanceOfType(value) && ValueMigrator.TryConvert(value, table.ValueType, out var migrated)) value = migrated;
+            var old = table.Live.TryGetValue(e.Id, out var before) ? before : null;
             table.SetLiveDirect(e.Id, value);
-            Touched(component);
+            Touched(component, e.Id, old, value);
             RecordEdit(new SetComponentEdit(component, e.Id, value));
         }
     }
@@ -79,7 +82,6 @@ public sealed partial class RippleRuntime
             {
                 e = Entities.SpawnLiveNow();
                 foreach (var (name, json) in componentsJson) SetComponentJson(name, e, json);
-                _carryOver.Add(Builtins.BuiltinNames.Entities);
             }
             finally
             {
@@ -97,87 +99,57 @@ public sealed partial class RippleRuntime
         {
             BeforeHostEdit();
             foreach (var (name, slot) in State.Tables)
-                if (slot.Table.Purge(e.Id)) Touched(name);
+                slot.Table.Purge(e.Id);
             Entities.DestroyNow(e.Id);
-            _carryOver.Add(Builtins.BuiltinNames.Entities);
             RecordEdit(new DestroyEdit(e.Id));
         }
     }
 
     /// <summary>
-    /// Marks a variable changed by the host between frames. The edit counts as part of the state at the end
-    /// of the last frame, so its Previous snapshot (if any) is refreshed too.
+    /// A host write counts as written and changed in the next instant (TRIGGERS_SPEC 3.2), like a spawned entity's values.
+    /// If the variable already has such a delivery pending, it keeps its original old value.
     /// </summary>
-    private void Touched(string name)
+    private void Touched(string name, int? entity, object? old, object? value)
     {
-        _carryOver.Add(name);
-        if (_previousVariables.Contains(name)) State.SnapshotPrevious([name]);
+        var existing = _pending.FindIndex(p => p.OnlyFunction is null && p.Writer == Host && p.Variable == name && p.Entity == entity);
+        if (existing >= 0)
+        {
+            _pending[existing] = _pending[existing] with { New = value };
+            return;
+        }
+        _pending.Add(new PendingTrigger(name, entity, old, value, Host, Write: true, Change: true));
     }
 
     /// <summary>
-    /// A small live summary of a variable for the editor: a global's value, a component's live entity count,
-    /// the number of entities for the built-in <c>Entities</c>, the held keys for <c>Keys</c>, and the value of other
-    /// built-ins. Events return null (their rate comes from frame traces).
+    /// A small live summary of a variable for the editor: a global's value, a component's live entity count, the number of
+    /// entities for the built-in <c>Entities</c>, the number of draw commands for <c>Screen</c>, and an input's value.
     /// </summary>
     public System.Text.Json.Nodes.JsonNode? AggregateJson(string name)
     {
         lock (Sync)
         {
-            if (State.Globals.TryGetValue(name, out var g)) return StateJson.ToNode(g.Box.Value);
+            if (State.Globals.TryGetValue(name, out var g)) return StateJson.ToNode(g.Cell.Committed);
             if (State.Tables.TryGetValue(name, out var t)) return t.Table.LiveCount;
-            if (State.EventQueues.ContainsKey(name)) return null;
-            return name switch
-            {
-                "Keys" => new System.Text.Json.Nodes.JsonArray(Keys.DownKeys.Order().Select(k => (System.Text.Json.Nodes.JsonNode)k.ToString()).ToArray()),
-                _ => VariableJson(name),
-            };
+            if (name == BuiltinNames.Screen) return ((DrawList)Screen.Committed!).Count;
+            return VariableJson(name);
         }
     }
 
-    /// <summary>
-    /// A variable's value at the end of the previous frame, for the editor's <c>Previous(X)</c> hover: a global's value,
-    /// or a component table (entity id → value). Null for events and for variables nothing reads through Previous.
-    /// </summary>
-    public System.Text.Json.Nodes.JsonNode? PreviousVariableJson(string name)
-    {
-        lock (Sync)
-        {
-            if (State.Globals.ContainsKey(name)) return StateJson.ToNode(State.PreviousGlobal(name));
-            if (State.Tables.ContainsKey(name))
-            {
-                var obj = new System.Text.Json.Nodes.JsonObject();
-                foreach (var (id, value) in State.PreviousTable(name).SnapshotLive()) obj[id.ToString()] = StateJson.ToNode(value);
-                return obj;
-            }
-            return null;
-        }
-    }
-
-    /// <summary>A JSON snapshot of one variable: a global's value or a component table (entity id → value).</summary>
+    /// <summary>A JSON snapshot of one variable: a global's value, a component table (entity id → value), or a built-in.</summary>
     public System.Text.Json.Nodes.JsonNode? VariableJson(string name)
     {
         lock (Sync)
         {
-            if (State.Globals.TryGetValue(name, out var g)) return StateJson.ToNode(g.Box.Value);
+            if (State.Globals.TryGetValue(name, out var g)) return StateJson.ToNode(g.Cell.Committed);
             if (State.Tables.TryGetValue(name, out var t))
             {
                 var obj = new System.Text.Json.Nodes.JsonObject();
                 foreach (var (id, value) in t.Table.SnapshotLive()) obj[id.ToString()] = StateJson.ToNode(value);
                 return obj;
             }
-            if (State.EventQueues.TryGetValue(name, out var e)) return new System.Text.Json.Nodes.JsonArray(e.Queue.Items.Select(StateJson.ToNode).ToArray());
-            return name switch
-            {
-                "Time" => Time,
-                "DeltaTime" => DeltaTime,
-                "FrameCount" => FrameCount,
-                "ScreenWidth" => ScreenWidth,
-                "ScreenHeight" => ScreenHeight,
-                "Keys" => StateJson.ToNode(Keys),
-                "Entities" => Entities.Live.Count,
-                "RunSeed" => RunSeed,
-                _ => null,
-            };
+            if (name == BuiltinNames.Screen) return StateJson.ToNode(Screen.Committed);
+            if (name == BuiltinNames.Entities) return Entities.Live.Count;
+            return InputValue(name) is { } input ? StateJson.ToNode(input) : null;
         }
     }
 }

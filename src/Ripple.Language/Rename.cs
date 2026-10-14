@@ -43,10 +43,10 @@ public sealed partial class LanguageService
         try
         {
             renamed = await Renamer.RenameSymbolAsync(snap!.Solution, symbol, new SymbolRenameOptions(), newName, ct);
-            // A component is also the name of every per-entity listener parameter that takes it (ref Vector2 Position),
-            // and those are parameters, not references: rename them one at a time with the component.
-            if (RippleSymbols.VariableKind(symbol) == "component")
-                renamed = await RenameComponentParameters(renamed, snap, symbol.Name, newName, ct);
+            // A variable is also the name of every parameter that stands for it: a trigger (int Score) or a per-entity
+            // parameter (ref Vector2 Position). Those are parameters, not references: rename them one at a time with it.
+            if (symbol is IFieldSymbol && RippleSymbols.VariableKind(symbol) is "global" or "component")
+                renamed = await RenameVariableParameters(renamed, snap, symbol.Name, newName, ct);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -112,17 +112,21 @@ public sealed partial class LanguageService
             return (null, token, snap, $"'{symbol.Name}' is not declared in this program (it comes from .NET), so it cannot be renamed.");
         if (!symbol.Locations.Where(l => l.IsInSource).All(l => snap.Solution.GetDocument(l.SourceTree) is { } d && snap.FragmentOf(d.Id) is not null))
             return (null, token, snap, $"'{symbol.Name}' is declared outside the program's fragments.");
-        if (symbol is IParameterSymbol { RefKind: RefKind.Ref or RefKind.In } p && IsComponentParameter(p))
-            return (null, token, snap, $"'{symbol.Name}' names the component this per-entity listener takes; rename the component '{symbol.Name}' instead.");
+        // A parameter named after a variable stands for it: renaming it renames the variable.
+        if (symbol is IParameterSymbol p && StandsForVariable(p) is { } variable) symbol = variable;
+        else if (symbol is IParameterSymbol { ContainingSymbol: IMethodSymbol { ReturnsVoid: true } owner } input
+                 && RippleSymbols.IsProgramClass(owner.ContainingType) && Ripple.Builtins.BuiltinNames.Inputs.ContainsKey(input.Name))
+            return (null, token, snap, $"'{input.Name}' is built in to Ripple and cannot be renamed: this parameter is a trigger on it.");
         return (symbol, token, snap, null);
     }
 
-    /// <summary>A ref/in parameter of a per-entity listener, which is named after the component it takes.</summary>
-    private static bool IsComponentParameter(IParameterSymbol p) =>
+    /// <summary>The variable a function parameter is named after (a trigger or a per-entity parameter), if any.</summary>
+    private static IFieldSymbol? StandsForVariable(IParameterSymbol p) =>
         p.ContainingSymbol is IMethodSymbol { ReturnsVoid: true } owner && RippleSymbols.IsProgramClass(owner.ContainingType)
-        && owner.ContainingType.GetMembers(p.Name).OfType<IFieldSymbol>().Any(f => RippleSymbols.TableKind(f.Type) == "component");
+            ? owner.ContainingType.GetMembers(p.Name).OfType<IFieldSymbol>().FirstOrDefault(f => !f.IsConst)
+            : null;
 
-    private static async Task<Solution> RenameComponentParameters(Solution solution, Snapshot snap, string oldName, string newName, CancellationToken ct)
+    private static async Task<Solution> RenameVariableParameters(Solution solution, Snapshot snap, string oldName, string newName, CancellationToken ct)
     {
         foreach (var (_, id) in snap.Documents)
         {
@@ -133,7 +137,7 @@ public sealed partial class LanguageService
                 var root = (await document.GetSyntaxRootAsync(ct))!;
                 var model = (await document.GetSemanticModelAsync(ct))!;
                 var parameter = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ParameterSyntax>()
-                    .Where(p => p.Identifier.Text == oldName && p.Modifiers.Any(m => m.IsKind(SyntaxKind.RefKeyword) || m.IsKind(SyntaxKind.InKeyword)))
+                    .Where(p => p.Identifier.Text == oldName)
                     .Select(p => model.GetDeclaredSymbol(p, ct))
                     .FirstOrDefault(p => p is not null && p.ContainingSymbol is IMethodSymbol { ReturnsVoid: true } m && RippleSymbols.IsProgramClass(m.ContainingType));
                 if (parameter is null) break;

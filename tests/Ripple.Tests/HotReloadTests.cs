@@ -40,7 +40,7 @@ public class HotReloadTests
         ProgramHost.Load(demo.Directory, new RuntimeOptions { RunSeed = 3, ThrowOnListenerError = true });
 
     /// <summary>Speed gained in one frame of thrust from rest: thrust * dt, then one frame of drag.</summary>
-    private static float Expected(float thrust) => thrust / 60f * (1 - 0.6f / 60f);
+    private static float Expected(float thrust) => thrust / 60f; // ShipControl's drag is commented out
 
     private static object? Prop(object o, string name) => o.GetType().GetProperty(name)!.GetValue(o);
 
@@ -166,9 +166,10 @@ public class HotReloadTests
         rt.SetGlobal("Wave", 9);
 
         demo.Write("Bonus", "int Bonus = 7;\n");
-        demo.Write("BonusScore", "void BonusScore()\n{\n    if (Keys.Pressed(Key.B)) Score += Bonus;\n}\n");
+        demo.Write("BonusScore", "void BonusScore(bool KeyB)\n{\n    if (KeyB) Score += Bonus;\n}\n");
         demo.Edit("Wave", "int Wave = 0;", "long Wave = 0;");
-        demo.Edit("DrawHud", "for (var i = 0; i < Lives; i++)", "for (var i = 0; i < Lives; i++) // unchanged");
+        demo.Edit("BuildHud", "for (var i = 0; i < Lives; i++)", "for (var i = 0; i < Lives; i++) // unchanged");
+        demo.Edit("BuildHud", "int Wave,", "long Wave,"); // its trigger parameter follows the new type
         Assert.True(host.Reload().Success);
         rt.Frame();
 

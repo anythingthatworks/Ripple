@@ -1,5 +1,5 @@
-void ScoreOnHit()
+// Every hit adds its points, so two hits in one frame both count.
+void ScoreOnHit(Entity e, Written<AsteroidHit> Hit)
 {
-    foreach (var hit in AsteroidHits)
-        Score += Points(hit.Size);
+    Score += Points(Hit.Value.Size);
 }

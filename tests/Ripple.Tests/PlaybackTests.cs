@@ -92,7 +92,7 @@ public class PlaybackTests
     [Fact]
     public void RunningALiveFrameBehindTheHeadAlsoCutsTheTape()
     {
-        using var rt = Run.Start("int N = 0;", "void Tick() { N = (int)FrameCount; }");
+        using var rt = Run.Start("int N = 0;", "void Tick(Written<float> DeltaTime) { N = (int)FrameCount; }");
         rt.Frames(30);
         Assert.True(rt.Seek(10));
         rt.Frame();
@@ -104,7 +104,7 @@ public class PlaybackTests
     [Fact]
     public void StatusLinesDescribeTheMode()
     {
-        using var rt = Run.Start("int N = 0;", "void Tick() { N = (int)FrameCount; }");
+        using var rt = Run.Start("int N = 0;", "void Tick(Written<float> DeltaTime) { N = (int)FrameCount; }");
         rt.Frames(10);
         Assert.Null(rt.StatusLine);
         rt.SetSpeed(0.5f);

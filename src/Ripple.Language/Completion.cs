@@ -78,6 +78,8 @@ public sealed partial class LanguageService
             var detail = rippleKind is not null ? $"{rippleKind} {RippleSymbols.ValueType(symbol!)}" : DetailOf(item, symbol);
             if (verdict.Note is not null) detail = $"{detail} · {verdict.Note}".TrimStart(' ', '·');
             var group = importedFrom is not null || symbol is null ? 2 : RippleSymbols.IsInProgram(symbol) ? 0 : RippleSymbols.IsBuiltin(symbol) ? 1 : 2;
+            // The one-per-key input variables are many and rarely wanted unless typed: after keywords.
+            if (symbol is IPropertySymbol { Name: ['K', 'e', 'y', ..] } && RippleSymbols.IsBuiltin(symbol!) && !typed.StartsWith("Key", StringComparison.OrdinalIgnoreCase)) group = 3;
             var id = cache.Count.ToString();
             cache[id] = item;
             var insert = importedFrom is not null ? $"{importedFrom}.{item.DisplayText}"
@@ -298,15 +300,12 @@ public sealed partial class LanguageService
             if (Role == RippleSymbols.MethodRole.Helper)
             {
                 if (variableKind is not null) return Drop;                                            // RP011
-                if (symbol is IMethodSymbol { Name: "Spawn" or "Destroy" or "Emit" } && (RippleSymbols.IsBuiltin(symbol) || symbol.ContainingType?.Name == "Event"))
+                if (symbol is IMethodSymbol { Name: "Spawn" or "Destroy" } && RippleSymbols.IsBuiltin(symbol))
                     return Drop;
             }
             if (InVariableType && symbol is ITypeSymbol type && type.TypeKind is TypeKind.Class or TypeKind.Struct or TypeKind.Interface
                 && RippleSymbols.IsMutableForState(type, compilation))
                 return new Verdict(false, true, "not allowed for state (RP008)");
-            if (ListenerWrites && Role != RippleSymbols.MethodRole.Helper && symbol is IMethodSymbol draw
-                && RippleSymbols.IsBuiltin(draw) && BuiltinNames.DrawingFunctions.Contains(draw.Name))
-                return new Verdict(false, true, "only in functions that write nothing (RP013)");
             return Keep;
         }
 

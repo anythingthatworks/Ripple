@@ -9,13 +9,16 @@ namespace Ripple.Editor;
 
 /// <summary>
 /// One WebSocket client of <c>/api/live</c>. About ten times a second the server sends what happened since the
-/// previous message: which listeners ran (and how long they took), which variables each listener changed, the
+/// previous message: which functions ran (and how long they took), which variables each function wrote, how often each variable was written, the
 /// frame durations, an aggregate for every variable, the subscribed values, and the diagnostics. A
 /// <c>graphChanged</c> notice follows every reload. The client sends <c>{ "subscribe": ["Score", ...] }</c> to
 /// receive full values for specific variables.
 /// </summary>
-/// <summary>What ran in one frame, for frame-accurate pulses in the editor.</summary>
-internal sealed record FrameActivity(long Frame, string[] Ran, string[] Writes);
+/// <summary>
+/// What ran in one frame, for frame-accurate pulses in the editor: functions, (function, variable) writes, happenings per
+/// variable (an on-set edge pulses once per happening) and changed variables (an on-change edge pulses once).
+/// </summary>
+internal sealed record FrameActivity(long Frame, string[] Ran, string[] Writes, Dictionary<string, int> Happenings, string[] Changed);
 
 internal sealed class LiveSession(ProgramHost host, WebSocket socket)
 {
@@ -28,7 +31,7 @@ internal sealed class LiveSession(ProgramHost host, WebSocket socket)
         public readonly Dictionary<string, double> DurationMs = new(StringComparer.Ordinal);
         public readonly Dictionary<string, Dictionary<string, long>> Changes = new(StringComparer.Ordinal);
         public readonly Dictionary<string, int> VariableChanges = new(StringComparer.Ordinal);
-        public readonly Dictionary<string, int> EventsEmitted = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, int> Happenings = new(StringComparer.Ordinal);
         public readonly Dictionary<string, int> Entities = new(StringComparer.Ordinal);
         public readonly List<FrameSummary> FrameDurations = [];
         /// <summary>Per frame: which listeners ran and which (listener, variable) writes changed something.</summary>
@@ -79,9 +82,13 @@ internal sealed class LiveSession(ProgramHost host, WebSocket socket)
             }
 
             w.FrameDurations.Add(new FrameSummary(trace.Frame, trace.DurationMs));
+            var happenings = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var h in trace.Happenings) happenings[h.Variable] = happenings.GetValueOrDefault(h.Variable) + 1;
+            foreach (var (name, count) in happenings) w.Happenings[name] = w.Happenings.GetValueOrDefault(name) + count;
             w.Timeline.Add(new FrameActivity(trace.Frame,
                 trace.Listeners.Select(r => r.Name).ToArray(),
-                trace.Listeners.SelectMany(r => r.Changed.Keys.Select(v => $"{r.Name}|{v}")).ToArray()));
+                trace.Listeners.SelectMany(r => r.Changed.Keys.Select(v => $"{r.Name}|{v}")).ToArray(),
+                happenings, trace.ChangedVariables.ToArray()));
             foreach (var run in trace.Listeners)
             {
                 w.Runs[run.Name] = w.Runs.GetValueOrDefault(run.Name) + 1;
@@ -91,8 +98,6 @@ internal sealed class LiveSession(ProgramHost host, WebSocket socket)
                 if (!w.Changes.TryGetValue(run.Name, out var changes)) w.Changes[run.Name] = changes = new(StringComparer.Ordinal);
                 foreach (var (variable, count) in run.Changed) changes[variable] = changes.GetValueOrDefault(variable) + count;
             }
-            foreach (var (name, count) in trace.EndOfFrame.EventsEmitted)
-                w.EventsEmitted[name] = w.EventsEmitted.GetValueOrDefault(name) + count;
         }
     }
 
@@ -162,7 +167,7 @@ internal sealed class LiveSession(ProgramHost host, WebSocket socket)
 
         var aggregates = new JsonObject();
         foreach (var node in host.LatestAnalysis.Graph.Nodes.Where(n => NodeKinds.IsVariable(n.Kind)))
-            aggregates[node.Id] = node.Kind == NodeKinds.Event ? w.EventsEmitted.GetValueOrDefault(node.Id) : runtime.AggregateJson(node.Id);
+            aggregates[node.Id] = runtime.AggregateJson(node.Id);
 
         var durations = new JsonObject();
         foreach (var (name, total) in w.DurationMs) durations[name] = total / Math.Max(1, w.Runs.GetValueOrDefault(name));
@@ -178,6 +183,7 @@ internal sealed class LiveSession(ProgramHost host, WebSocket socket)
             ["durations"] = durations,
             ["changes"] = ToNode(w.Changes),
             ["variableChanges"] = ToNode(w.VariableChanges),
+            ["happenings"] = ToNode(w.Happenings),
             ["entities"] = ToNode(w.Entities),
             ["frameDurations"] = ToNode(w.FrameDurations),
             // Frame by frame, so the editor can pulse each pathway once per frame it fired.

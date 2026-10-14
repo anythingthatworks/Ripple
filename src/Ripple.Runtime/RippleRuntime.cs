@@ -16,14 +16,20 @@ public sealed record RuntimeOptions
     /// <summary>Fixed timestep. A fixed step keeps runs deterministic.</summary>
     public float DeltaTime { get; init; } = 1f / 60f;
 
-    /// <summary>Rethrow listener exceptions instead of reporting them and continuing (useful in tests).</summary>
+    /// <summary>Rethrow function exceptions instead of reporting them and continuing (useful in tests).</summary>
     public bool ThrowOnListenerError { get; init; }
+
+    /// <summary>
+    /// Order functions that are free to run in any order by reversed name instead of by name (TRIGGERS_SPEC 5.1: results must
+    /// not depend on it; tests use this to check).
+    /// </summary>
+    public bool ReverseTiebreak { get; init; }
 }
 
-/// <summary>What happened during one frame. Consumed by the editor's live overlay.</summary>
+/// <summary>What happened during one instant. Consumed by the editor's live overlay.</summary>
 public sealed record FrameReport(long Frame, IReadOnlyList<string> Ran, IReadOnlySet<string> Changed, FrameTrace? Trace = null);
 
-/// <summary>Draw-phase hooks supplied by a windowed host.</summary>
+/// <summary>Draw hooks supplied by a windowed host.</summary>
 public interface IFrameRenderer : IDrawing
 {
     void BeginDraw();
@@ -31,36 +37,29 @@ public interface IFrameRenderer : IDrawing
 }
 
 /// <summary>
-/// Runs a compiled program frame by frame (section 5.3). Listener order comes from the analysis;
-/// global listeners run only when something they read changed. All state lives in <see cref="State"/>,
-/// so a new compiled program can be swapped in at a frame boundary without losing it. The last 600 frames are
-/// recorded (HISTORY_SPEC), so the program can be scrubbed back, replayed and re-run with new code.
+/// Runs a compiled program one instant at a time (TRIGGERS_SPEC 2): the world writes its inputs, functions run in schedule
+/// order when their triggers fire, writes settle and commit, the world draws <c>Screen</c>, then spawns and destroys apply.
+/// All state lives in <see cref="State"/>, so a new compiled program can be swapped in between instants without losing it.
+/// The last 600 instants are recorded (HISTORY_SPEC), so the program can be scrubbed back, replayed and re-run with new code.
 /// </summary>
 public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
 {
     private sealed class Scheduled
     {
         public required ListenerDecl Decl { get; init; }
-        public required Action Run { get; init; }
+        public required Action<Invocation> Run { get; init; }
         public required int Order { get; init; }
-
-        /// <summary>Variables whose change (by anyone other than this listener) triggers this global listener.</summary>
-        public required IReadOnlySet<string> Triggers { get; init; }
-        public required IReadOnlySet<string> PreviousTriggers { get; init; }
     }
 
     private CompiledProgram _program;
     private ProgramBase _instance;
     private List<Scheduled> _schedule = [];
-    private IReadOnlySet<string> _previousVariables = new HashSet<string>();
     private CompiledProgram? _pendingSwap;
     private IReadOnlyDictionary<string, string>? _pendingRenames;
     private int? _pendingCodeVersion;
-    private bool _runAllGlobals = true;
-    private HashSet<string> _carryOver = new(StringComparer.Ordinal);
-    private HashSet<string> _changedLastFrame = new(StringComparer.Ordinal);
     private readonly List<RippleDiagnostic> _runtimeDiagnostics = [];
     private readonly HashSet<string> _failedListeners = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _reportedConflicts = new(StringComparer.Ordinal);
 
     /// <summary>Identifies the attached compiled program; snapshots remember it (see <see cref="Restore"/>).</summary>
     private int _programGeneration => _program.Id;
@@ -69,7 +68,7 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
     public StateStore State { get; } = new();
     public EntityStore Entities => State.Entities;
 
-    /// <summary>Guards all frame execution and state access. The editor takes it to read values.</summary>
+    /// <summary>Guards all instant execution and state access. The editor takes it to read values.</summary>
     public object Sync { get; } = new();
 
     public CompiledProgram Program => _program;
@@ -79,21 +78,34 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
     /// <summary>The code version (<c>ProgramHost.Version</c>) of the attached program: 0 for the first.</summary>
     public int CodeVersion { get; private set; }
 
-    /// <summary>Raised (under <see cref="Sync"/>) after each frame.</summary>
+    /// <summary>Raised (under <see cref="Sync"/>) after each instant.</summary>
     public event Action<FrameReport>? FrameCompleted;
 
     /// <summary>Raised when a pending program swap is applied, with the bind diagnostics.</summary>
     public event Action<IReadOnlyList<RippleDiagnostic>>? Swapped;
 
-    // ---- built-in variables ----
+    // ---- the world's inputs
     public float Time { get; private set; }
     public float DeltaTime { get; private set; }
     public long FrameCount { get; private set; }
     public int ScreenWidth { get; private set; }
     public int ScreenHeight { get; private set; }
+    public bool Started { get; private set; }
+
+    /// <summary>The keys of the last instant (the key variables).</summary>
     public InputState Keys { get; private set; } = InputState.Empty;
     public long RunSeed => Options.RunSeed;
-    public IDrawing? Drawing { get; private set; }
+    public bool KeyDown(Key key) => Keys.Down(key);
+
+    // ---- the world's output
+    /// <summary>What the window shows: the settled draw list of the last instant.</summary>
+    public GlobalVar<DrawList> Screen { get; } = new(BuiltinNames.Screen, DrawList.Empty);
+
+    /// <summary>Measures text for <c>MeasureText</c>; the window host sets its font's measure. Without one, an estimate.</summary>
+    public Func<string, int, int>? TextMeasure { get; set; }
+
+    public int MeasureText(string text, int fontSize) =>
+        TextMeasure?.Invoke(text, fontSize) ?? (int)MathF.Round(text.Length * fontSize * 0.55f);
 
     public RippleRuntime(CompiledProgram program, RuntimeOptions? options = null)
     {
@@ -101,6 +113,8 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
         ScreenWidth = Options.ScreenWidth;
         ScreenHeight = Options.ScreenHeight;
         DeltaTime = Options.DeltaTime;
+        State.Sink = this;
+        Screen.Sink = this;
         _program = program;
         _instance = Attach(program, out var diagnostics);
         _runtimeDiagnostics.AddRange(diagnostics);
@@ -115,7 +129,7 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
 
     public void ClearRuntimeDiagnostics()
     {
-        lock (Sync) { _runtimeDiagnostics.Clear(); _failedListeners.Clear(); }
+        lock (Sync) { _runtimeDiagnostics.Clear(); _failedListeners.Clear(); _reportedConflicts.Clear(); }
     }
 
     // ------------------------------------------------------------------ program attach / hot swap
@@ -135,28 +149,33 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
             throw;
         }
         diagnostics = State.EndBind();
+        PrepareSchedule(program.Analysis);
 
-        _previousVariables = program.Analysis.PreviousReadVariables;
-        State.ClearPreviousGlobals();
-        State.SnapshotPrevious(_previousVariables);
-
+        var functions = program.Analysis.Listeners.Values.ToList();
         var order = program.Analysis.Graph.Order.ToList();
-        _schedule = program.Analysis.OrderedListeners.Select(l => new Scheduled
+        var schedule = Options.ReverseTiebreak
+            ? GraphOrdering.Order(functions, Comparer<string>.Create((a, b) => string.CompareOrdinal(b, a)))
+            : order;
+        _schedule = schedule.Select(name => program.Analysis.Listeners[name]).Select(f => new Scheduled
         {
-            Decl = l,
-            Run = instance.__GetListener(l.Name) ?? throw new InvalidOperationException($"Listener '{l.Name}' was not generated."),
-            Order = order.IndexOf(l.Name),
-            Triggers = l.Reads.ToHashSet(StringComparer.Ordinal),
-            PreviousTriggers = l.PreviousReads.ToHashSet(StringComparer.Ordinal),
+            Decl = f,
+            Run = instance.__GetFunction(f.Name) ?? throw new InvalidOperationException($"Function '{f.Name}' was not generated."),
+            Order = order.IndexOf(f.Name),
         }).ToList();
+
+        // Globals that came into existence count as written and changed in the next instant (TRIGGERS_SPEC 3.2). Before the
+        // first instant, every global does anyway.
+        if (Started)
+            foreach (var name in State.Initialized)
+                _pending.Add(new PendingTrigger(name, null, null, State.Globals[name].Cell.Committed, "$init", Write: true, Change: true));
         return instance;
     }
 
     /// <summary>
-    /// Queues a new compiled program; it replaces the current one at the next frame boundary. <paramref name="renames"/>
+    /// Queues a new compiled program; it replaces the current one at the next instant boundary. <paramref name="renames"/>
     /// (old name → new name) moves running state to renamed variables first, so a rename keeps their values.
-    /// <paramref name="codeVersion"/> labels the frames it computes (the host passes its reload version).
-    /// While the cursor is behind the head, the program is swapped in at the cursor right away and the frames after it
+    /// <paramref name="codeVersion"/> labels the instants it computes (the host passes its reload version).
+    /// While the cursor is behind the head, the program is swapped in at the cursor right away and the instants after it
     /// become stale (HISTORY_SPEC H4).
     /// </summary>
     public void RequestSwap(CompiledProgram program, IReadOnlyDictionary<string, string>? renames = null, int? codeVersion = null)
@@ -195,6 +214,7 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
         _pendingCodeVersion = null;
         if (renames is not null) State.Rename(renames);
         IReadOnlyList<RippleDiagnostic> diagnostics;
+        var pendingBefore = _pending.Count;
         try
         {
             _instance = Attach(next, out diagnostics);
@@ -206,194 +226,50 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
             _runtimeDiagnostics.Add(new RippleDiagnostic(Severity.Error, Codes.ReloadFailed, $"Reload failed while binding state: {inner.Message}. The previous program keeps running."));
             next.Dispose();
             if (renames is not null) State.Rename(renames.ToDictionary(r => r.Value, r => r.Key)); // the old program keeps the old names
+            _pending.RemoveRange(pendingBefore, _pending.Count - pendingBefore);
             _instance = Attach(_program, out _);
             return false;
         }
         var old = _program;
         _program = next;
         old.Dispose();
-                CodeVersion = version;
-        _runAllGlobals = true;
+        CodeVersion = version;
         _lastHash = null;
         _divergence = null;
         _failedListeners.Clear();
+        _reportedConflicts.Clear();
         _runtimeDiagnostics.AddRange(diagnostics);
         Swapped?.Invoke(diagnostics);
         return true;
     }
 
-    // ------------------------------------------------------------------ frames
+    // ------------------------------------------------------------------ instants
 
     /// <summary>
-    /// Runs one live frame with the given input and records it: built-ins, listeners in topological order, sinks (only if a
-    /// renderer is given), then end-of-frame structural changes, snapshots and event clearing. Called while the cursor is
-    /// behind the head, it first cuts the tape there (the new frame replaces what came after).
+    /// Runs one live instant with the given input and records it. Called while the cursor is behind the head, it first cuts
+    /// the tape there (the new instant replaces what came after).
     /// </summary>
     public FrameReport RunFrame(InputState input, IFrameRenderer? renderer = null)
     {
         lock (Sync) return RunLive(input, renderer);
     }
 
-    /// <summary>
-    /// Executes one frame on the current state, without recording it. Returns what happened and, when recording, the hash of
-    /// the state at the end of the frame.
-    /// </summary>
-    private (FrameReport Report, FrameHash? Hash) ExecuteFrame(InputState input, IFrameRenderer? renderer)
-    {
-        var frameStart = Stopwatch.GetTimestamp();
-        ApplyPendingSwap();
-
-        // 1. Built-ins.
-        // Variable -> who changed it this frame. A listener is not re-triggered by its own writes (self-edges).
-        var changed = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        foreach (var v in _carryOver) MarkChanged(changed, v, RuntimeChanger);
-        _carryOver = new HashSet<string>(StringComparer.Ordinal);
-        DeltaTime = Options.DeltaTime;
-        Time += DeltaTime;
-        foreach (var v in BuiltinNames.ChangeEveryFrame) MarkChanged(changed, v, RuntimeChanger);
-        if (!Equals(Keys, input)) MarkChanged(changed, "Keys", RuntimeChanger);
-        Keys = input;
-
-        // 2. Listeners.
-        var ran = new List<string>();
-        var runs = Tracing ? new List<ListenerRun>() : null;
-        var runAll = _runAllGlobals;
-        _runAllGlobals = false;
-        foreach (var s in _schedule)
-        {
-            if (s.Decl.IsSink) continue;
-            var due = runAll || s.Decl.Kind == ListenerKind.PerEntity ||
-                      IsTriggered(s, changed) || s.PreviousTriggers.Overlaps(_changedLastFrame);
-            if (!due) continue;
-            var run = RunTracked(s, changed);
-            if (run is not null) runs?.Add(run);
-            ran.Add(s.Decl.Name);
-        }
-
-        // 3. Sinks.
-        var sinkStart = Stopwatch.GetTimestamp();
-        var presentMs = renderer is null ? 0 : RunSinks(renderer, ran);
-        var sinkMs = renderer is null ? 0 : Stopwatch.GetElapsedTime(sinkStart).TotalMilliseconds - presentMs;
-
-        // 4. End of frame.
-        var endStart = Stopwatch.GetTimestamp();
-        var emitted = runs is null ? null : EmittedEvents(out _payloads);
-        var structural = State.ApplyStructuralChanges();
-        foreach (var v in structural) MarkChanged(changed, v, RuntimeChanger);
-        _carryOver.UnionWith(structural);
-        var changedNames = changed.Keys.ToHashSet(StringComparer.Ordinal);
-        // The hash sees this frame's events, so it is taken before they are cleared.
-        var hash = Recording ? _hasher.Hash(State, changedNames, _lastHash) : null;
-        _lastHash = hash;
-        State.SnapshotPrevious(_previousVariables);
-        State.ClearEvents();
-
-        FrameTrace? trace = null;
-        if (runs is not null)
-        {
-            var end = new EndOfFrameTrace(State.LastSpawned, State.LastDestroyed, emitted!, Stopwatch.GetElapsedTime(endStart).TotalMilliseconds)
-            {
-                Payloads = _payloads,
-            };
-            trace = new FrameTrace(FrameCount, Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds - presentMs, runs, sinkMs, end,
-                changedNames.Order(StringComparer.Ordinal).ToList());
-        }
-        _payloads = null;
-
-        var report = new FrameReport(FrameCount, ran, changedNames, trace);
-        _changedLastFrame = changedNames;
-        FrameCount++;
-        LastFrame = report;
-        FrameCompleted?.Invoke(report);
-        return (report, hash);
-    }
-
-    /// <summary>
-    /// Runs the sinks between BeginDraw and EndDraw. Returns the time spent in EndDraw: a windowed host presents
-    /// the frame there and waits for the next display tick, which is not program time and must not count
-    /// against the frame budget.
-    /// </summary>
-    private double RunSinks(IFrameRenderer renderer, List<string>? ran)
+    /// <summary>Draws the committed <c>Screen</c> (the last instant's) without running anything.</summary>
+    private double Render(IFrameRenderer renderer)
     {
         renderer.BeginDraw();
-        Drawing = renderer;
-        try
-        {
-            foreach (var s in _schedule.Where(s => s.Decl.IsSink))
-            {
-                Invoke(s);
-                ran?.Add(s.Decl.Name);
-            }
-        }
-        finally
-        {
-            Drawing = null;
-        }
+        Screen.Value.Render(renderer);
         var present = Stopwatch.GetTimestamp();
         renderer.EndDraw();
         return Stopwatch.GetElapsedTime(present).TotalMilliseconds;
     }
 
-    /// <summary>Most event payloads a frame trace keeps per event (the rest are only counted).</summary>
-    public const int MaxPayloadsPerEvent = 256;
-
-    private IReadOnlyDictionary<string, IReadOnlyList<object?>>? _payloads;
-
-    /// <summary>How many items each event got this frame, and references to the first <see cref="MaxPayloadsPerEvent"/> of them.</summary>
-    private Dictionary<string, int> EmittedEvents(out IReadOnlyDictionary<string, IReadOnlyList<object?>>? payloads)
-    {
-        var emitted = new Dictionary<string, int>(StringComparer.Ordinal);
-        Dictionary<string, IReadOnlyList<object?>>? kept = null;
-        foreach (var (name, slot) in State.EventQueues)
-        {
-            if (slot.Queue.Count == 0) continue;
-            emitted[name] = slot.Queue.Count;
-            kept ??= new Dictionary<string, IReadOnlyList<object?>>(StringComparer.Ordinal);
-            kept[name] = slot.Queue.Items.Take(MaxPayloadsPerEvent).ToArray();
-        }
-        payloads = kept;
-        return emitted;
-    }
-
-    /// <summary>
-    /// Runs a listener, adds the variables it actually changed to <paramref name="changed"/>, and (when tracing)
-    /// returns what it did.
-    /// </summary>
-    private ListenerRun? RunTracked(Scheduled s, Dictionary<string, HashSet<string>> changed)
-    {
-        var writes = s.Decl.Writes;
-        var before = new Dictionary<string, object?>(writes.Count, StringComparer.Ordinal);
-        foreach (var w in writes) before[w] = Fingerprint(w);
-        Observer?.BeforeListener(s.Decl, s.Order);
-        var start = Stopwatch.GetTimestamp();
-        Invoke(s);
-        var durationMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-
-        var counts = Tracing ? new Dictionary<string, long>(StringComparer.Ordinal) : null;
-        foreach (var w in writes)
-        {
-            var after = Fingerprint(w);
-            if (Equals(before[w], after)) continue;
-            MarkChanged(changed, w, s.Decl.Name);
-            // Globals change once; tables, events and Entities count changed values, emits, spawns/destroys.
-            if (counts is not null)
-                counts[w] = State.Globals.ContainsKey(w) ? 1 : Math.Max(1, Convert.ToInt64(after) - Convert.ToInt64(before[w]));
-        }
-        Observer?.AfterListener(s.Decl, s.Order);
-        if (counts is null) return null;
-        int? entities = s.Decl.Kind == ListenerKind.PerEntity ? _instance.__EntitiesProcessed : null;
-        return new ListenerRun(s.Decl.Name, s.Order, durationMs, entities, counts);
-    }
-
-    /// <summary>Sees each listener run of a sandbox replay (HISTORY_SPEC H5). Null in live runs.</summary>
-    internal IListenerObserver? Observer { get; set; }
-
     // ------------------------------------------------------------------ tracing
 
-    /// <summary>Record a <see cref="FrameTrace"/> for every frame (on by default; see DECISIONS.md for its cost).</summary>
+    /// <summary>Record a <see cref="FrameTrace"/> for every instant (on by default; see DECISIONS.md for its cost).</summary>
     public bool Tracing { get; set; } = true;
 
-    /// <summary>Recent frame traces, oldest first (from the history: the last 600 frames up to the head).</summary>
+    /// <summary>Recent traces, oldest first (from the history: the last 600 instants up to the head).</summary>
     public IReadOnlyList<FrameTrace> Traces
     {
         get { lock (Sync) return Records().Select(r => r.Trace).OfType<FrameTrace>().ToList(); }
@@ -402,50 +278,6 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
     public FrameTrace? FindTrace(long frame)
     {
         lock (Sync) return Record(frame)?.Trace;
-    }
-
-    private const string RuntimeChanger = "$runtime";
-
-    private static void MarkChanged(Dictionary<string, HashSet<string>> changed, string variable, string by)
-    {
-        if (!changed.TryGetValue(variable, out var set)) changed[variable] = set = new HashSet<string>(StringComparer.Ordinal);
-        set.Add(by);
-    }
-
-    private static bool IsTriggered(Scheduled s, Dictionary<string, HashSet<string>> changed)
-    {
-        foreach (var t in s.Triggers)
-            if (changed.TryGetValue(t, out var by) && (by.Count > 1 || !by.Contains(s.Decl.Name)))
-                return true;
-        return false;
-    }
-
-    /// <summary>A value that differs exactly when the variable changed.</summary>
-    private object? Fingerprint(string variable)
-    {
-        if (State.Globals.TryGetValue(variable, out var g)) return g.Box.Value;
-        if (State.Tables.TryGetValue(variable, out var t)) return t.Table.Version;
-        if (State.EventQueues.TryGetValue(variable, out var e)) return e.Queue.Count;
-        if (variable == BuiltinNames.Entities) return Entities.Version;
-        return null;
-    }
-
-    private void Invoke(Scheduled s)
-    {
-        try
-        {
-            s.Run();
-        }
-        catch (Exception ex) when (!Options.ThrowOnListenerError)
-        {
-            if (_failedListeners.Add(s.Decl.Name))
-            {
-                var frame = ex.StackTrace?.Split('\n').FirstOrDefault(l => l.Contains(s.Decl.Fragment + ".cs"))?.Trim();
-                _runtimeDiagnostics.Add(new RippleDiagnostic(Severity.Error, Codes.RuntimeError,
-                    $"{ex.GetType().Name} in '{s.Decl.Name}' on frame {FrameCount}: {ex.Message}{(frame is null ? "" : $" ({frame})")}",
-                    s.Decl.Fragment));
-            }
-        }
     }
 
     // ------------------------------------------------------------------ IRuntimeServices
@@ -460,8 +292,8 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
         {
             if (width == ScreenWidth && height == ScreenHeight) return;
             BeforeHostEdit();
-            if (width != ScreenWidth) _carryOver.Add("ScreenWidth");
-            if (height != ScreenHeight) _carryOver.Add("ScreenHeight");
+            if (width != ScreenWidth) Touched("ScreenWidth", null, ScreenWidth, width);
+            if (height != ScreenHeight) Touched("ScreenHeight", null, ScreenHeight, height);
             ScreenWidth = width;
             ScreenHeight = height;
             RecordEdit(new ScreenSizeEdit(width, height));
@@ -474,14 +306,7 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
         {
             _pendingSwap?.Dispose();
             _pendingSwap = null;
-            if (!_borrowedProgram) _program.Dispose();
+            _program.Dispose();
         }
     }
-}
-
-/// <summary>Sees each listener run of a sandbox replay, around the run (HISTORY_SPEC H5).</summary>
-internal interface IListenerObserver
-{
-    void BeforeListener(ListenerDecl listener, int order);
-    void AfterListener(ListenerDecl listener, int order);
 }

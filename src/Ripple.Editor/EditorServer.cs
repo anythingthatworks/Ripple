@@ -128,7 +128,7 @@ public sealed partial class EditorServer : IAsyncDisposable
 
         app.MapGet("/api/frames/{n:long}", (long n) =>
             host.Runtime.FindTrace(n) is { } trace
-                ? Results.Text(TraceJson(trace).ToJsonString(), "application/json")
+                ? Results.Text(TraceJson(trace, host.Runtime.Record(n)).ToJsonString(), "application/json")
                 : Results.NotFound(new { error = $"Frame {n} is not in the trace buffer (it keeps the last {TraceBuffer.DefaultCapacity} frames)." }));
 
         app.MapGet("/api/values", (string? names) =>
@@ -161,11 +161,12 @@ public sealed partial class EditorServer : IAsyncDisposable
 
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
-    /// <summary>A frame trace with its event payloads (HISTORY_SPEC H5).</summary>
-    private static JsonObject TraceJson(FrameTrace trace)
+    /// <summary>A frame trace with its instant detail: happenings, invocations by depth, settled values (TRIGGERS_SPEC 7.5).</summary>
+    private static JsonObject TraceJson(FrameTrace trace, FrameRecord? record)
     {
         var json = JsonSerializer.SerializeToNode(trace, WebJson)!.AsObject();
-        json["payloads"] = HistoryRoutes.Payloads(trace.EndOfFrame.Payloads, trace.EndOfFrame.EventsEmitted);
+        foreach (var (key, value) in HistoryRoutes.TraceJson(trace, record))
+            if (!json.ContainsKey(key)) json[key] = value?.DeepClone();
         return json;
     }
 

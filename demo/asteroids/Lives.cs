@@ -1,1 +1,1 @@
-int Lives = 3;
+int Lives = StartingLives;

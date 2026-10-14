@@ -1,13 +1,12 @@
 // Starts the next wave once the field is clear. Wave 0 means "new game": clear the field and start wave 1.
-void StartWave()
+void StartWave(Written<float> DeltaTime)
 {
     if (Wave > 0 && AsteroidSize.Count > 0) return;
 
     foreach (var (old, _) in AsteroidSize) Destroy(old);
     Wave += 1;
-    
     BlackHoleEnabled = Wave > 1;
-    
+
     // Chaos keys: this run, this round, this wave. Each asteroid adds its index and a salt per value.
     var round = Chaos(RunSeed, RoundStart, Wave);
     for (var i = 0; i < 3 + Wave; i++)

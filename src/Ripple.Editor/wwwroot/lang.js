@@ -21,7 +21,7 @@ const LANG = {
 };
 
 const TOKEN_TYPES = ['globalVariable', 'component', 'event', 'builtin', 'listener', 'helper', 'rippleType'];
-const TOKEN_MODIFIERS = ['write', 'previous'];
+const TOKEN_MODIFIERS = ['write', 'trigger'];
 
 // ------------------------------------------------------------------ requests
 
@@ -134,10 +134,6 @@ const RIPPLE_KINDS = () => ({
 /** The live aggregate the editor already has from /api/live, e.g. "· 1240", "· 37 entities", "· 2/s". */
 function liveSuffix(name, kind) {
   const value = S.values?.[name];
-  if (kind === 'event') {
-    const rate = typeof eventRate === 'function' ? eventRate(name) : 0;
-    return rate ? ` · ${formatRate(rate)}/s` : '';
-  }
   if (kind === 'component' && typeof value === 'number') return ` · ${value} entit${value === 1 ? 'y' : 'ies'}`;
   if (value === undefined || value === null) return '';
   const text = typeof value === 'string' ? value : JSON.stringify(value);
@@ -302,7 +298,7 @@ function renderPreviewStrip(delta) {
   const strip = $('preview-strip');
   if (!strip) return;
   const empty = !delta || (delta.addedEdges.length === 0 && delta.removedEdges.length === 0 && !delta.kindChange
-    && delta.newMultiWriters.length === 0 && delta.newCycles.length === 0 && delta.orderChanges === 0);
+    && delta.newConflicts.length === 0 && delta.newCycles.length === 0 && delta.orderChanges === 0);
   strip.hidden = empty;
   if (empty) { strip.replaceChildren(); return; }
   const me = S.open?.name;
@@ -320,7 +316,7 @@ function renderPreviewStrip(delta) {
     const removed = new Set(delta.removedEdges.filter((e) => e.kind === 'write' && e.to === v).map((e) => e.from));
     return new Set([...now.filter((w) => !removed.has(w)), ...added]).size;
   };
-  const verb = { write: 'writes', read: 'reads', previousRead: 'reads last frame\'s' };
+  const verb = { write: 'writes', read: 'reads', onSet: 'runs on every write of', onChange: 'runs when it changes:', spawnInit: 'initializes' };
   for (const e of delta.addedEdges) {
     const mine = e.from === me || e.to === me;
     const subject = e.kind === 'write' ? e.to : e.from;
@@ -332,12 +328,12 @@ function renderPreviewStrip(delta) {
     parts.push(['− ', `${mine ? '' : `${e.kind === 'write' ? e.from : e.to} `}${verb[e.kind]} `, link(e.kind === 'write' ? e.to : e.from)]);
   }
   if (delta.kindChange) parts.push([`becomes a ${delta.kindChange.to}`]);
-  for (const v of delta.newMultiWriters.filter((v) => !delta.addedEdges.some((e) => e.kind === 'write' && e.to === v)))
-    parts.push(['⚠ ', link(v), ' gets more than one writer']);
+  for (const v of delta.newConflicts)
+    parts.push(['⚠ ', link(v), ' gets more than one setter']);
   for (const cycle of delta.newCycles) {
     const span = document.createElement('span');
     span.className = 'strip-cycle';
-    span.append('cycle: ');
+    span.append('feedback loop (one trigger is deferred to the next frame): ');
     cycle.forEach((name, i) => { if (i) span.append(' → '); span.append(link(name)); });
     span.append(' → ', link(cycle[0]));
     parts.push([span]);
@@ -371,7 +367,7 @@ function drawProposedEdges() {
         : S.edges.filter((x) => x.to === variable && x.kind === 'write').map((x) => [x.from, fn]);
     }
     return e.kind === 'write'
-      ? S.edges.filter((x) => x.to === fn && x.kind !== 'write' && x.kind !== 'call').map((x) => [x.from, variable])
+      ? S.edges.filter((x) => x.to === fn && x.kind !== 'write').map((x) => [x.from, variable])
       : S.edges.filter((x) => x.from === fn && x.kind === 'write').map((x) => [variable, x.to]);
   };
   const centre = (id) => {
@@ -508,12 +504,6 @@ async function showInGraph(editor) {
   }
   if (!target) { showToast(word ? `${word} has no node in the graph` : 'Put the cursor on a name'); return; }
   // Helpers are not drawn in any view: show the function that calls this one instead.
-  if (S.nodes.get(target).kind === 'helper') {
-    const caller = S.edges.find((e) => e.kind === 'call' && e.to === target && LISTENER_KINDS.has(S.nodes.get(e.from)?.kind))?.from;
-    if (!caller) { showToast(`${target} is a helper that no function calls`); return; }
-    showToast(`${target} is a helper; showing ${caller}, which calls it`);
-    target = caller;
-  }
   select(target, { openCode: false });
 }
 
@@ -530,7 +520,7 @@ function tokensProvider() {
   };
 }
 
-/** Editor themes whose semantic colors follow the graph: writes in the write color and bold, previous-reads muted and italic. */
+/** Editor themes whose semantic colors follow the graph: writes in the write color and bold, trigger parameters bold and underlined. */
 function codeTheme(light) {
   const color = (name) => (css(name) || '#888888').replace('#', '');
   const base = light ? 'vs' : 'vs-dark';
@@ -548,9 +538,9 @@ function codeTheme(light) {
       { token: 'globalVariable.write', foreground: color('--write'), fontStyle: 'bold' },
       { token: 'component.write', foreground: color('--write'), fontStyle: 'bold' },
       { token: 'event.write', foreground: color('--write'), fontStyle: 'bold underline' },
-      { token: 'globalVariable.previous', foreground: color('--prev'), fontStyle: 'italic' },
-      { token: 'component.previous', foreground: color('--prev'), fontStyle: 'italic' },
-      { token: 'event.previous', foreground: color('--prev'), fontStyle: 'italic' },
+      { token: 'globalVariable.trigger', foreground: color('--read'), fontStyle: 'bold underline' },
+      { token: 'component.trigger', foreground: color('--read'), fontStyle: 'bold underline' },
+      { token: 'builtin.trigger', foreground: color('--read'), fontStyle: 'bold underline' },
     ],
     colors: {},
   });

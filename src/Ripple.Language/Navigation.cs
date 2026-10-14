@@ -96,11 +96,11 @@ public sealed partial class LanguageService
     // ------------------------------------------------------------------ semantic tokens
 
     public static readonly IReadOnlyList<string> TokenTypes = ["globalVariable", "component", "event", "builtin", "listener", "helper", "rippleType"];
-    public static readonly IReadOnlyList<string> TokenModifiers = ["write", "previous"];
+    public static readonly IReadOnlyList<string> TokenModifiers = ["write", "trigger"];
 
     /// <summary>
     /// Ripple's kinds of names in the buffer, in Monaco's encoding (deltaLine, deltaStart, length, type, modifiers) (C8).
-    /// Writes and previous-reads come from the analysis' edge sites, plus the syntax for writes it has no site for.
+    /// Writes and trigger parameters come from the analysis' edge sites, plus the syntax for writes it has no site for.
     /// </summary>
     public async Task<SemanticTokensResult> TokensAsync(LangRequest request, CancellationToken ct = default)
     {
@@ -136,7 +136,7 @@ public sealed partial class LanguageService
             var here = sites[(range.Line, range.Column)];
             if (here.Any(s => s.Kind == EdgeKinds.Write) || (type <= 2 && token.Parent is { } node && IsWrite(model, node, ct)))
                 modifiers |= 1;
-            if (here.Any(s => s.Kind == EdgeKinds.PreviousRead) || (token.Parent is { } arg && RippleSymbols.IsPreviousArgument(arg)))
+            if (here.Any(s => EdgeKinds.IsTrigger(s.Kind)))
                 modifiers |= 2;
 
             var line = range.Line - 1;

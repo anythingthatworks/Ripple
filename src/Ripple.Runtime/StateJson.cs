@@ -36,7 +36,7 @@ public static class StateJson
         {
             var globals = new JsonObject();
             foreach (var (name, slot) in runtime.State.Globals.OrderBy(g => g.Key, StringComparer.Ordinal))
-                globals[name] = ToNode(slot.Box.Value);
+                globals[name] = ToNode(slot.Cell.Committed);
 
             var components = new JsonObject();
             foreach (var (name, slot) in runtime.State.Tables.OrderBy(t => t.Key, StringComparer.Ordinal))

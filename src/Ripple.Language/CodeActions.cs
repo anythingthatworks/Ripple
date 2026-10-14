@@ -67,8 +67,9 @@ public sealed partial class LanguageService
 {
     private static readonly ICodeFix[] CodeFixes =
     [
-        new CycleFix(), new MutableTypeFix(), new FileNameFix(), new MoveDeclarationFix(), new ReservedNameFix(),
+        new PreviousFix(), new MutableTypeFix(), new FileNameFix(), new MoveDeclarationFix(), new ReservedNameFix(),
         new UnknownNameFix(), new UseChaosFix(), new SortedCollectionFix(), new ExtractHelper(),
+        new NoTriggerFix(), new ReadToTriggerFix(), new EventFix(),
     ];
 
     /// <summary>The quick fixes and refactorings available for a range of the open fragment (C10).</summary>

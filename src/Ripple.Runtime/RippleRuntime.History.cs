@@ -37,7 +37,6 @@ public sealed partial class RippleRuntime
     private int _editDepth;
     private FrameHash? _lastHash;
     private readonly StateHasher _hasher = new();
-    private bool _borrowedProgram;
     private bool _recording = true;
 
     private PlaybackMode _mode = PlaybackMode.Live;
@@ -181,19 +180,17 @@ public sealed partial class RippleRuntime
 
     // ------------------------------------------------------------------ snapshots
 
-    /// <summary>The whole state now, at a frame boundary (HISTORY_SPEC H2).</summary>
+    /// <summary>The whole state now, at an instant boundary (HISTORY_SPEC H2).</summary>
     public StateSnapshot Capture()
     {
         lock (Sync)
         {
-            var (globals, tables, events, previousGlobals, previousTables, previousEvents, entities) = State.Capture();
+            var (globals, tables, entities) = State.Capture();
             return new StateSnapshot
             {
-                Globals = globals, Tables = tables, Events = events,
-                PreviousGlobals = previousGlobals, PreviousTables = previousTables, PreviousEvents = previousEvents,
-                Entities = entities,
+                Globals = globals, Tables = tables, Entities = entities,
                 Time = Time, FrameCount = FrameCount, Keys = Keys, ScreenWidth = ScreenWidth, ScreenHeight = ScreenHeight,
-                CarryOver = _carryOver.ToArray(), ChangedLastFrame = _changedLastFrame.ToArray(), RunAllGlobals = _runAllGlobals,
+                Started = Started, Screen = (DrawList)Screen.Committed!, Pending = _pending.ToArray(),
                 ProgramGeneration = _programGeneration,
             };
         }
@@ -201,8 +198,8 @@ public sealed partial class RippleRuntime
 
     /// <summary>
     /// Replaces the state with a snapshot and re-attaches the current program the way a hot reload does: values from an
-    /// older program are migrated, new variables initialized, removed ones dropped and retyped ones reinitialized (RP018).
-    /// A snapshot taken under the current program is put back in place, without re-binding.
+    /// older program are migrated, new variables initialized (they count as changed next instant), removed ones dropped and
+    /// retyped ones reinitialized (RP018). A snapshot taken under the current program is put back in place, without re-binding.
     /// </summary>
     public void Restore(StateSnapshot snapshot)
     {
@@ -216,14 +213,14 @@ public sealed partial class RippleRuntime
             Keys = snapshot.Keys;
             ScreenWidth = snapshot.ScreenWidth;
             ScreenHeight = snapshot.ScreenHeight;
-            _carryOver = new HashSet<string>(snapshot.CarryOver, StringComparer.Ordinal);
-            _changedLastFrame = new HashSet<string>(snapshot.ChangedLastFrame, StringComparer.Ordinal);
-            _runAllGlobals = snapshot.RunAllGlobals;
+            Started = snapshot.Started;
+            Screen.Committed = snapshot.Screen;
+            Screen.ClearOwn();
+            _pending = snapshot.Pending.ToList();
             if (sameProgram) return;
 
             // A hot reload into the past.
             _instance = Attach(_program, out var diagnostics);
-            _runAllGlobals = true;
             _lastHash = null;
             foreach (var d in diagnostics)
                 if (!_runtimeDiagnostics.Contains(d)) _runtimeDiagnostics.Add(d);
@@ -666,7 +663,7 @@ public sealed partial class RippleRuntime
     /// <summary>
     /// What a host calls once per tick. Live: runs a frame with <paramref name="input"/> (read only when a frame runs).
     /// Playback and loop: recompute the next frame from the tape. Paused: only pending steps run. On ticks that run no frame,
-    /// it redraws the current one (sinks write nothing, so redrawing does not change state) and returns null. The time scale
+    /// it redraws the current one (the last committed Screen) and returns null. The time scale
     /// decides how many ticks a frame takes; <paramref name="scaled"/> false (headless) ignores it.
     /// </summary>
     public FrameReport? Advance(Func<InputState> input, IFrameRenderer? renderer = null, bool scaled = true)
@@ -719,7 +716,7 @@ public sealed partial class RippleRuntime
 
     private void Redraw(IFrameRenderer? renderer)
     {
-        if (renderer is not null) RunSinks(renderer, null);
+        if (renderer is not null) Render(renderer);
     }
 
     // ------------------------------------------------------------------ host edits on the tape

@@ -27,22 +27,30 @@ public static class Codes
     public const string InvalidVariable = "RP007";
     public const string MutableType = "RP008";
     public const string RecordMember = "RP009";
-    public const string MultiWriter = "RP010";
     public const string ImpureHelper = "RP011";
     public const string InvalidPerEntityListener = "RP012";
-    public const string DrawingOutsideSink = "RP013";
-    public const string Cycle = "RP014";
     public const string DisallowedApi = "RP015";
     public const string ComponentAliasing = "RP016";
     public const string ReservedName = "RP017";
     public const string TypeChangedOnReload = "RP018";
-    public const string InvalidPrevious = "RP019";
     public const string ListenerCalled = "RP020";
     public const string DuplicateName = "RP021";
     public const string InvalidInitializer = "RP022";
     public const string Randomness = "RP023";
     public const string UnstableOrder = "RP024";
+    // TRIGGERS_SPEC: functions and variables.
+    public const string NoTrigger = "RP025";
+    public const string InvalidTrigger = "RP026";
+    public const string MixedTriggers = "RP027";
+    public const string SetConflict = "RP029";
+    public const string DeferredTrigger = "RP030";
+    public const string PreviousNotNeeded = "RP031";
+    public const string EventRemoved = "RP032";
+    public const string KeysRemoved = "RP033";
+    public const string VariableByRef = "RP034";
+    public const string InvalidFunction = "RP035";
     public const string RuntimeError = "RP100";
     public const string ReloadFailed = "RP101";
     public const string Nondeterminism = "RP102";
+    public const string SetConflictAtRuntime = "RP103";
 }

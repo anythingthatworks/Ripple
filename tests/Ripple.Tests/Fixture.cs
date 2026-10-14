@@ -45,12 +45,11 @@ public static class Fixture
     public static bool HasEdge(this ProgramAnalysis a, string from, string to, string kind) =>
         a.Graph.Edges.Any(e => e.From == from && e.To == to && e.Kind == kind);
 
-    public static void AssertEdges(this ProgramAnalysis a, string listener, string[]? reads = null, string[]? writes = null, string[]? previous = null)
+    public static void AssertEdges(this ProgramAnalysis a, string listener, string[]? reads = null, string[]? writes = null)
     {
         var l = a.Listeners[listener];
         if (reads is not null) Assert.Equal(reads.OrderBy(x => x, StringComparer.Ordinal), l.Reads);
         if (writes is not null) Assert.Equal(writes.OrderBy(x => x, StringComparer.Ordinal), l.Writes);
-        if (previous is not null) Assert.Equal(previous.OrderBy(x => x, StringComparer.Ordinal), l.PreviousReads);
     }
 }
 

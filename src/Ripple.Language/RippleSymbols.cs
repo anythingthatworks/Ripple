@@ -37,6 +37,12 @@ internal static class RippleSymbols
                 when IsProgramClass(owner.ContainingType)
                      && owner.ContainingType.GetMembers(parameter.Name).OfType<IFieldSymbol>().Any(f => TableKind(f.Type) == "component"):
                 return "component";
+            // A trigger parameter is named after the variable it runs on, and stands for it.
+            case IParameterSymbol { RefKind: RefKind.None, ContainingSymbol: IMethodSymbol { ReturnsVoid: true } owner } parameter
+                when IsProgramClass(owner.ContainingType):
+                if (owner.ContainingType.GetMembers(parameter.Name).OfType<IFieldSymbol>().FirstOrDefault(f => !f.IsConst) is { } variable)
+                    return TableKind(variable.Type) ?? "global";
+                return BuiltinNames.Inputs.ContainsKey(parameter.Name) ? "builtin" : null;
             default:
                 return null;
         }
@@ -85,10 +91,14 @@ internal static class RippleSymbols
         if (!returnsVoid || method.TypeParameterList is not null) return MethodRole.Helper;
         var parameters = method.ParameterList.Parameters.ToList();
         if (parameters.Count == 0) return MethodRole.Listener;
-        if (parameters[0].Type?.ToString() == "Entity" && parameters[0].Modifiers.Count == 0) parameters.RemoveAt(0);
-        return parameters.Count > 0 && parameters.All(x => x.Modifiers.Any(m => m.IsKind(SyntaxKind.RefKeyword) || m.IsKind(SyntaxKind.InKeyword)))
-            ? MethodRole.PerEntityListener
-            : MethodRole.Helper;
+        // A function's parameters are an Entity, components (ref/in) and triggers: by-value parameters named after a
+        // variable, which are PascalCase like every variable (a helper's parameters are camelCase), or Written<T>/Changed<T>.
+        static bool IsIteration(ParameterSyntax x) => x.Modifiers.Any(m => m.IsKind(SyntaxKind.RefKeyword) || m.IsKind(SyntaxKind.InKeyword));
+        static bool IsTrigger(ParameterSyntax x) => x.Modifiers.Count == 0 &&
+            (x.Type is GenericNameSyntax { Identifier.Text: BuiltinNames.Written or BuiltinNames.Changed } || char.IsUpper(x.Identifier.Text.FirstOrDefault()));
+        static bool IsEntity(ParameterSyntax x) => x.Type?.ToString() == "Entity" && x.Modifiers.Count == 0;
+        if (!parameters.All(x => IsEntity(x) || IsIteration(x) || IsTrigger(x))) return MethodRole.Helper;
+        return parameters.Any(IsIteration) ? MethodRole.PerEntityListener : MethodRole.Listener;
     }
 
     /// <summary>The symbol a token names, or declares.</summary>

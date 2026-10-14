@@ -1,4 +1,5 @@
-void Integrate(ref Vector2 Position, in Vector2 Velocity)
+// Everything moves, and wraps around the screen edges.
+void Integrate(Written<float> DeltaTime, ref Vector2 Position, in Vector2 Velocity)
 {
-    Position += Velocity * DeltaTime;
+    Position = Wrap(Position + Velocity * DeltaTime.Value, ScreenWidth, ScreenHeight);
 }

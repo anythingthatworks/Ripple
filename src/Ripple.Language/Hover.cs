@@ -49,17 +49,23 @@ public sealed partial class LanguageService
         var live = _context.Live;
         var symbol = RippleSymbols.SymbolAt(model, token, ct);
 
-        // Previous(X): X's value last frame next to its current one.
+        // Previous(X) is X now (TRIGGERS_SPEC 3.4).
         var invocation = token.Parent?.AncestorsAndSelf().OfType<InvocationExpressionSyntax>().FirstOrDefault(i =>
             i.Expression is IdentifierNameSyntax { Identifier.Text: BuiltinNames.Previous });
-        if (invocation is not null && invocation.ArgumentList.Arguments.FirstOrDefault()?.Expression is IdentifierNameSyntax argument
-            && (token.Parent == invocation.Expression || token.Parent == argument))
+        if (invocation is not null && token.Parent == invocation.Expression)
+            return "**Previous(…)** is no longer needed: every read already sees the value at the start of the instant (RP031).";
+
+        // A trigger parameter: what makes the function run.
+        if (symbol is IParameterSymbol { RefKind: RefKind.None, ContainingSymbol: IMethodSymbol owner } parameter
+            && analysis.Listeners.TryGetValue(owner.Name, out var triggered)
+            && triggered.Triggers.FirstOrDefault(t => t.Variable == parameter.Name) is { } trigger)
         {
-            var name = argument.Identifier.Text;
-            var sb = new StringBuilder($"**Previous({name})**: the value at the end of the last frame. Reading it adds no ordering edge.");
+            var sb = new StringBuilder($"**trigger** · {TriggerText(trigger)}");
+            if (trigger.Deferred) sb.Append(" · deferred to the next frame (it breaks a feedback loop)");
             if (live is not null)
             {
-                sb.Append($"\n\nlast frame `{Short(live.PreviousValueJson(name))}` · now `{Short(live.ValueJson(name))}`");
+                var rate = trigger.Mode == TriggerMode.OnSet ? live.WritesPerSecond(trigger.Variable) : live.ChangesPerSecond(trigger.Variable);
+                if (rate is { } r) sb.Append($" · {Rate(r)} {(trigger.Mode == TriggerMode.OnSet ? "writes" : "changes")}/s");
                 AppendPaused(sb, live);
             }
             return sb.ToString();
@@ -71,38 +77,37 @@ public sealed partial class LanguageService
             var type = RippleSymbols.ValueType(symbol);
             var node = graph.Node(name);
             var sb = new StringBuilder();
-            var writers = graph.Writers(name).ToList();
-            var readers = graph.Readers(name).Concat(graph.PreviousReaders(name)).ToList();
+            var writers = graph.Edges.Where(e => e.To == name && e.Kind == EdgeKinds.Write).Select(e => $"{Markdown.Link(e.From)} ({e.Mark ?? "set"})").ToList();
+            var onSet = graph.Edges.Where(e => e.From == name && e.Kind == EdgeKinds.OnSet).Select(e => e.To).ToList();
+            var onChange = graph.Edges.Where(e => e.From == name && e.Kind == EdgeKinds.OnChange).Select(e => e.To).ToList();
+            var readers = graph.Readers(name).ToList();
             switch (kind)
             {
                 case "global":
                     sb.Append($"**global** `{type}`");
-                    if (live is not null)
-                    {
-                        sb.Append($" · value `{Short(live.ValueJson(name))}`");
-                        if (live.ChangesPerSecond(name) is { } rate) sb.Append($" · {Rate(rate)} changes/s");
-                    }
-                    sb.Append($"\n\nwriters: {Markdown.Links(writers)} · readers: {Markdown.Links(readers)}");
+                    if (live is not null) sb.Append($" · value `{Short(live.ValueJson(name))}`");
                     break;
                 case "component":
                     sb.Append($"**component** of `{type}`");
                     if (live?.EntityCount(name) is { } count) sb.Append($" · {count} entit{(count == 1 ? "y" : "ies")}");
-                    sb.Append($"\n\nwriters: {Markdown.Links(writers)} · readers: {Markdown.Links(readers)}");
-                    break;
-                case "event":
-                    sb.Append($"**event** carrying `{type}`");
-                    if (live?.EmitsPerSecond(name) is { } emits) sb.Append($" · {Rate(emits)} emits/s");
-                    sb.Append($"\n\nemitted by: {Markdown.Links(writers)} · listened to by: {Markdown.Links(readers)}");
                     break;
                 default:
-                    sb.Append($"**built-in** `{type}`, set by the runtime");
+                    sb.Append(BuiltinNames.Inputs.ContainsKey(name) ? $"**world input** `{type}`, written by the world" : $"**world output** `{type}`, read by the world");
                     if (live?.ValueJson(name) is { } value) sb.Append($" · value `{Short(value)}`");
-                    sb.Append($"\n\nreaders: {Markdown.Links(readers)}");
                     break;
             }
-            if (node?.MultiWriter == true)
-                sb.Append($"\n\n⚠ written by {writers.Distinct().Count()} listeners (RP010): it is harder to see who owns it.");
-            // The why chain (HISTORY_SPEC H6), asked at the frame on screen.
+            if (live is not null)
+            {
+                if (live.WritesPerSecond(name) is { } writes) sb.Append($" · {Rate(writes)} writes/s");
+                if (live.ChangesPerSecond(name) is { } changes) sb.Append($" · {Rate(changes)} changes/s");
+            }
+            if (writers.Count > 0) sb.Append($"\n\nwritten by: {string.Join(", ", writers)}");
+            if (onSet.Count > 0) sb.Append($"\n\nruns on every write: {Markdown.Links(onSet)}");
+            if (onChange.Count > 0) sb.Append($"\n\nruns when it changes: {Markdown.Links(onChange)}");
+            if (readers.Count > 0) sb.Append($"\n\nread by: {Markdown.Links(readers)}");
+            if (node?.Conflict == true)
+                sb.Append($"\n\n⚠ set by more than one function, and its settled value is used: the last setter in schedule order wins (RP029).");
+            // The why chain, asked at the frame on screen.
             if (live is not null && name is not ("Time" or "DeltaTime" or "FrameCount" or "RunSeed"))
                 sb.Append($"\n\n[Why is it this value?](ripple:/why/{name})");
             if (live is not null) AppendPaused(sb, live);
@@ -111,14 +116,16 @@ public sealed partial class LanguageService
 
         if (symbol is IMethodSymbol method && RippleSymbols.IsProgramClass(method.ContainingType))
         {
-            if (analysis.Listeners.TryGetValue(method.Name, out var listener))
+            if (analysis.Listeners.TryGetValue(method.Name, out var function))
             {
                 var order = graph.Order.ToList();
-                var sb = new StringBuilder($"**{(listener.Kind == ListenerKind.PerEntity ? "per-entity listener" : "listener")}**");
-                if (listener.IsSink) sb.Append(" · sink (writes nothing, runs in the draw phase)");
+                var sb = new StringBuilder($"**{(function.Kind == ListenerKind.PerEntity ? "per-entity function" : "function")}**");
                 var position = order.IndexOf(method.Name);
                 if (position >= 0) sb.Append($" · runs {Ordinal(position + 1)} of {order.Count}");
-                sb.Append($"\n\nreads: {Markdown.Links(listener.Reads.Concat(listener.PreviousReads.Select(p => p)))} · writes: {Markdown.Links(listener.Writes)}");
+                if (function.Triggers.Count > 0)
+                    sb.Append("\n\n" + char.ToUpperInvariant(TriggerText(function.Triggers[0])[0]) + TriggerText(function.Triggers[0])[1..] +
+                              string.Concat(function.Triggers.Skip(1).Select(t => $", or when {t.Variable} changes")));
+                sb.Append($"\n\nreads: {Markdown.Links(function.Reads)} · writes: {Markdown.Links(function.Writes.Select(w => w))}");
                 if (live?.Listener(method.Name) is { } stats)
                 {
                     sb.Append($"\n\n{Rate(stats.RunsPerSecond)} runs/s · {stats.AverageMs.ToString("0.###", CultureInfo.InvariantCulture)} ms on average");
@@ -129,12 +136,16 @@ public sealed partial class LanguageService
             }
             if (analysis.Helpers.ContainsKey(method.Name))
             {
-                var callers = graph.Edges.Where(e => e.Kind == EdgeKinds.Call && e.To == method.Name).Select(e => e.From);
+                var callers = analysis.Listeners.Values.Where(l => l.Calls.Contains(method.Name)).Select(l => l.Name)
+                    .Concat(analysis.Helpers.Values.Where(h => h.Calls.Contains(method.Name)).Select(h => h.Name));
                 return $"**helper** (pure) · called by: {Markdown.Links(callers)}";
             }
         }
         return null;
     }
+
+    private static string TriggerText(TriggerDecl t) =>
+        t.Mode == TriggerMode.OnSet ? $"runs on every write to {t.Variable}" : $"runs when {t.Variable} changes";
 
     private static void AppendPaused(StringBuilder sb, ILiveInfo live)
     {

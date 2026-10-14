@@ -1,6 +1,5 @@
-// A hit ship is removed; SpawnShip puts a fresh one in the middle unless the game is over.
-void DestroyShip()
+// A crashed ship is removed; SpawnShip puts a fresh one in unless the game is over.
+void DestroyShip(Entity e, Written<ShipHit> Crash)
 {
-    foreach (var hit in ShipHits)
-        Destroy(hit.Ship);
+    Destroy(e);
 }

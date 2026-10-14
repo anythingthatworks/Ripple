@@ -62,14 +62,6 @@ internal sealed class StateHasher
         return Finish();
     }
 
-    public ulong Events(IReadOnlyList<object?> items, Type valueType)
-    {
-        _writer.WriteStartArray();
-        foreach (var item in items) JsonSerializer.Serialize(_writer, item, item?.GetType() ?? valueType, StateJson.Options);
-        _writer.WriteEndArray();
-        return Finish();
-    }
-
     public ulong Entities(EntityStore entities)
     {
         _writer.WriteStartArray();
@@ -94,25 +86,21 @@ internal sealed class StateHasher
 
     /// <summary>
     /// The hash of the state at the end of a frame. Variables in <paramref name="changed"/> are hashed again; the rest keep
-    /// their hash from <paramref name="previous"/>. Events are hashed from the payloads emitted this frame (they are cleared
-    /// at the end of every frame). Without a previous hash every variable is hashed.
+    /// their hash from <paramref name="previous"/>.
+    /// Without a previous hash every variable is hashed.
     /// </summary>
     public FrameHash Hash(StateStore state, IReadOnlySet<string> changed, FrameHash? previous)
     {
         var builder = previous is null ? ImmutableSortedDictionary.CreateBuilder<string, ulong>(StringComparer.Ordinal) : previous.Variables.ToBuilder();
         foreach (var (name, slot) in state.Globals)
-            if (previous is null || changed.Contains(name) || !builder.ContainsKey(name)) builder[name] = Value(slot.Box.Value, slot.Type);
+            if (previous is null || changed.Contains(name) || !builder.ContainsKey(name)) builder[name] = Value(slot.Cell.Committed, slot.Type);
         foreach (var (name, slot) in state.Tables)
             if (previous is null || changed.Contains(name) || !builder.ContainsKey(name)) builder[name] = Table(slot.Table.Live, slot.Table.ValueType);
-        foreach (var (name, slot) in state.EventQueues)
-            builder[name] = slot.Queue.Count == 0 ? EmptyEvents : Events(slot.Queue.Items, slot.Queue.ValueType);
         if (previous is null || changed.Contains(EntitiesName) || !builder.ContainsKey(EntitiesName)) builder[EntitiesName] = Entities(state.Entities);
         if (previous is not null)
-            foreach (var name in builder.Keys.Where(n => n != EntitiesName && !state.Globals.ContainsKey(n) && !state.Tables.ContainsKey(n) && !state.EventQueues.ContainsKey(n)).ToList())
+            foreach (var name in builder.Keys.Where(n => n != EntitiesName && !state.Globals.ContainsKey(n) && !state.Tables.ContainsKey(n)).ToList())
                 builder.Remove(name);
         var variables = builder.ToImmutable();
         return new FrameHash(variables, Combine(variables));
     }
-
-    private static readonly ulong EmptyEvents = XxHash64.HashToUInt64("[]"u8);
 }

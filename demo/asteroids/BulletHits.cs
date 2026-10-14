@@ -1,5 +1,5 @@
-// A bullet touching an asteroid destroys both and reports the hit.
-void BulletHits()
+// A bullet touching an asteroid destroys both and records the hit on the asteroid.
+void BulletHits(Written<float> DeltaTime)
 {
     var hitRocks = ImmutableHashSet<Entity>.Empty;
     foreach (var (bullet, _) in Bullet)
@@ -9,7 +9,7 @@ void BulletHits()
             if (hitRocks.Contains(rock)) continue;
             if (!CirclesOverlap(Position[bullet], Radius[bullet], Position[rock], Radius[rock])) continue;
             hitRocks = hitRocks.Add(rock);
-            AsteroidHits.Emit(new AsteroidHit(rock, Position[rock], Velocity[rock], size));
+            Hit[rock] = new AsteroidHit(Position[rock], Velocity[rock], size);
             Destroy(rock);
             Destroy(bullet);
             break;

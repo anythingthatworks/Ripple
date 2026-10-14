@@ -10,7 +10,7 @@ namespace Ripple.Language.Fixes;
 /// <summary>
 /// RP023 randomness: <b>Use Chaos</b>. Rewrites <c>RandomFloat()</c> to <c>Chaos(keys)</c> and <c>RandomRange(a, b)</c> to
 /// <c>ChaosRange(a, b, keys)</c>. The keys come from the game's own logic in scope: the enclosing loop variables, the fields
-/// of a <c>foreach</c> event payload, and integer or enum globals the listener already reads; then a salt unique to the call
+/// of the value that triggered the run, and integer or enum globals the listener already reads; then a salt unique to the call
 /// site, so two calls with the same keys still differ. An <c>Entity</c> is never proposed (ids shift when anything spawns);
 /// with nothing suitable in scope the keys are <c>FrameCount</c> and the salt. Preferred.
 /// </summary>
@@ -115,6 +115,24 @@ internal sealed class UseChaosFix : ICodeFix
         // Wave-like globals: integer and enum globals the enclosing listener already reads.
         var method = call.Ancestors().OfType<MethodDeclarationSyntax>().LastOrDefault();
         if (method is null || !c.Analysis.Listeners.TryGetValue(method.Identifier.Text, out var listener)) yield break;
+
+        // What triggered the run: the value written or changed, or the fields of that value.
+        foreach (var trigger in listener.Triggers.Where(t => !Ripple.Builtins.BuiltinNames.Inputs.ContainsKey(t.Variable)))
+        {
+            var parameter = listener.Symbol.Parameters.FirstOrDefault(p => p.Name == trigger.Variable);
+            if (parameter?.Type is not INamedTypeSymbol parameterType) continue;
+            var (access, type) = trigger.Form switch
+            {
+                TriggerForm.Written => ($"{parameter.Name}.Value", parameterType.TypeArguments.FirstOrDefault()),
+                TriggerForm.Changed => ($"{parameter.Name}.New", parameterType.TypeArguments.FirstOrDefault()),
+                _ => (parameter.Name, (ITypeSymbol)parameterType),
+            };
+            if (type is null) continue;
+            if (IsKeyType(type)) { if (seen.Add(access)) yield return access; continue; }
+            if (type is not INamedTypeSymbol { IsRecord: true } record) continue;
+            foreach (var property in record.GetMembers().OfType<IPropertySymbol>().Where(p => !p.IsStatic && p.Name != "EqualityContract"))
+                if (IsKeyType(property.Type) && seen.Add($"{access}.{property.Name}")) yield return $"{access}.{property.Name}";
+        }
         foreach (var read in listener.Reads)
         {
             if (!c.Analysis.Variables.TryGetValue(read, out var variable) || variable.Kind != VariableKind.Global) continue;

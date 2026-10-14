@@ -22,7 +22,7 @@ public sealed partial class LanguageService
 
         var listeners = analysis.Listeners.Values.Where(l => l.Fragment == request.Fragment)
             .Select(l => new ListenerSummary(l.Name, l.Syntax.Identifier.GetLocation().GetMappedLineSpan().StartLinePosition.Line + 1,
-                l.Reads.Concat(l.PreviousReads).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList(),
+                l.Reads.Concat(l.Triggers.Select(t => t.Variable)).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList(),
                 l.Writes.ToList()))
             .ToList();
 
@@ -38,7 +38,7 @@ public sealed partial class LanguageService
         return new CheckResult(mine, other, delta, listeners, reads);
     }
 
-    private static readonly HashSet<string> DataEdges = [EdgeKinds.Read, EdgeKinds.Write, EdgeKinds.PreviousRead];
+    private static readonly HashSet<string> DataEdges = [EdgeKinds.Read, EdgeKinds.Write, EdgeKinds.OnSet, EdgeKinds.OnChange];
 
     /// <summary>The current graph compared with the buffer's, limited to what the edit changes.</summary>
     internal static GraphDelta Delta(ProgramAnalysis before, ProgramAnalysis after, string fragment)
@@ -57,8 +57,8 @@ public sealed partial class LanguageService
             ? new KindChange(FriendlyKind(kindBefore), FriendlyKind(kindAfter))
             : null;
 
-        var multiBefore = before.Graph.Nodes.Where(n => n.MultiWriter == true).Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
-        var newMulti = after.Graph.Nodes.Where(n => n.MultiWriter == true && !multiBefore.Contains(n.Id)).Select(n => n.Id)
+        var conflictsBefore = before.Graph.Nodes.Where(n => n.Conflict == true).Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
+        var newConflicts = after.Graph.Nodes.Where(n => n.Conflict == true && !conflictsBefore.Contains(n.Id)).Select(n => n.Id)
             .OrderBy(n => n, StringComparer.Ordinal).ToList();
 
         var cyclesBefore = before.Graph.Cycles.Select(c => string.Join("→", c)).ToHashSet(StringComparer.Ordinal);
@@ -67,13 +67,13 @@ public sealed partial class LanguageService
         var orderBefore = before.Graph.Order.Select((n, i) => (n, i)).ToDictionary(x => x.n, x => x.i, StringComparer.Ordinal);
         var orderChanges = after.Graph.Order.Select((n, i) => (n, i)).Count(x => orderBefore.TryGetValue(x.n, out var j) && j != x.i);
 
-        return new GraphDelta(added, removed, kindChange, newMulti, newCycles, orderChanges);
+        return new GraphDelta(added, removed, kindChange, newConflicts, newCycles, orderChanges);
     }
 
     private static string FriendlyKind(string kind) => kind switch
     {
-        NodeKinds.GlobalListener => "listener",
-        NodeKinds.PerEntityListener => "per-entity listener",
+        "function" => "function",
+        "helper" => "helper",
         _ => kind,
     };
 }

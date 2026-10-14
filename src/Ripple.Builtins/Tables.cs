@@ -9,60 +9,61 @@ public interface IEntityStatus
     /// <summary>The entity exists and is visible to queries.</summary>
     bool IsLive(int id);
 
-    /// <summary>The entity was spawned this frame; it becomes live at the end of the frame.</summary>
+    /// <summary>The entity was spawned this instant; it becomes live at the end of the instant.</summary>
     bool IsPendingSpawn(int id);
 }
 
 /// <summary>
-/// Untyped storage behind a <see cref="Component{T}"/>. Lives in the host, outside the compiled
-/// program, so values survive hot reloads. Values of newly spawned entities are kept in a pending
-/// area until the end of the frame. Live values are an immutable map, so a snapshot of the table (history, Previous,
-/// enumeration while writing) is a reference copy that costs nothing.
+/// Untyped storage behind a <see cref="Component{T}"/>: one variable per entity (TRIGGERS_SPEC 3.1). It lives in the host,
+/// outside the compiled program, so values survive hot reloads.
+/// <list type="bullet">
+/// <item>Committed values (an immutable map, so a snapshot is a reference copy) are what every function reads this
+/// instant.</item>
+/// <item>The running function's own writes overlay them for that function only.</item>
+/// <item>Values written to entities spawned this instant wait in a pending area: the entity does not exist yet, so those
+/// writes trigger nothing until the next instant.</item>
+/// </list>
 /// </summary>
-public sealed class ComponentTable
+public sealed class ComponentTable : IVariable
 {
     private ImmutableSortedDictionary<int, object?> _live = ImmutableSortedDictionary<int, object?>.Empty;
+    private readonly Dictionary<int, object?> _own = new();
     private readonly Dictionary<int, object?> _pending = new();
+    private readonly HashSet<int> _removed = new();
     private readonly IEntityStatus _entities;
 
     public string Name { get; }
     public Type ValueType { get; private set; }
-    public bool ReadOnly { get; }
 
-    /// <summary>Incremented on every write that changes the table. Used for change detection.</summary>
+    /// <summary>Incremented on every committed change.</summary>
     public long Version { get; private set; }
 
-    /// <summary>Called on every component read and write when set (sandbox replays only; null in live runs).</summary>
-    public IComponentObserver? Observer { get; set; }
+    /// <summary>Receives the writes of the running function (null outside instants).</summary>
+    public IWriteSink? Sink { get; set; }
 
-    public ComponentTable(string name, Type valueType, IEntityStatus entities, bool readOnly = false)
+    public ComponentTable(string name, Type valueType, IEntityStatus entities)
     {
         Name = name;
         ValueType = valueType;
         _entities = entities;
-        ReadOnly = readOnly;
     }
 
     public int LiveCount => _live.Count;
 
     public IEnumerable<int> LiveIds => _live.Keys;
 
-    /// <summary>The live values (entity id → value), in id order. Immutable: later writes do not change it.</summary>
+    /// <summary>The committed values (entity id → value), in id order. Immutable: later writes do not change it.</summary>
     public ImmutableSortedDictionary<int, object?> Live => _live;
 
-    /// <summary>Pending values of entities spawned this frame (empty at frame boundaries).</summary>
+    /// <summary>Values set on entities spawned this instant (empty between instants).</summary>
     public int PendingCount => _pending.Count;
 
-    public bool Has(Entity e) => _live.ContainsKey(e.Id) || _pending.ContainsKey(e.Id);
+    public bool Has(Entity e) => _own.ContainsKey(e.Id) || _live.ContainsKey(e.Id) || _pending.ContainsKey(e.Id);
 
     public bool HasLive(int id) => _live.ContainsKey(id);
 
-    public bool TryGet(Entity e, out object? value)
-    {
-        var found = _live.TryGetValue(e.Id, out value) || _pending.TryGetValue(e.Id, out value);
-        if (found) Observer?.Read(this, e.Id, value);
-        return found;
-    }
+    public bool TryGet(Entity e, out object? value) =>
+        _own.TryGetValue(e.Id, out value) || _live.TryGetValue(e.Id, out value) || _pending.TryGetValue(e.Id, out value);
 
     public object? Get(Entity e)
     {
@@ -70,41 +71,57 @@ public sealed class ComponentTable
         throw new KeyNotFoundException($"Entity {e} has no '{Name}' component.");
     }
 
+    /// <summary>A write that sets one entity's entry. On an entity spawned this instant it only initializes it.</summary>
     public void Set(Entity e, object? value)
     {
-        if (ReadOnly) throw new InvalidOperationException($"Previous({Name}) is read-only.");
         if (_entities.IsPendingSpawn(e.Id))
         {
-            var had = _pending.TryGetValue(e.Id, out var old);
-            if (had && Equals(old, value)) return;
             _pending[e.Id] = value;
-            Version++;
-            Observer?.Wrote(this, e.Id, had ? old : null, value);
+            return;
         }
-        else if (_entities.IsLive(e.Id))
-        {
-            var had = _live.TryGetValue(e.Id, out var old);
-            if (had && Equals(old, value)) return;
-            _live = _live.SetItem(e.Id, value);
-            Version++;
-            Observer?.Wrote(this, e.Id, had ? old : null, value);
-        }
-        else throw new InvalidOperationException($"Cannot set '{Name}' on entity {e}: it does not exist.");
+        if (!_entities.IsLive(e.Id)) throw new InvalidOperationException($"Cannot set '{Name}' on entity {e}: it does not exist.");
+        var old = TryGet(e, out var before) ? before : null;
+        _own[e.Id] = value;
+        Sink?.Set(this, e.Id, old, value);
     }
 
+    /// <summary>A write that adds to one entity's entry: <paramref name="apply"/> adds the same amount to any value.</summary>
+    public void Add(Entity e, object? value, Func<object?, object?> apply)
+    {
+        if (_entities.IsPendingSpawn(e.Id))
+        {
+            _pending[e.Id] = value;
+            return;
+        }
+        if (!_entities.IsLive(e.Id)) throw new InvalidOperationException($"Cannot add to '{Name}' on entity {e}: it does not exist.");
+        var old = TryGet(e, out var before) ? before : null;
+        _own[e.Id] = value;
+        Sink?.Add(this, e.Id, old, value, apply);
+    }
+
+    /// <summary>Removes the entity's entry at the end of the instant (it triggers nothing).</summary>
     public bool Remove(Entity e)
     {
-        if (ReadOnly) throw new InvalidOperationException($"Previous({Name}) is read-only.");
-        var removed = RemoveLive(e.Id) | _pending.Remove(e.Id);
-        if (removed) Version++;
-        return removed;
+        if (_pending.Remove(e.Id)) return true;
+        if (!_live.ContainsKey(e.Id)) return false;
+        _removed.Add(e.Id);
+        return true;
     }
 
-    private bool RemoveLive(int id)
+    /// <summary>
+    /// The entries as the running function sees them: committed values, overlaid with its own writes, in entity-id order.
+    /// </summary>
+    public IEnumerable<KeyValuePair<int, object?>> Entries()
     {
-        if (!_live.ContainsKey(id)) return false;
-        _live = _live.Remove(id);
-        return true;
+        var live = _live;
+        if (_own.Count == 0) return live;
+        return OverlaidEntries(live);
+    }
+
+    private IEnumerable<KeyValuePair<int, object?>> OverlaidEntries(ImmutableSortedDictionary<int, object?> live)
+    {
+        foreach (var (id, value) in live)
+            yield return KeyValuePair.Create(id, _own.TryGetValue(id, out var own) ? own : value);
     }
 
     /// <summary>Live entries in entity-id order, copied into an array.</summary>
@@ -112,7 +129,29 @@ public sealed class ComponentTable
 
     // ---- Host-side operations (not reachable from Ripple programs) ----
 
-    /// <summary>Moves a spawned entity's pending values into the live set.</summary>
+    /// <summary>Forgets the running function's own writes (between invocations).</summary>
+    public void ClearOwn() => _own.Clear();
+
+    /// <summary>Commits settled values (entity id → value) at the end of an instant.</summary>
+    public void Commit(IEnumerable<KeyValuePair<int, object?>> settled)
+    {
+        var any = false;
+        var builder = _live.ToBuilder();
+        foreach (var (id, value) in settled)
+        {
+            if (!_entities.IsLive(id)) continue; // destroyed meanwhile
+            builder[id] = value;
+            any = true;
+        }
+        if (!any) return;
+        _live = builder.ToImmutable();
+        Version++;
+    }
+
+    /// <summary>The values set on entities spawned this instant, and those entries removed; both are applied at the end of the instant.</summary>
+    public KeyValuePair<int, object?>[] SnapshotPending() => _pending.ToArray();
+
+    /// <summary>Moves a spawned entity's pending value into the live set. Returns whether it had one.</summary>
     public bool Promote(int id)
     {
         if (!_pending.Remove(id, out var value)) return false;
@@ -121,19 +160,35 @@ public sealed class ComponentTable
         return true;
     }
 
-    /// <summary>Removes an entity entirely (end-of-frame destroy).</summary>
+    /// <summary>Removes an entity entirely (end-of-instant destroy).</summary>
     public bool Purge(int id)
     {
-        var removed = RemoveLive(id) | _pending.Remove(id);
+        var removed = _pending.Remove(id) | _own.Remove(id);
+        if (_live.ContainsKey(id))
+        {
+            _live = _live.Remove(id);
+            removed = true;
+        }
+        _removed.Remove(id);
         if (removed) Version++;
         return removed;
+    }
+
+    /// <summary>Applies removals requested this instant.</summary>
+    public bool ApplyRemovals()
+    {
+        if (_removed.Count == 0) return false;
+        _live = _live.RemoveRange(_removed);
+        _removed.Clear();
+        Version++;
+        return true;
     }
 
     /// <summary>Replaces live contents (used for state migration).</summary>
     public void ReplaceLive(IEnumerable<KeyValuePair<int, object?>> entries, Type? newValueType = null) =>
         ReplaceLive(ImmutableSortedDictionary.CreateRange(entries), newValueType);
 
-    /// <summary>Replaces live contents with an existing map (Previous snapshots): no copy.</summary>
+    /// <summary>Replaces live contents with an existing map: no copy.</summary>
     public void ReplaceLive(ImmutableSortedDictionary<int, object?> live, Type? newValueType = null)
     {
         _live = live;
@@ -141,11 +196,13 @@ public sealed class ComponentTable
         Version++;
     }
 
-    /// <summary>Puts back the live values and version a history snapshot recorded; nothing is pending at a frame boundary.</summary>
+    /// <summary>Puts back the live values and version a history snapshot recorded; nothing is pending at an instant boundary.</summary>
     public void Restore(ImmutableSortedDictionary<int, object?> live, long version)
     {
         _live = live;
         _pending.Clear();
+        _own.Clear();
+        _removed.Clear();
         Version = version;
     }
 
@@ -155,9 +212,7 @@ public sealed class ComponentTable
         foreach (var (k, v) in entries) _pending[k] = v;
     }
 
-    public KeyValuePair<int, object?>[] SnapshotPending() => _pending.ToArray();
-
-    /// <summary>Host-side write that bypasses spawn buffering (debug/test API).</summary>
+    /// <summary>Host-side write between instants: changes the committed value directly (debug/test API).</summary>
     public void SetLiveDirect(int id, object? value)
     {
         _live = _live.SetItem(id, value);
@@ -165,57 +220,10 @@ public sealed class ComponentTable
     }
 }
 
-/// <summary>Sees component reads and writes in a sandbox replay (H5 deep mode).</summary>
-public interface IComponentObserver
-{
-    void Read(ComponentTable table, int entity, object? value);
-
-    /// <summary>A write that changed the value; <paramref name="before"/> is null for an entity that had no value.</summary>
-    void Wrote(ComponentTable table, int entity, object? before, object? after);
-
-    /// <summary>The whole table was enumerated (a <c>foreach</c> over it).</summary>
-    void Enumerated(ComponentTable table);
-}
-
-/// <summary>Untyped storage behind an <see cref="Event{T}"/>.</summary>
-public sealed class EventQueue
-{
-    private readonly List<object?> _items = new();
-
-    public string Name { get; }
-    public Type ValueType { get; }
-    public bool ReadOnly { get; }
-
-    public EventQueue(string name, Type valueType, bool readOnly = false)
-    {
-        Name = name;
-        ValueType = valueType;
-        ReadOnly = readOnly;
-    }
-
-    public int Count => _items.Count;
-
-    public IReadOnlyList<object?> Items => _items;
-
-    public void Add(object? item)
-    {
-        if (ReadOnly) throw new InvalidOperationException($"Previous({Name}) is read-only.");
-        _items.Add(item);
-    }
-
-    public void Clear() => _items.Clear();
-
-    public void ReplaceAll(IEnumerable<object?> items)
-    {
-        _items.Clear();
-        _items.AddRange(items);
-    }
-}
-
 /// <summary>
-/// A component table: maps <see cref="Entity"/> to a value of type <typeparamref name="T"/>.
-/// Indexer reads, <see cref="Has"/>, <see cref="TryGet"/>, <see cref="Count"/> and enumeration are reads;
-/// indexer writes and <see cref="Remove"/> are writes.
+/// A component table: maps <see cref="Entity"/> to a value of type <typeparamref name="T"/>. Indexer reads, <see cref="Has"/>,
+/// <see cref="TryGet"/>, <see cref="Count"/> and enumeration are reads; indexer writes, <see cref="Add{TAmount}"/> and
+/// <see cref="Remove"/> are writes.
 /// </summary>
 public sealed class Component<T> : IEnumerable<(Entity Entity, T Value)>
 {
@@ -242,6 +250,14 @@ public sealed class Component<T> : IEnumerable<(Entity Entity, T Value)>
         return false;
     }
 
+    /// <summary>A write that adds to one entity's entry (the compiler rewrites <c>X[e] += a</c> to this).</summary>
+    public T Add<TAmount>(Entity e, TAmount amount, Func<T, TAmount, T> op)
+    {
+        var value = op(this[e], amount);
+        Table.Add(e, value, v => op((T)v!, amount));
+        return value;
+    }
+
     public void Remove(Entity e) => Table.Remove(e);
 
     /// <summary>Number of live entities that have this component.</summary>
@@ -249,40 +265,13 @@ public sealed class Component<T> : IEnumerable<(Entity Entity, T Value)>
 
     public IEnumerator<(Entity Entity, T Value)> GetEnumerator()
     {
-        // The live map is immutable, so writing to the table while enumerating it is safe and needs no copy.
-        var live = Table.Live;
-        Table.Observer?.Enumerated(Table);
-        foreach (var (id, value) in live)
+        foreach (var (id, value) in Table.Entries())
             yield return (new Entity(id), (T)value!);
     }
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
-/// <summary>
-/// An event channel. <see cref="Emit"/> is a write; enumeration and <see cref="Count"/> are reads.
-/// The runtime clears all events at the end of each frame.
-/// </summary>
-public sealed class Event<T> : IEnumerable<T>
-{
-    public EventQueue Queue { get; }
-
-    public Event(EventQueue queue) => Queue = queue;
-
-    /// <summary>Sends a message. Every listener that reads this event sees it later in the same frame; events are cleared at the end of the frame.</summary>
-    public void Emit(T item) => Queue.Add(item);
-
-    public int Count => Queue.Count;
-
-    public IEnumerator<T> GetEnumerator()
-    {
-        foreach (var item in Queue.Items.ToArray())
-            yield return (T)item!;
-    }
-
-    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
-}
-
-/// <summary>Marks a per-entity listener parameter that reads the previous frame's component value.</summary>
+/// <summary>No longer needed: per-entity parameters read the start of the instant already. Kept so the analyzer can say so.</summary>
 [AttributeUsage(AttributeTargets.Parameter)]
 public sealed class PreviousAttribute : Attribute;

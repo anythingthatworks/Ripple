@@ -208,8 +208,6 @@ main { display: flex; min-height: 0; }
 
 .edge { fill: none; stroke: var(--edge); stroke-width: 1; }
 .edge.write { stroke-width: 1.4; }
-.edge.previousRead { stroke-dasharray: 5 4; }
-.edge.call { stroke-dasharray: 1.5 3; stroke-width: 1; }
 .edge.spawn-init { opacity: .45; }
 .edge.dim { opacity: .2; }
 .edge-hit { fill: none; stroke: transparent; stroke-width: 10; cursor: pointer; }
@@ -218,7 +216,6 @@ main { display: flex; min-height: 0; }
 .edge.ghost { stroke: var(--error); stroke-dasharray: 6 4; stroke-width: 2; opacity: 1; }
 .edge.frame-write { stroke: var(--write); stroke-width: 2.2; opacity: 1; }
 .edge.frame-read { stroke: var(--read); stroke-width: 1.6; opacity: 1; }
-.edge.frame-read.previousRead { stroke: var(--prev); }
 .edge.focus-read { stroke: var(--read); stroke-width: 2; opacity: 1; }
 .edge.focus-write { stroke: var(--write); stroke-width: 2; opacity: 1; }
 
@@ -272,8 +269,9 @@ main { display: flex; min-height: 0; }
 .ref-line .line-no { color: var(--muted); font: 10px var(--mono); text-align: right; }
 .tag { font-size: 10px; border-radius: 3px; padding: 0 4px; border: 1px solid; justify-self: start; white-space: nowrap; }
 .tag.read { color: var(--read); }
-.tag.write { color: var(--write); }
-.tag.previousRead { color: var(--prev); border-style: dashed; }
+.tag.write, .tag.set, .tag.add { color: var(--write); }
+.tag.add { border-style: dashed; }
+.tag.onSet, .tag.onChange { color: var(--read); font-weight: 600; }
 .tag.spawnInit { color: var(--muted); border-style: dotted; }
 .tag.call { color: var(--muted); }
 
@@ -347,7 +345,7 @@ body.mode-flow .graph-only, body.mode-graph .flow-only { display: none !importan
 .node.start text.name { fill: var(--muted); }
 .bus { stroke: var(--edge-strong); stroke-width: 1.15; }
 .bus.trunk { stroke-width: 1.6; }
-.bus.previousRead { stroke-dasharray: 5 4; }
+.bus.deferred { stroke-dasharray: 7 5; }
 .bus.from-start { stroke: var(--edge); }
 .bus.from-prev { stroke-dasharray: 5 3; }
 .bus.hl { stroke: var(--focus); stroke-width: 2.2; opacity: 1; }
@@ -415,7 +413,18 @@ body.show-variables .vars-hidden, body.show-functions .fns-hidden { display: non
 .spacer { flex: 1; }
 
 .link { stroke: var(--c, var(--edge-strong)); stroke-opacity: .45; stroke-width: 1.15; }
-.link.previousRead { stroke-dasharray: 5 4; }
+/* TRIGGERS_SPEC 7.2: triggers are heavy (on change solid, on set beaded: a row of dots), reads are thin, a deferred
+   trigger is dashed. Writes carry a = or + glyph. */
+.link.onChange { stroke-width: 2.6; }
+.link.onSet { stroke-width: 3.4; stroke-dasharray: 0.1 6; stroke-linecap: round; }
+.link.read { stroke-width: 0.9; }
+.link.focus.onChange { stroke-width: 3; }
+.link.focus.onSet { stroke-width: 4; }
+.link.focus.read { stroke-width: 1.1; }
+.link.deferred { stroke-dasharray: 7 5; stroke-linecap: butt; }
+.link.onSet.deferred { stroke-dasharray: 0.1 6 7 5; stroke-linecap: round; }
+.write-mark { font: 700 11px var(--mono); fill: var(--c, var(--edge-strong)); pointer-events: none; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+.write-mark.context { opacity: .35; }
 .link.hl { stroke: var(--focus) !important; stroke-width: 2.2px !important; opacity: 1; }
 .link-hit { fill: none; stroke: transparent; stroke-width: 9; cursor: pointer; pointer-events: stroke; }
 .edge.stub { stroke: var(--edge-strong); stroke-dasharray: 2 2; }
@@ -568,3 +577,17 @@ button.primary { border-color: var(--focus); color: var(--focus); }
 }
 .insert-menu button { border: 0; background: transparent; text-align: left; padding: 4px 10px; border-radius: 3px; }
 .insert-menu button:hover { background: var(--panel); color: var(--focus); }
+.seg.depth { border: none; background: none; color: var(--muted); font-style: italic; cursor: default; min-width: 0; padding-right: 2px; }
+.seg.conflict { border-color: var(--error); color: var(--error); }
+.why-contribution { margin: 2px 0 2px 10px; }
+.why-contribution-row { cursor: pointer; font-family: var(--mono); color: var(--write); }
+.why-contribution-row:hover { text-decoration: underline; }
+.why-summary { color: var(--muted); margin-left: 10px; }
+.why-step.conflict > .why-row { color: var(--error); }
+.lg-onchange { stroke-width: 2.6; }
+.lg-onset { stroke-width: 3.2; stroke-dasharray: 0.1 5; stroke-linecap: round; }
+.lg-read { stroke-width: 0.9; }
+.lg-deferred { stroke-width: 2; stroke-dasharray: 4 3; }
+.lg-mark { font: 700 10px var(--mono); fill: var(--text); }
+.group-hubs[aria-pressed="true"] { border-color: var(--focus); color: var(--focus); }
+.hub-badge { font: 9px var(--mono); fill: var(--muted); pointer-events: none; }

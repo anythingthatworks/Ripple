@@ -1,4 +1,4 @@
-void DrawBullets(in Vector2 Position, in bool Bullet)
+void DrawBullets(Written<float> DeltaTime, in Vector2 Position, in bool Bullet)
 {
-    DrawCircle(Position, 2, Color.Yellow);
+    Screen += Circle(Position, 2, Color.Yellow);
 }

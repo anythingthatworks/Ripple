@@ -182,3 +182,30 @@ Current state: **all milestones done**, including the editor overhaul (N1–N5);
 - [x] Steps from snapshots plus deep replays (D69), lazy expansion, `POST /api/why`, the Why tab, Show path, Replay chain, entry points (D70)
 - [x] Tests: Score → ScoreOnHit → AsteroidHits → BulletHits → the bullet's Position → Integrate; a Previous read points to the frame before; a per-entity chain follows one entity; beforeHistory and initial; input with the keys; host edits
 - [x] Verified in a browser with window captures (D72)
+
+## Functions and variables (TRIGGERS_SPEC.md)
+
+### F1 — Analyzer ✅
+- [x] Two node kinds and the badges; `onSet`, `onChange`, `read`, `write` (set/add mark), `spawnInit`, deferred edges
+- [x] Trigger parameter forms, component triggers with `Entity`, RP025–RP027, RP035; world inputs and `Screen`
+- [x] Set/add classification (D77); trigger-only ordering; feedback loops deferred by most loops broken, ties by name (RP030); static set conflicts (RP029)
+- [x] RP031 (Previous), RP032 (Event), RP033 (Keys), RP034 (by-ref writes)
+- [x] Tests: every rule and error, set vs add per operator and for non-additive types, a three-function loop with a deterministic deferred edge, many setters of a happenings-only variable, two setters of a read variable on the same per-frame trigger
+
+### F2 — Runtime ✅
+- [x] Instants, start snapshot, own writes, happenings, settling, conflicts (RP103), deferred delivery, coming into existence, world inputs, `Screen` (D76–D82)
+- [x] Tests: two `+= 100` → two on-set runs and one on-change 0 → 200; same value fires on set only; 3 → 4 → 3 does not change; reads vs trigger parameters; reversed tiebreak (D81); spawned components fire next instant; first-instant initializers once and reloads do not refire; same seed and input give identical state
+
+### F3 — Demo ✅
+- [x] Migrated (D84): triggers everywhere, `Hit` and `Crash` components, Integrate merged with WrapScreen, adds, the HUD on change, no Previous or ordering comments
+- [x] No analyzer diagnostics; no set conflicts in a scripted 600-frame run; demo tests updated where timing changed (D84)
+
+### F4 — Editor ✅
+- [x] Graph (D86): heavy/beaded/thin/dashed edges, `=`/`+` marks, three-sided variables, control flow over triggers and writes, grouping of `DeltaTime`/`Time`/`Screen`
+- [x] Live pulses per happening and per change; frame detail by trigger depth; references tags; hovers; quick fixes (D87)
+- [x] Verified in a browser: `Score` with `Restart (=)` and `ScoreOnHit (+)` on the left and `BuildHud` on change on the right; `KeySpace → FireBullets` heavy, pulsing on every press and release; `Hit → ScoreOnHit` beaded, pulsing once per hit
+
+### F5 — History and Why ✅
+- [x] Traces with happenings, invocations and depth, settled values and contributions, conflicts, deliveries; `GET /api/frames/{n}/trace`; Why from traces (D83)
+- [x] Tests: the trace records happenings, contributions and conflicts; Why on `Score` after two hits in one instant lists both contributions and the happenings that invoked them
+- [x] Verified in a browser: Score ← ScoreOnHit (+50) ← the `Hit` write by BulletHits ← the world's `DeltaTime` write

@@ -47,6 +47,7 @@ public static class RaylibHost
     {
         RL.SetTraceLogLevel(Raylib_cs.TraceLogLevel.Warning);
         RL.InitWindow(runtime.ScreenWidth, runtime.ScreenHeight, options.Title);
+        runtime.TextMeasure = (text, size) => RL.MeasureText(text, size);
         RL.SetTargetFPS(60);
         var renderer = new RaylibRenderer();
         if (options.ScreenshotDirectory is not null) System.IO.Directory.CreateDirectory(options.ScreenshotDirectory);

@@ -69,7 +69,7 @@ public class ChaosTests
     {
         using var rt = Run.Start("float A = 0;", "float B = 0;", "Vector2 D = Vector2.Zero;",
             "float Spread(int i) => ChaosRange(-1, 1, i, 7);",
-            "void Roll() { A = Chaos(1, default); B = Spread(3); D = ChaosDirection(\"dir\", 2); }");
+            "void Roll(Written<float> DeltaTime) { A = Chaos(1, default); B = Spread(3); D = ChaosDirection(\"dir\", 2); }");
         rt.Frame();
         Assert.Equal(ChaosHash.Unit(1, default, default, default), rt.GetGlobal<float>("A"));
         Assert.Equal(-1 + 2 * ChaosHash.Unit(3, 7, default, default), rt.GetGlobal<float>("B"), 6);
@@ -78,9 +78,9 @@ public class ChaosTests
     }
 
     [Theory]
-    [InlineData("void L() { X = RandomFloat(); }")]
-    [InlineData("void L() { X = RandomRange(0, 1); }")]
-    [InlineData("void L() { foreach (var (e, p) in Position) X = RandomRange(0, 1); }")]
+    [InlineData("void L(Written<float> DeltaTime) { X = RandomFloat(); }")]
+    [InlineData("void L(Written<float> DeltaTime) { X = RandomRange(0, 1); }")]
+    [InlineData("void L(Written<float> DeltaTime) { foreach (var (e, p) in Position) X = RandomRange(0, 1); }")]
     public void RandomBuiltinsAreRP023(string listener)
     {
         var a = Fixture.Analyze("float X = 0;", "Component<Vector2> Position;", listener);
@@ -98,13 +98,13 @@ public class ChaosTests
     }
 
     [Theory]
-    [InlineData("void L() { foreach (var n in Names) Count += n.Length; }", true)]
-    [InlineData("void L() { Count = Names.First().Length; }", true)]
-    [InlineData("void L() { Count = Names.Count; }", false)]                    // order does not matter
-    [InlineData("void L() { foreach (var k in Lookup.Keys) Count += k.Length; }", true)]
-    [InlineData("void L() { foreach (var n in Ids) Count += n; }", false)]      // ints hash the same in every process
-    [InlineData("void L() { foreach (var n in Tagged) Count += n.Id; }", true)] // a record containing a string
-    [InlineData("void L() { foreach (var n in Sorted) Count += n.Length; }", false)]
+    [InlineData("void L(Written<float> DeltaTime) { foreach (var n in Names) Count += n.Length; }", true)]
+    [InlineData("void L(Written<float> DeltaTime) { Count = Names.First().Length; }", true)]
+    [InlineData("void L(Written<float> DeltaTime) { Count = Names.Count; }", false)]                    // order does not matter
+    [InlineData("void L(Written<float> DeltaTime) { foreach (var k in Lookup.Keys) Count += k.Length; }", true)]
+    [InlineData("void L(Written<float> DeltaTime) { foreach (var n in Ids) Count += n; }", false)]      // ints hash the same in every process
+    [InlineData("void L(Written<float> DeltaTime) { foreach (var n in Tagged) Count += n.Id; }", true)] // a record containing a string
+    [InlineData("void L(Written<float> DeltaTime) { foreach (var n in Sorted) Count += n.Length; }", false)]
     public void HashOrderedIterationOfUnstableKeysIsRP024(string listener, bool expected)
     {
         var a = Fixture.Analyze("int Count = 0;", "ImmutableHashSet<string> Names = ImmutableHashSet<string>.Empty;",
@@ -127,13 +127,13 @@ public class ChaosTests
     {
         using var demo = new DemoCopy();
         demo.Write("Seen", "long Seen = 0;");
-        demo.Write("Watch", "void Watch() { Seen = RunSeed; }");
+        demo.Write("Watch", "void Watch(long RunSeed) { Seen = RunSeed; }");
         using var host = ProgramHost.Load(demo.Directory, new RuntimeOptions { RunSeed = 1234, ThrowOnListenerError = true });
         var rt = host.Runtime;
         rt.Frames(3);
         Assert.Equal(1234L, rt.GetGlobal<long>("Seen"));
         Assert.Equal(1234L, rt.RunSeed);
-        Assert.DoesNotContain("Watch", rt.Frame().Ran); // it never changes, so it never triggers its readers
+        Assert.DoesNotContain("Watch", rt.Frame().Ran); // it never changes, so it runs only in the first instant
 
         demo.Edit("ShipControl", "const float Thrust = 250f;", "const float Thrust = 300f;");
         Assert.True(host.Reload().Success);

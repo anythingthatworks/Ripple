@@ -439,10 +439,10 @@ function stepTitle(step) {
     ? `= ${shortValue(step.after)}`
     : `${shortValue(step.before)} → ${shortValue(step.after)}`;
   const who = {
-    listener: `${step.by.name} · frame ${step.frame} (#${(step.order ?? 0) + 1})`,
-    input: `the keyboard · frame ${step.frame}`,
-    hostEdit: `a host edit (${step.by.name}) · before frame ${step.frame}`,
-    spawn: `spawned or removed · frame ${step.frame}`,
+    functions: `frame ${step.frame}`,
+    input: `the ${step.by.name === 'keyboard' ? 'keyboard' : 'world'} · frame ${step.frame}`,
+    hostEdit: `a host edit · before frame ${step.frame}`,
+    spawn: `set when its entity was spawned · frame ${step.frame}`,
     initial: 'its initial value',
     beforeHistory: `unchanged since frame ${step.frame}, the oldest in history`,
   }[step.by.kind] ?? step.by.kind;
@@ -466,22 +466,63 @@ function renderWhy() {
   if (H.whyPath) drawWhyPath();
 }
 
+/**
+ * One step (TRIGGERS_SPEC 7.5): the settled value, each contribution with the happening or change that invoked its
+ * function (expandable: why did that happen?) and the line that wrote it, then what those functions read.
+ */
 function stepElement(step, depth) {
   const box = document.createElement('div');
-  box.className = `why-step kind-${step.by.kind}`;
+  box.className = `why-step kind-${step.by.kind}${step.conflict ? ' conflict' : ''}`;
   const row = document.createElement('div');
   row.className = 'why-row';
   row.textContent = stepTitle(step);
-  row.title = step.summary + (step.by.kind === 'listener' ? '\nClick: show this frame and the line that wrote it' : '');
-  row.onmouseenter = () => { if (step.by.kind === 'listener') focusListener(step.by.name, true); };
-  row.onmouseleave = () => { if (step.by.kind === 'listener') focusListener(step.by.name, false); };
-  row.onclick = () => {
-    if (step.by.kind === 'listener' || step.by.kind === 'input' || step.by.kind === 'hostEdit' || step.by.kind === 'spawn') seekTo(step.frame);
-    const line = step.lines[0];
-    if (line) openFragment(line.fragment, line.line);
-  };
+  row.title = step.summary + (step.by.kind === 'functions' ? '\nClick: show this frame' : '');
+  row.onclick = () => { if (step.by.kind !== 'initial' && step.by.kind !== 'beforeHistory') seekTo(step.frame); };
   box.append(row);
-  for (const line of step.lines) {
+  if (step.by.kind !== 'functions') {
+    const note = document.createElement('div');
+    note.className = 'why-summary';
+    note.textContent = step.summary;
+    box.append(note);
+  }
+  for (const c of step.contributions ?? []) box.append(contributionElement(step, c, depth));
+  if (step.conflict) {
+    const warn = document.createElement('div');
+    warn.className = 'why-error';
+    warn.textContent = '⚠ more than one function set it this frame; the last in schedule order won';
+    box.append(warn);
+  }
+  if (step.reads?.length) {
+    const list = document.createElement('div');
+    list.className = 'why-reads';
+    const head = document.createElement('div');
+    head.className = 'muted';
+    head.textContent = 'what they read (at the start of the frame):';
+    list.append(head);
+    for (const read of step.reads) list.append(questionElement(`${label(read.variable, read.entity)} = ${shortValue(read.value)}`, read.why, depth, 'Set by the world'));
+    box.append(list);
+  }
+  return box;
+}
+
+function contributionElement(step, c, depth) {
+  const item = document.createElement('div');
+  item.className = `why-contribution ${c.kind}`;
+  const head = document.createElement('div');
+  head.className = 'why-contribution-row';
+  const sign = c.kind === 'add' ? '+' : '=';
+  head.textContent = `${sign} ${shortValue(c.value)} from ${c.function}`;
+  head.title = `${c.function} ${c.kind === 'add' ? 'added' : 'set'} ${shortValue(c.value)} · click to open its code`;
+  head.onmouseenter = () => focusListener(c.function, true);
+  head.onmouseleave = () => focusListener(c.function, false);
+  head.onclick = () => {
+    const line = c.lines[0];
+    if (line) openFragment(line.fragment, line.line);
+    else { const f = S.nodes.get(c.function)?.fragment; if (f) openFragment(f); }
+  };
+  item.append(head);
+  item.append(questionElement(c.trigger.description, c.trigger.why, depth, 'The world wrote it'));
+  for (const line of c.lines) {
     const code = document.createElement('div');
     code.className = 'why-line';
     const no = document.createElement('span');
@@ -491,61 +532,58 @@ function stepElement(step, depth) {
     text.textContent = line.text;
     code.append(no, text);
     code.onclick = () => openFragment(line.fragment, line.line);
-    box.append(code);
+    item.append(code);
   }
-  if (step.reads.length) {
-    const list = document.createElement('div');
-    list.className = 'why-reads';
-    for (const read of step.reads) list.append(readElement(read, depth));
-    box.append(list);
-  }
-  return box;
+  return item;
 }
 
-function whyKey(q) { return `${q.variable}|${q.frame}|${q.entity ?? ''}|${q.beforeOrder ?? ''}`; }
+function whyKey(q) { return `${q.variable}|${q.frame}|${q.entity ?? ''}`; }
 
-function readElement(read, depth) {
+/** A line that asks a further question when clicked (a trigger's happening or a read's value), and its answer below. */
+function questionElement(text, why, depth, leaf) {
   const item = document.createElement('div');
   item.className = 'why-read';
   const row = document.createElement('div');
   row.className = 'why-read-row';
-  const open = read.why ? H.why.expanded.get(whyKey(read.why)) : null;
+  const open = why ? H.why.expanded.get(whyKey(why)) : null;
   const toggle = document.createElement('span');
   toggle.className = 'why-toggle';
-  toggle.textContent = !read.why ? '·' : open ? '▾' : '▸';
-  const name = read.previous ? `Previous(${label(read.variable, read.entity)})` : label(read.variable, read.entity);
-  const text = document.createElement('span');
-  text.textContent = `${name} = ${shortValue(read.value)}`;
-  row.append(toggle, text);
-  if (read.why) {
+  toggle.textContent = !why ? '·' : open ? '▾' : '▸';
+  const span = document.createElement('span');
+  span.textContent = text;
+  row.append(toggle, span);
+  if (why) {
     row.classList.add('expandable');
-    row.title = `Why was ${name} ${shortValue(read.value)} then? (frame ${read.why.frame}${read.why.beforeOrder != null ? ', before this listener' : ''})`;
+    row.title = `Why? (${label(why.variable, why.entity)} at frame ${why.frame})`;
     row.onclick = async () => {
-      const key = whyKey(read.why);
+      const key = whyKey(why);
       if (H.why.expanded.has(key)) { H.why.expanded.delete(key); renderWhy(); return; }
       toggle.textContent = '…';
       try {
-        const { step } = await api('/api/why', { method: 'POST', body: JSON.stringify(read.why) });
+        const { step } = await api('/api/why', { method: 'POST', body: JSON.stringify(why) });
         H.why.expanded.set(key, step);
       } catch (err) { showToast(err.message); }
       renderWhy();
     };
   } else {
-    row.title = 'Set by the runtime each frame';
+    row.title = leaf;
   }
   item.append(row);
   if (open && depth < 40) item.append(stepElement(open, depth + 1));
   return item;
 }
 
-/** The expanded chain in order from the question back to its causes: [{ step, reads: [read] }]. */
+/** The questions a step leads to: its contributions' triggers and its reads. */
+const stepQuestions = (step) => [...(step.contributions ?? []).map((c) => c.trigger.why), ...(step.reads ?? []).map((r) => r.why)].filter(Boolean);
+
+/** The expanded chain in order from the question back to its causes: [{ step, opened: [question] }]. */
 function expandedChain() {
   const chain = [];
   const walk = (step, depth) => {
     if (!step || depth > 40) return;
-    const opened = step.reads.filter((r) => r.why && H.why.expanded.has(whyKey(r.why)));
-    chain.push({ step, reads: opened });
-    for (const r of opened) walk(H.why.expanded.get(whyKey(r.why)), depth + 1);
+    const opened = stepQuestions(step).filter((q) => H.why.expanded.has(whyKey(q)));
+    chain.push({ step, opened });
+    for (const q of opened) walk(H.why.expanded.get(whyKey(q)), depth + 1);
   };
   walk(H.why?.root, 0);
   return chain;
@@ -557,23 +595,23 @@ function clearWhyPath() {
   for (const se of S.scene.edges.values()) edgeClass(se, false, 'why-path');
 }
 
-/** Show path: the whole expanded chain on the graph, one highlighted path, with frame numbers on its edges. */
+/** Show path: the whole expanded chain on the graph: each contribution's write and trigger, with frame numbers. */
 function drawWhyPath() {
   clearWhyPath();
   if (!H.whyPath || !H.why?.root) return;
-  for (const { step, reads } of expandedChain()) {
-    if (step.by.kind !== 'listener') continue;
-    const listener = step.by.name;
-    itemOf(listener)?.g.classList.add('why-on');
+  for (const { step } of expandedChain()) {
     itemOf(step.variable)?.g.classList.add('why-on');
-    const writeKey = `${listener}|${step.variable}|write`;
-    const se = S.scene.edges.get(writeKey);
-    if (se) edgeClass(se, true, 'why-path');
-    for (const r of reads) {
-      const readSe = S.scene.edges.get(`${r.variable}|${listener}|${r.previous ? 'previousRead' : 'read'}`);
-      if (readSe) edgeClass(readSe, true, 'why-path');
+    for (const c of step.contributions ?? []) {
+      itemOf(c.function)?.g.classList.add('why-on');
+      const writeKey = `${c.function}|${step.variable}|write`;
+      const se = S.scene.edges.get(writeKey);
+      if (se) edgeClass(se, true, 'why-path');
+      for (const v of c.trigger.variables) {
+        const trigger = S.scene.edges.get(`${v}|${c.function}|onSet`) ?? S.scene.edges.get(`${v}|${c.function}|onChange`);
+        if (trigger) edgeClass(trigger, true, 'why-path');
+      }
+      whyLabel(writeKey, step.variable, `f${step.frame}`);
     }
-    whyLabel(writeKey, step.variable, `f${step.frame}`);
   }
 }
 

@@ -24,16 +24,14 @@ public sealed class RuntimeLiveInfo(RippleRuntime runtime) : ILiveInfo
 
     public string? ValueJson(string variable) => runtime.VariableJson(variable)?.ToJsonString();
 
-    public string? PreviousValueJson(string variable) => runtime.PreviousVariableJson(variable)?.ToJsonString();
-
     public int? EntityCount(string component) =>
         runtime.AggregateJson(component) is JsonValue v && v.TryGetValue<int>(out var count) ? count : null;
 
     public double? ChangesPerSecond(string variable) =>
         Recent() is { Count: > 0 } frames ? frames.Count(f => f.ChangedVariables.Contains(variable)) / Seconds(frames) : null;
 
-    public double? EmitsPerSecond(string evt) =>
-        Recent() is { Count: > 0 } frames ? frames.Sum(f => f.EndOfFrame.EventsEmitted.GetValueOrDefault(evt)) / Seconds(frames) : null;
+    public double? WritesPerSecond(string variable) =>
+        Recent() is { Count: > 0 } frames ? frames.Sum(f => f.Happenings.Count(h => h.Variable == variable)) / Seconds(frames) : null;
 
     public ListenerStats? Listener(string name)
     {
@@ -41,7 +39,8 @@ public sealed class RuntimeLiveInfo(RippleRuntime runtime) : ILiveInfo
         if (frames.Count == 0) return null;
         var runs = frames.SelectMany(f => f.Listeners.Where(r => r.Name == name)).ToList();
         var last = frames[^1].Listeners.FirstOrDefault(r => r.Name == name);
-        return new ListenerStats(runs.Count / Seconds(frames), runs.Count == 0 ? 0 : runs.Average(r => r.DurationMs), last?.Entities);
+        var invocations = runs.Sum(r => r.Invocations);
+        return new ListenerStats(invocations / Seconds(frames), invocations == 0 ? 0 : runs.Sum(r => r.DurationMs) / invocations, last?.Entities);
     }
 
     private List<FrameTrace> Recent()

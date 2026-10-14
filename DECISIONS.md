@@ -775,3 +775,113 @@ distinction are gone. Every line has rounded corners, and cables take their colo
 the color wheel (`--hue-0..15`). They are handed out in a stride of 5, so neighboring cables differ. Lines that bring
 last frame's data back are still routed around the columns, and `Previous` reads stay dashed. The legend no longer
 describes the old split.
+
+## Functions and variables (TRIGGERS_SPEC.md)
+
+**D76. The instant engine.** Every global is a `GlobalVar<T>` cell and every component a `ComponentTable`, both living in
+the host. A cell holds the committed value (what every read sees: the start snapshot) and the running invocation's own
+latest write; the runtime is the `IWriteSink` every cell reports writes to. Each write is a happening (writer, variable,
+entity, the old value in the writer's view, the new value). When an invocation ends its writes become one contribution
+per variable: a set (its final value) or an add (an `apply` delegate that adds the same amount to any value, composed if
+it added several times), and its own values are forgotten. Own writes are per invocation, so an on-set function that
+runs twice in an instant does not see its first run's writes in the second; two `+= 100` runs settle to 200 because
+each contributes an add. Settling is `(last set ?? start) + every add`, computed lazily, so an on-change function
+later in the schedule sees its triggers' settled values. Commit writes globals' committed values and changed table
+entries. Spawned entities' values stay in the table's pending area (no happenings) until the end of the instant.
+
+**D77. Classifying writes.** A function adds to a variable when every write site is `+=`, `-=`, `++` or `--` on the
+variable itself (not a member); anything else sets. Writes that only initialize a just-spawned entity do not count
+either way (`FireBullets` sets a bullet's `Velocity` and adds recoil to the ship's: it adds). An add is not a read: its
+effect is the amount. In a function that sets the variable, `X += a` is `X = X + a`, so it reads `X`. A `ref`
+per-entity parameter adds only when every assignment adds and its type can subtract, since the runtime adds the
+difference the function made (`ref string` with `+=` sets). Strings have `+`, so a global string `+=` adds
+(concatenation in schedule order).
+
+**D78. The world's inputs.** `Time`, `DeltaTime`, `FrameCount` and the key variables are written every instant;
+`Started`, `ScreenWidth`, `ScreenHeight` and `RunSeed` in the first instant, and the screen size again when the host
+resizes it. To keep traces small, only inputs some function triggers on are recorded as happenings; the others are
+still values every read sees. Inputs are not forced to "changed" in the first instant (a key that is up stays
+unchanged); `Started` and `Time` change naturally. Inputs that changed are listed with the instant's changed variables,
+so on-change edges from keys pulse in the editor.
+
+**D79. Deferred triggers.** A deferred edge carries what functions wrote: on set, each function-written happening; on
+change, the change from start to settled value. Both are delivered at the start of the next instant to that function
+only. What happens at the start of an instant (the world's writes, spawned entities, host edits, new globals) reaches
+every listener directly, deferred or not, since it precedes every function. A deferred on-change parameter holds the
+committed value (the previous instant's settled value).
+
+**D80. Component triggers and entities.** A component trigger runs for an entity that is live, whether or not the entry
+existed before: `Hit[rock] = …` on an asteroid that is being destroyed in the same instant still triggers
+`ScoreOnHit` and `SplitAsteroids` for it. Writing a component to a live entity that did not have it now commits (it
+used to be dropped). Deferred deliveries for entities destroyed meanwhile are skipped.
+
+**D81. Entity ids and the tiebreak.** `Spawn` hands out ids in call order, and call order follows the schedule, so a
+different tiebreak can give an entity a different id. Nothing else depends on the tiebreak: the test runs the demo
+with reversed tiebreaks and compares every global and each component's values with ids left out. Making ids
+independent of order would mean renumbering spawns at the end of the instant, which breaks ids a program stored.
+
+**D82. Coming into existence.** Before the first instant every global's initializer is delivered as a write
+(`$init`) and a change. A reload (or a hot reload into the past) queues the same for globals the bind created or
+reinitialized; existing variables do not refire. Spawned entities' initial values are delivered as `$spawn` writes and
+changes; host edits (`SetGlobal`, `SetComponent`, `SpawnNow`, the screen size) as `$host`. All of these wait in
+`_pending`, which is part of the state: snapshots keep it, so replays and seeks deliver it again.
+
+**D83. Traces and Why.** A trace keeps every happening, invocation (with what triggered it and its trigger depth),
+settled value with its contributions, conflicts, and the deliveries of the instant. `ListenerRun.Changed` now counts
+writes, not changes. The sandbox and deep replays (D68, D69) and `POST /api/frames/{n}/replay` are removed: Why reads
+the traces directly. A step names the instant a value last changed, its start value, each contribution with the
+happening or change that invoked its function (expandable: why did that happen?) and its source lines, and what those
+functions read at the start of the instant. `GET /api/frames/{n}/trace` gives an instant's detail grouped by depth.
+
+**D84. Demo migration.**
+- Every function has a trigger; per-frame logic, collisions and drawing run on `Written<float> DeltaTime`.
+  `FireBullets` runs when `KeySpace` changes, `Restart` when `KeyEnter` changes, `UpdateGameOver` when `Lives` changes.
+- `Integrate` and `WrapScreen` are one function. `AsteroidHits` became the `Hit` component (written by `BulletHits`,
+  listened to by `ScoreOnHit` and `SplitAsteroids` with `Written<AsteroidHit>` and `Entity`), and `ShipHits` the
+  `Crash` component on the ship (`DestroyShip`, `LoseLife`). A global would have fired its listeners with the
+  initializer in the first instant.
+- `Score += …`, `Lives -= 1`, `Wave += 1` and the recoil add. Every `Previous` and the ordering comments are gone.
+- The HUD is built into a `Hud` draw list only when `Score`, `Lives`, `Wave` or the screen width changes; `DrawHud`
+  adds it to `Screen` every frame (a frame after the change, since it reads `Hud` at the start of the instant).
+- **Timing changes, all a frame or less:** `Integrate` reads `Velocity` at the start of the instant, so thrust,
+  gravity, recoil and bounces move the ship a frame later (explicit instead of semi-implicit Euler). After Enter, the
+  new wave starts the next frame (`StartWave` reads `Wave` at the start of the instant). A key pressed and released
+  within one window tick never changes `KeySpace`, so it fires nothing (it used to count as pressed).
+- **Restart gives 3 lives, not 4.** The two values were written separately in `Lives` and `Restart`; the spec asks
+  for one source, so both use the new constant `StartingLives` (3). Change the constant if 4 was intended.
+- The user's own changes are kept: drag stays commented out, and `BlackHoleEnabled` (from wave 2) still gates the
+  black hole. Tests about the black hole enable it.
+
+**D85. Trigger parameters shadow their variables.** Inside a function, a trigger parameter's name is the parameter, so
+the function reads the settled value through it and cannot write the variable through that name. A function therefore
+cannot be its own trigger's writer; feedback loops need two functions. Renaming a variable renames every parameter
+named after it (triggers and per-entity parameters); renaming a trigger parameter renames its variable; a trigger on a
+world input cannot be renamed.
+
+**D86. Editor graph (7.1–7.3).**
+- The client maps graph nodes onto display kinds (variable, component, world variable; function, per-entity
+  function), so the layout code keeps working.
+- On-change edges are heavy and solid, on-set edges heavy and beaded, reads thin, deferred triggers dashed. Write lines
+  carry `=` or `+` next to the writer's end, in a layer above the nodes so an inspect ring never covers them.
+- Control flow (the degree view) follows triggers and writes only. Reads are drawn between nodes already on screen
+  and never pulled in. On a variable's right side, what it triggers is above what only reads it.
+- **Grouping:** "Group frame · draws" (on by default) leaves `DeltaTime`, `Time` and `Screen` out of the view; the
+  functions they connect carry "⟳ every frame" or "▣ draws" badges. Inspecting one of them shows it anyway.
+- Live pulses: an on-set edge fires once per happening of its variable in that frame (at most 8, spread over the
+  frame), an on-change edge once per change. Reads no longer pulse. Live messages carry happenings per variable.
+- The frame detail groups invocations by trigger depth ("inputs →", "their writes →", …), then settle and commit
+  (with conflicts), output and the end of the instant.
+- References tag each line as on-set trigger, on-change trigger, read, set, add or spawn-init. The insert panel asks
+  when a new function runs (every frame, or on a variable's change or every write); Event and Sink are gone from it.
+
+**D87. Language service (7.4).** Hovers on a trigger parameter say "runs on every write to X" or "runs when X changes"
+with the live rate (writes or changes per second); hovers on variables list writers with their marks, on-set and
+on-change listeners and readers. Semantic tokens mark trigger parameters with a `trigger` modifier (it replaces
+`previous`). Completion classifies a method as a function when its by-value parameters are `Written<T>`, `Changed<T>`
+or PascalCase (variables are PascalCase; helper parameters camelCase), and ranks the 49 key inputs after keywords
+unless "Key" is typed, so they do not push everything else past the 200-item cap. Quick fixes: remove a redundant
+`Previous` or `[Previous]` (RP031); add a trigger to a function with none (RP025: every frame preferred, or on a
+variable it reads); turn a body read into a trigger parameter (only forms the function can take); turn a removed
+`Event<T>` into a variable (RP032: `Emit` becomes a write, `foreach` becomes a `Written<T>` trigger). A converted event
+gets the initializer's first-instant write like any variable, so a listener of a reference-type event sees `null`
+once; the analyzer does not catch this.

@@ -3,19 +3,17 @@ using Ripple.Core;
 
 namespace Ripple.Compiler;
 
-/// <summary>Generates the part of <c>RippleProgram</c> that binds state and dispatches listeners.</summary>
+/// <summary>Generates the part of <c>RippleProgram</c> that binds state and runs functions (TRIGGERS_SPEC 5.2).</summary>
 internal static class GlueGenerator
 {
-    public static string GlobalBox(string name) => "__g_" + name;
-    public static string PreviousName(string name) => "__prev_" + name;
-    public static string Dispatcher(string name) => "__run_" + name;
+    public static string GlobalCell(string name) => "__g_" + name;
+    public static string Runner(string name) => "__run_" + name;
 
     private const string B = "global::Ripple.Builtins.";
 
     public static string Generate(ProgramAnalysis analysis)
     {
         var sb = new StringBuilder();
-        var previous = analysis.PreviousReadVariables;
         var variables = analysis.Variables.Values
             .Where(v => v.Kind != VariableKind.Builtin)
             .OrderBy(v => v.Name, StringComparer.Ordinal)
@@ -25,25 +23,8 @@ internal static class GlueGenerator
         sb.AppendLine("partial class RippleProgram");
         sb.AppendLine("{");
         sb.AppendLine($"    private {B}IProgramState __state;");
-
-        foreach (var v in variables)
-        {
-            var t = v.FullTypeName;
-            switch (v.Kind)
-            {
-                case VariableKind.Global:
-                    sb.AppendLine($"    private global::System.Runtime.CompilerServices.StrongBox<{t}> {GlobalBox(v.Name)};");
-                    if (previous.Contains(v.Name))
-                        sb.AppendLine($"    private {t} {PreviousName(v.Name)} => ({t})__state.PreviousGlobal({Lit(v.Name)});");
-                    break;
-                case VariableKind.Component when previous.Contains(v.Name):
-                    sb.AppendLine($"    private {B}Component<{t}> {PreviousName(v.Name)};");
-                    break;
-                case VariableKind.Event when previous.Contains(v.Name):
-                    sb.AppendLine($"    private {B}Event<{t}> {PreviousName(v.Name)};");
-                    break;
-            }
-        }
+        foreach (var v in variables.Where(v => v.Kind == VariableKind.Global))
+            sb.AppendLine($"    private {B}GlobalVar<{v.FullTypeName}> {GlobalCell(v.Name)};");
 
         // ---- __Bind
         sb.AppendLine();
@@ -53,35 +34,23 @@ internal static class GlueGenerator
         foreach (var v in variables)
         {
             var t = v.FullTypeName;
-            switch (v.Kind)
-            {
-                case VariableKind.Global:
-                    sb.AppendLine($"        {GlobalBox(v.Name)} = state.Global<{t}>({Lit(v.Name)}, {Lit(t!)}, () => {v.Initializer});");
-                    break;
-                case VariableKind.Component:
-                    sb.AppendLine($"        {v.Name} = new {B}Component<{t}>(state.Table({Lit(v.Name)}, typeof({t}), {Lit(t!)}));");
-                    if (previous.Contains(v.Name))
-                        sb.AppendLine($"        {PreviousName(v.Name)} = new {B}Component<{t}>(state.PreviousTable({Lit(v.Name)}));");
-                    break;
-                case VariableKind.Event:
-                    sb.AppendLine($"        {v.Name} = new {B}Event<{t}>(state.Events({Lit(v.Name)}, typeof({t}), {Lit(t!)}));");
-                    if (previous.Contains(v.Name))
-                        sb.AppendLine($"        {PreviousName(v.Name)} = new {B}Event<{t}>(state.PreviousEvents({Lit(v.Name)}));");
-                    break;
-            }
+            if (v.Kind == VariableKind.Global)
+                sb.AppendLine($"        {GlobalCell(v.Name)} = state.Global<{t}>({Lit(v.Name)}, {Lit(t!)}, () => {v.Initializer});");
+            else
+                sb.AppendLine($"        {v.Name} = new {B}Component<{t}>(state.Table({Lit(v.Name)}, typeof({t}), {Lit(t!)}));");
         }
         sb.AppendLine("    }");
 
-        // ---- per-entity dispatchers
-        foreach (var l in analysis.Listeners.Values.Where(l => l.Kind == ListenerKind.PerEntity).OrderBy(l => l.Name, StringComparer.Ordinal))
-            GenerateDispatcher(sb, l);
+        // ---- runners
+        foreach (var f in analysis.Listeners.Values.OrderBy(l => l.Name, StringComparer.Ordinal))
+            GenerateRunner(sb, f);
 
-        // ---- listener lookup
+        // ---- runner lookup
         sb.AppendLine();
-        sb.AppendLine("    public override global::System.Action __GetListener(string name) => name switch");
+        sb.AppendLine($"    public override global::System.Action<{B}Invocation> __GetFunction(string name) => name switch");
         sb.AppendLine("    {");
-        foreach (var l in analysis.Listeners.Values.OrderBy(l => l.Name, StringComparer.Ordinal))
-            sb.AppendLine($"        {Lit(l.Name)} => {(l.Kind == ListenerKind.PerEntity ? Dispatcher(l.Name) : l.Name)},");
+        foreach (var f in analysis.Listeners.Values.OrderBy(l => l.Name, StringComparer.Ordinal))
+            sb.AppendLine($"        {Lit(f.Name)} => {Runner(f.Name)},");
         sb.AppendLine("        _ => null,");
         sb.AppendLine("    };");
         sb.AppendLine("}");
@@ -89,42 +58,69 @@ internal static class GlueGenerator
     }
 
     /// <summary>
-    /// Runs a per-entity listener once for each live entity that has all of its components. Values are
-    /// copied into locals, passed by ref/in, and ref values are written back through the table so
-    /// change detection sees them.
+    /// Runs a function for one invocation: trigger parameters from the invocation, the triggering entity, and, for per-entity
+    /// functions, once per entity that has all of its components (just the triggering entity for component triggers). Values
+    /// of ref parameters are written back through the table, as a set, or for an adding function as the difference it made.
     /// </summary>
-    private static void GenerateDispatcher(StringBuilder sb, ListenerDecl l)
+    private static void GenerateRunner(StringBuilder sb, ListenerDecl f)
     {
-        var components = l.Params.Select(p => p.Component).ToList();
         sb.AppendLine();
-        sb.AppendLine($"    private void {Dispatcher(l.Name)}()");
+        sb.AppendLine($"    private void {Runner(f.Name)}({B}Invocation __inv)");
         sb.AppendLine("    {");
+        for (var i = 0; i < f.Triggers.Count; i++)
+        {
+            var t = f.Triggers[i];
+            var value = t.Form switch
+            {
+                TriggerForm.Written => $"new {B}Written<{t.FullTypeName}>({B}Invocation.As<{t.FullTypeName}>(__inv.New[{i}]), {B}Invocation.As<{t.FullTypeName}>(__inv.Old[{i}]))",
+                TriggerForm.Changed => $"new {B}Changed<{t.FullTypeName}>({B}Invocation.As<{t.FullTypeName}>(__inv.Old[{i}]), {B}Invocation.As<{t.FullTypeName}>(__inv.New[{i}]))",
+                _ => $"{B}Invocation.As<{t.FullTypeName}>(__inv.New[{i}])",
+            };
+            sb.AppendLine($"        var __t{i} = {value};");
+        }
+
+        if (f.Params.Count == 0)
+        {
+            if (f.HasEntityParam) sb.AppendLine($"        var __e = new {B}Entity(__inv.Entity ?? 0);");
+            sb.AppendLine($"        {f.Name}({string.Join(", ", Arguments(f))});");
+            sb.AppendLine("    }");
+            return;
+        }
+
+        var components = f.Params.Select(p => p.Component).ToList();
         sb.AppendLine("        __EntitiesProcessed = 0;");
-        sb.AppendLine($"        foreach (var __e in __state.Query({string.Join(", ", components.Select(c => c + ".Table"))}))");
+        sb.AppendLine(f.HasComponentTrigger
+            ? $"        var __entities = __inv.Entity is int __id ? new[] {{ new {B}Entity(__id) }} : global::System.Array.Empty<{B}Entity>();"
+            : $"        var __entities = __state.Query({string.Join(", ", components.Select(c => c + ".Table"))});");
+        sb.AppendLine("        foreach (var __e in __entities)");
         sb.AppendLine("        {");
         sb.AppendLine($"            if ({string.Join(" || ", components.Select(c => $"!{c}.Has(__e)"))}) continue;");
-        var args = new List<string>();
-        if (l.HasEntityParam) args.Add("__e");
-        for (var i = 0; i < l.Params.Count; i++)
+        for (var i = 0; i < f.Params.Count; i++)
         {
-            var p = l.Params[i];
-            var local = $"__a{i}";
-            if (p.IsPrevious)
-                sb.AppendLine($"            var {local} = {PreviousName(p.Component)}.TryGet(__e, out var __p{i}) ? __p{i} : {p.Component}[__e];");
-            else
-                sb.AppendLine($"            var {local} = {p.Component}[__e];");
-            args.Add((p.IsRef ? "ref " : "in ") + local);
+            var p = f.Params[i];
+            sb.AppendLine($"            var __a{i} = {p.Component}[__e];");
+            if (p.IsRef && f.KindOfWrite(p.Component) == WriteKind.Add) sb.AppendLine($"            var __b{i} = __a{i};");
         }
         sb.AppendLine("            __EntitiesProcessed++;");
-        sb.AppendLine($"            {l.Name}({string.Join(", ", args)});");
-        for (var i = 0; i < l.Params.Count; i++)
+        sb.AppendLine($"            {f.Name}({string.Join(", ", Arguments(f))});");
+        for (var i = 0; i < f.Params.Count; i++)
         {
-            var p = l.Params[i];
-            if (p.IsRef) sb.AppendLine($"            if ({p.Component}.Has(__e)) {p.Component}[__e] = __a{i};");
+            var p = f.Params[i];
+            if (!p.IsRef) continue;
+            sb.AppendLine(f.KindOfWrite(p.Component) == WriteKind.Add
+                ? $"            {p.Component}.Add(__e, ({p.FullTypeName})(__a{i} - __b{i}), (__v, __d) => ({p.FullTypeName})(__v + __d));"
+                : $"            {p.Component}[__e] = __a{i};");
         }
         sb.AppendLine("        }");
         sb.AppendLine("    }");
     }
+
+    private static IEnumerable<string> Arguments(ListenerDecl f) => f.Slots.Select(s => s.Role switch
+    {
+        ParameterRole.Entity => "__e",
+        ParameterRole.Trigger => $"__t{s.Index}",
+        _ => (f.Params[s.Index].IsRef ? "ref " : "in ") + $"__a{s.Index}",
+    });
 
     private static string Lit(string s) => Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(s, quote: true);
 }

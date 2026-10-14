@@ -84,7 +84,8 @@ public sealed class EditorLanguageTests : IAsyncLifetime
         }
 
         var (_, completion) = await Post("completion", At("ScoreOnHit", score, "Score +=", 3));
-        var item = completion["items"]!.AsArray().First(i => i!["label"]!.GetValue<string>() == "Score")!;
+        var item = completion["items"]!.AsArray().FirstOrDefault(i => i!["label"]!.GetValue<string>() == "Score")
+            ?? throw new Xunit.Sdk.XunitException("no Score in: " + string.Join(",", completion["items"]!.AsArray().Select(i => i!["label"]!.GetValue<string>())));
         Assert.Equal("global", item["rippleKind"]!.GetValue<string>());
         var (_, resolved) = await Post("completion/resolve", new { id = item["id"]!.GetValue<string>() });
         Assert.Contains("Score", resolved["documentation"]!.GetValue<string>());
@@ -128,14 +129,15 @@ public sealed class EditorLanguageTests : IAsyncLifetime
         var text = string.Join("\n", score["contents"]!.AsArray().Select(c => c!.GetValue<string>()));
         Assert.Contains("int", text);
         Assert.Contains("value `0`", text);
-        Assert.Contains("writers: [Restart](ripple:/Restart.cs), [ScoreOnHit](ripple:/ScoreOnHit.cs)", text);
-        Assert.Contains("readers: [DrawHud](ripple:/DrawHud.cs)", text);
+        Assert.Contains("written by: [Restart](ripple:/Restart.cs) (set), [ScoreOnHit](ripple:/ScoreOnHit.cs) (add)", text);
+        Assert.Contains("runs when it changes: [BuildHud](ripple:/BuildHud.cs)", text);
 
         var (_, integrate) = await Post("hover", At("Integrate", Text("Integrate"), "Integrate", 2));
         var description = string.Join("\n", integrate["contents"]!.AsArray().Select(c => c!.GetValue<string>()));
-        Assert.Contains("per-entity listener", description);
+        Assert.Contains("per-entity function", description);
+        Assert.Contains("Runs on every write to DeltaTime", description);
         Assert.Matches(@"runs \d+(st|nd|rd|th) of \d+", description);
-        Assert.Contains("reads: [DeltaTime](ripple:/DeltaTime.cs), [Position](ripple:/Position.cs), [Velocity](ripple:/Velocity.cs)", description);
+        Assert.Contains("reads: [Position](ripple:/Position.cs), [ScreenHeight](ripple:/ScreenHeight.cs), [ScreenWidth](ripple:/ScreenWidth.cs), [Velocity](ripple:/Velocity.cs)", description);
         Assert.Contains("writes: [Position](ripple:/Position.cs)", description);
         Assert.Contains("runs/s", description);
 
@@ -145,15 +147,15 @@ public sealed class EditorLanguageTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ACycleInTheBufferIsReportedWithoutTouchingDiskOrReloading()
+    public async Task AFeedbackLoopInTheBufferIsReportedWithoutTouchingDiskOrReloading()
     {
         var version = _host.Version;
         var files = Snapshot();
-        var (_, check) = await Post("check", At("AsteroidBounce", Text("AsteroidBounce").Replace("Previous(Position)", "Position"), "rocks"));
-        Assert.Contains(check["diagnostics"]!.AsArray(), d => d!["code"]!.GetValue<string>() == Codes.Cycle);
+        var (_, check) = await Post("check", At("Restart", Text("Restart").Replace("bool KeyEnter)", "bool KeyEnter, bool GameOver)"), "Score"));
+        Assert.Contains(check["diagnostics"]!.AsArray(), d => d!["code"]!.GetValue<string>() == Codes.DeferredTrigger);
         var cycles = check["graphDelta"]!["newCycles"]!.AsArray();
         var cycle = Assert.Single(cycles)!.AsArray().Select(n => n!.GetValue<string>()).ToList();
-        Assert.Equal(["AsteroidBounce", "Velocity", "Integrate", "Position"], cycle);
+        Assert.Equal(["Restart", "Lives", "UpdateGameOver", "GameOver"], cycle);
         Assert.Equal(version, _host.Version);
         Assert.Equal(files, Snapshot());
     }
@@ -172,8 +174,9 @@ public sealed class EditorLanguageTests : IAsyncLifetime
         Assert.True(File.Exists(_demo.Path("Tally")));
         Assert.False(File.Exists(_demo.Path("Score")));
         Assert.Equal("int Tally = 0;", Text("Tally").Trim());
-        Assert.Contains("Tally += Points(hit.Size);", Text("ScoreOnHit"));
-        Assert.Contains("{Tally}", Text("DrawHud"));
+        Assert.Contains("Tally += Points(Hit.Value.Size);", Text("ScoreOnHit"));
+        Assert.Contains("void BuildHud(int Tally,", Text("BuildHud")); // its trigger parameter is renamed with it
+        Assert.Contains("{Tally}", Text("BuildHud"));
         Assert.Empty(Directory.GetFiles(_demo.Directory, ".*"));  // no temporary files left behind
         Assert.False(_host.LatestAnalysis.HasErrors);
     }

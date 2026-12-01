@@ -17,6 +17,13 @@ void Players(ImmutableArray<ClientInput> Clients)
     var vs = hasVeh && Vehicle.Has(veh) ? Vehicle[veh] : new VehicleState(default, 0, 0, 0);
     var vehDown = hasVeh && (Combat[veh].DownUntil >= 0 || Strength[veh] <= 0);
     if (vehDown) crew = new CrewState(-1, -1);
+    if (vehDown && SimTime >= Combat[veh].DownUntil - 1)
+    {
+        // the wreck is replaced by a new vehicle at the start, not where it was destroyed
+        var sp = HexCenter(Map, hm, StartTile(Map));
+        vs = new VehicleState(new Vector3(sp.X + 12, 0, sp.Y), 0, 0, 0);
+        Tile[veh] = StartTile(Map);
+    }
     var ids = Clients.Select(x => x.Id).ToImmutableHashSet();
     foreach (var (cid, e) in byClient)
     {

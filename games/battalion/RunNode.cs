@@ -140,7 +140,7 @@
                 var d = NearestEntrySafe(w, u.Side, u.Tile);
                 if (d >= 0) return (true, new PlanState { Kind = "resupply", Dest = d, StopAdj = true, Why = "top up" }, "top up");
             }
-            if (!HasUnit(w, u.Owner)) return (true, new PlanState { Kind = "wait", Why = "no platoon" }, "no platoon");
+            if (!HasUnit(w, u.Owner)) return (true, new PlanState { Kind = "wait", Until = w.T + 10, Why = "no platoon" }, "no platoon");
             var o = Un(w, u.Owner);
             int best = -1; var bs = float.MaxValue;
             foreach (var h in InRadius(w.M, o.Tile, c.LogWaitDist))
@@ -149,7 +149,7 @@
                 var s = Math.Abs(Hdist(w.M, h, o.Tile) - c.LogWaitDist) + Hdist(w.M, h, w.F[u.Side].Base) * 0.2f;
                 if (s < bs) { bs = s; best = h; }
             }
-            return (true, best >= 0 ? new PlanState { Kind = "standby", Dest = best, Why = "wait behind platoon" } : new PlanState { Kind = "wait", Why = "no safe waiting hex" }, "standby");
+            return (true, best >= 0 ? new PlanState { Kind = "standby", Dest = best, Why = "wait behind platoon" } : new PlanState { Kind = "wait", Until = w.T + 10, Why = "no safe waiting hex" }, "standby");
         }
     }
     return (false, null, "unknown node");

@@ -108,6 +108,7 @@ public partial class Main : Node3D
         if (e is InputEventMouseButton mb && mb.Pressed && Input.MouseMode != Input.MouseModeEnum.Captured)
         {
             Input.MouseMode = Input.MouseModeEnum.Captured;
+            _fireCool = 0.3f; // the click that captures the mouse does not fire
             return;
         }
         if (e is InputEventKey k && k.Pressed && !k.Echo)

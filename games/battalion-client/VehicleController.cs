@@ -20,6 +20,9 @@ public partial class VehicleController : CharacterBody3D
     private float _netYaw;
     private bool _placed;
     private float _chaseYaw;
+    private StandardMaterial3D _paint;
+    private static readonly Color Olive = new(0.36f, 0.42f, 0.3f), Burnt = new(0.08f, 0.07f, 0.06f);
+    public bool Down;
     private const float MaxFwd = 18f, MaxBack = 6f, Accel = 6f, Brake = 14f, TurnRate = 0.9f, Gravity = 9.8f, Sens = 0.0025f;
 
     public void Init(Terrain terrain)
@@ -28,7 +31,7 @@ public partial class VehicleController : CharacterBody3D
         AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(3.3f, 2.0f, 6.4f) }, Position = new Vector3(0, 1.25f, 0) });
         Hull = new Node3D();
         AddChild(Hull);
-        var mat = new StandardMaterial3D { AlbedoColor = new Color(0.36f, 0.42f, 0.3f), Roughness = 0.8f };
+        var mat = _paint = new StandardMaterial3D { AlbedoColor = Olive, Roughness = 0.8f };
         var dark = new StandardMaterial3D { AlbedoColor = new Color(0.12f, 0.12f, 0.12f) };
         Hull.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(3.3f, 1.6f, 6.4f) }, Position = new Vector3(0, 1.3f, 0), MaterialOverride = mat });
         Hull.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(3.5f, 0.9f, 6.6f) }, Position = new Vector3(0, 0.55f, 0), MaterialOverride = dark });
@@ -61,6 +64,8 @@ public partial class VehicleController : CharacterBody3D
     {
         _netTarget = new Vector3(v.X, v.Y, v.Z);
         _netYaw = v.Yaw;
+        Down = v.Down;
+        _paint.AlbedoColor = v.Down ? Burnt : Olive;
         if (!LocalGunner) { TurretYaw = v.TurretYaw; TurretPitch = v.TurretPitch; }
         if (!_placed || LocalDriver) return;
     }

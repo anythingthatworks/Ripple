@@ -1,0 +1,156 @@
+// One decision node: its test (ok, and a note of the values it looked at) and, when ok, its action (a plan, or null).
+(bool Ok, PlanState Plan, string Note) RunNode(World w, ref UnitState u, Ctx k, string id)
+{
+    var c = w.C;
+    var me = u;
+    switch (id)
+    {
+        case "recover":
+        {
+            var hurt = NeedsRecover(w, u);
+            return (hurt, hurt ? RetreatTo(w, NearestRecoverSite(w, u), "recover strength") : null, $"strength {u.Strength:0}%");
+        }
+        case "supply":
+        {
+            var dry = NeedsSupply(w, u);
+            return (dry, dry ? RetreatTo(w, NearestDepot(w, u.Side, u.Tile), "resupply") : null, $"supply {u.Supply:0}");
+        }
+        case "withdraw":
+        {
+            var f = FactsOf(w, u, k);
+            var dug = u.Type == UnitType.Inf && u.Entrench >= 0.5f && u.Strength > 50;
+            var ok = f.Odds < c.BreakOdds && !dug;
+            var note = $"odds {Odds(f.Odds)} vs break {c.BreakOdds}{(dug ? ", dug in: holding" : "")}";
+            if (!ok) return (false, null, note);
+            var rear = NearestEntry(w, u.Side, u.Tile);
+            var best = SearchHex(w, u, k, rear, h =>
+            {
+                if (h == me.Tile) return true;
+                if (AdvanceOf(w, me.Side, h) > AdvanceOf(w, me.Side, me.Tile)) return false;
+                foreach (var e in k.CombatKnown) if (Hdist(w.M, h, e.Tile) < Hdist(w.M, me.Tile, e.Tile)) return false;
+                return true;
+            }, -1);
+            return (true, best >= 0 && best != u.Tile ? new PlanState { Kind = "retreat", Dest = best, Safe = true, Why = $"withdraw at odds {Odds(f.Odds)}" } : null, note);
+        }
+        case "dodge":
+        {
+            var a = ArtHitRecently(w, u);
+            var dir = DirectThreatHere(w, u, k);
+            var dug = u.Type == UnitType.Inf && u.Entrench >= 0.5f;
+            var ok = a > 0 && !dir && !dug;
+            var note = $"artillery damage {a:0.#}, direct-fire enemy in reach {dir}";
+            if (!ok) return (false, null, note);
+            var goal = u.Objective >= 0 ? u.Objective : NearestEntry(w, u.Side, u.Tile);
+            var best = SearchHex(w, u, k, goal, h =>
+            {
+                if (Hdist(w.M, h, me.Tile) < 2) return false;
+                foreach (var e in k.CombatKnown) if (Hdist(w.M, h, e.Tile) < Hdist(w.M, me.Tile, e.Tile) - 1) return false;
+                return true;
+            }, -1);
+            return (true, best >= 0 ? new PlanState { Kind = "relocate", Dest = best, Why = $"dodge artillery to {Tn(w, best)}" } : null, note);
+        }
+        case "scoot":
+        {
+            var bats = k.Known.Count(e => e.Type == UnitType.Art);
+            var hit = ArtHitRecently(w, u) > 0;
+            var ok = hit || (bats > 0 && u.Volleys >= c.ScootAfter);
+            var note = $"hit by artillery {hit}, volleys {u.Volleys}, enemy batteries known {bats}";
+            if (!ok) return (false, null, note);
+            var goal = u.Objective >= 0 ? u.Objective : u.Tile;
+            var best = SearchHex(w, u, k, goal, h => Hdist(w.M, h, me.Tile) >= 2 && !Exposed(w, h, k), -1);
+            if (best < 0) return (true, null, note);
+            u.Volleys = 0;
+            return (true, new PlanState { Kind = "relocate", Dest = best, Why = $"shoot and scoot to {Tn(w, best)}" }, note);
+        }
+        case "counterbattery":
+        {
+            var art = Tc(w, UnitType.Art);
+            var bats = k.Known.Where(e => e.Type == UnitType.Art && !e.Heard).ToArray();
+            if (bats.Length == 0) return (false, null, $"no spotted battery (heard {k.Heard.Count(e => e.Type == UnitType.Art)})");
+            var safeHere = !Exposed(w, u.Tile, k) && w.F[u.Side].Th[u.Tile] <= art.MaxThreat;
+            var inRange = bats.Where(b => ArtCanHit(w, me.Tile, b.Tile)).ToArray();
+            if (safeHere && inRange.Length > 0 && !AbandonedNear(w, u, u.Tile))
+                return (true, new PlanState { Kind = "counterbattery", Dest = u.Tile, Target = inRange[0].Id, Why = $"counter-battery on #{inRange[0].Id}" }, "fire from here");
+            int bestH = -1, bestD = int.MaxValue, bestB = -1;
+            foreach (var h in InRadius(w.M, u.Tile, art.SafeSearch))
+            {
+                if (!FreeFor(w, u, h) || AbandonedNear(w, u, h) || Exposed(w, h, k) || w.F[u.Side].Th[h] > art.MaxThreat) continue;
+                var b = bats.FirstOrDefault(x => ArtCanHit(w, h, x.Tile));
+                if (b is null) continue;
+                var d = Hdist(w.M, u.Tile, h);
+                if (d < bestD) { bestD = d; bestH = h; bestB = b.Id; }
+            }
+            if (bestH < 0) return (false, null, "no safe hex in range");
+            return (true, new PlanState { Kind = "counterbattery", Dest = bestH, Target = bestB, Why = $"counter-battery on #{bestB}" }, "move then fire");
+        }
+        case "attack":
+            return u.Type switch
+            {
+                UnitType.Inf => AttackInf(w, u, k),
+                UnitType.Tank => AttackTank(w, u, k),
+                _ => AttackArt(w, u, k),
+            };
+        case "objective":
+        {
+            var note = $"objective {Tn(w, u.Objective)}";
+            if (u.Objective < 0) return (false, null, note);
+            if (u.Type == UnitType.Art)
+            {
+                var best = SearchHex(w, u, k, u.Objective, h => !Exposed(w, h, k) || h == me.Tile, u.Objective);
+                return (true, new PlanState { Kind = "deploy", Dest = best >= 0 ? best : u.Objective, Why = "battery position" }, note);
+            }
+            return (true, new PlanState { Kind = "goal", Dynamic = true, Dest = u.Objective, Why = "following objective" }, note);
+        }
+        // ---- supply trucks
+        case "orphan":
+        {
+            var gone = !HasUnit(w, u.Owner);
+            if (!gone) return (false, null, $"platoon #{u.Owner} alive");
+            var d = NearestEntry(w, u.Side, u.Tile);
+            return (true, new PlanState { Kind = "disband", Dest = d, Why = $"platoon lost: back to entry road {Tn(w, d)}" }, "platoon destroyed");
+        }
+        case "threat":
+        {
+            var ne = NearestEnemyDist(w, k, u.Tile);
+            if (ne > c.LogFleeRadius) return (false, null, $"nearest enemy {ne}");
+            var d = NearestDepot(w, u.Side, u.Tile);
+            return (true, d >= 0 && Hdist(w.M, d, u.Tile) > 1 ? new PlanState { Kind = "flee", Dest = d, StopAdj = true, Why = "threatened" } : null, $"nearest enemy {ne}");
+        }
+        case "empty":
+        {
+            if (u.Cargo >= c.LogCapacity * c.LogReloadFrac) return (false, null, $"cargo {u.Cargo:0}");
+            var d = NearestEntrySafe(w, u.Side, u.Tile);
+            return (true, d >= 0 ? new PlanState { Kind = "resupply", Dest = d, StopAdj = true, Why = $"load at {Tn(w, d)}" } : null, $"cargo {u.Cargo:0}");
+        }
+        case "deliver":
+        {
+            if (!HasUnit(w, u.Owner)) return (false, null, "no platoon");
+            var o = Un(w, u.Owner);
+            var max = Tc(w, o.Type).MaxSupply;
+            var need = max > 0 ? o.Supply / max : 1;
+            if (need >= c.LogDeliverBelow) return (false, null, $"platoon supply {need:0.00}");
+            var ok = Hdist(w.M, u.Tile, o.Tile) <= 1 || PathFor(w, u, o.Tile, true, true, u.Tile) is not null;
+            return (ok, ok ? new PlanState { Kind = "deliver", Dest = o.Tile, Follow = true, StopAdj = true, Why = $"deliver to #{o.Id}" } : null,
+                ok ? $"platoon supply {need:0.00}" : "no safe route");
+        }
+        case "standby":
+        {
+            if (u.Cargo < c.LogCapacity)
+            {
+                var d = NearestEntrySafe(w, u.Side, u.Tile);
+                if (d >= 0) return (true, new PlanState { Kind = "resupply", Dest = d, StopAdj = true, Why = "top up" }, "top up");
+            }
+            if (!HasUnit(w, u.Owner)) return (true, new PlanState { Kind = "wait", Why = "no platoon" }, "no platoon");
+            var o = Un(w, u.Owner);
+            int best = -1; var bs = float.MaxValue;
+            foreach (var h in InRadius(w.M, o.Tile, c.LogWaitDist))
+            {
+                if (UnsafeFor(w, u.Side, h) || !Passable(w, UnitType.Log, h)) continue;
+                var s = Math.Abs(Hdist(w.M, h, o.Tile) - c.LogWaitDist) + Hdist(w.M, h, w.F[u.Side].Base) * 0.2f;
+                if (s < bs) { bs = s; best = h; }
+            }
+            return (true, best >= 0 ? new PlanState { Kind = "standby", Dest = best, Why = "wait behind platoon" } : new PlanState { Kind = "wait", Why = "no safe waiting hex" }, "standby");
+        }
+    }
+    return (false, null, "unknown node");
+}

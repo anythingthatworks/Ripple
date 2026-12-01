@@ -6,6 +6,7 @@
     <Project Path="src/Ripple.Core/Ripple.Core.csproj" />
     <Project Path="src/Ripple.Editor/Ripple.Editor.csproj" />
     <Project Path="src/Ripple.Language/Ripple.Language.csproj" />
+    <Project Path="src/Ripple.Net/Ripple.Net.csproj" />
     <Project Path="src/Ripple.Runtime/Ripple.Runtime.csproj" />
   </Folder>
   <Folder Name="/tests/">

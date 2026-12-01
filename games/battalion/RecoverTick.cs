@@ -1,0 +1,15 @@
+// Strength rebuilds only near a recovery site, while unengaged and not moving, paid from the side's supply (slowly when it runs out).
+void RecoverTick(World w, ref UnitState u, float dt)
+{
+    u.Recovering = false;
+    if (u.Strength >= 100 || u.Moving || !Unengaged(w, u) || !AtRecoverSite(w, u)) return;
+    var f = w.F[u.Side];
+    var c = w.C.RepairSupplyCost;
+    var full = Math.Min(Tc(w, u.Type).RecoverRate * dt, 100 - u.Strength);
+    var a = full;
+    if (c > 0) { a = Math.Min(full, f.E.Supply / c); if (a < full * w.C.RepairNoSupplyFrac) a = full * w.C.RepairNoSupplyFrac; }
+    if (a <= 0) return;
+    u.Strength += a;
+    f.E = f.E with { Supply = Math.Max(0, f.E.Supply - a * c) };
+    u.Recovering = true;
+}

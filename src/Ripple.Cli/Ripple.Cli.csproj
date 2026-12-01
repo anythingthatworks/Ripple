@@ -1,7 +1,8 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <ProjectReference Include="..\Ripple.Editor\Ripple.Editor.csproj" />
+    <ProjectReference Include="..\Ripple.Net\Ripple.Net.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

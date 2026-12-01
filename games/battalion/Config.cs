@@ -1,0 +1,136 @@
+// Every number the simulation uses (the testbed's C), grouped as there. Types and Weights are indexed by UnitType.
+record Config
+{
+    // sim
+    public float TickDt { get; init; } = 0.5f;
+    public float MinTriggerGap { get; init; } = 1;
+    public float Pace { get; init; } = 0.35f;
+    public int Vision { get; init; } = 10;
+    public float RepathInterval { get; init; } = 4;
+    public float BlockRepath { get; init; } = 3;
+    public float NoSupplySpeed { get; init; } = 0.5f;
+    public float HexMeters { get; init; } = 100;
+    // threat
+    public float ThScale { get; init; } = 2.5f;
+    public int ThApproach { get; init; } = 3;
+    public float ThApproachW { get; init; } = 0.4f;
+    public float ThArtW { get; init; } = 0.6f;
+    public float ThHeardW { get; init; } = 0.5f;
+    public float ThPrior { get; init; } = 0.8f;
+    public int ThPriorScale { get; init; } = 14;
+    public int ThFriendRadius { get; init; } = 3;
+    public float ThFriendW { get; init; } = 0.35f;
+    public float ThRoadFriendly { get; init; } = 0.75f;
+    public float ThRoadEnemy { get; init; } = 1.35f;
+    public float ThRetreatCost { get; init; } = 6;
+    // terrain
+    public float EyeHeight { get; init; } = 0.5f;
+    public int HeightRangeBonus { get; init; } = 1;
+    public int MaxStep { get; init; } = 1;
+    public int ConcealSpotRange { get; init; } = 2;
+    public int ConcealElev { get; init; } = 1;
+    public float CostFlat { get; init; } = 1;
+    public float CostPerUphill { get; init; } = 0.6f;
+    public float CostForestFoot { get; init; } = 1.5f;
+    public float CostForestVeh { get; init; } = 2.6f;
+    public float CostRiverFoot { get; init; } = 4;
+    public float CostCity { get; init; } = 1.15f;
+    public float RoadMult { get; init; } = 0.4f;
+    public float CoverForestDirect { get; init; } = 0.6f;
+    public float CoverForestIndirect { get; init; } = 0.15f;
+    public float CoverCityDirect { get; init; } = 0.9f;
+    public float CoverCityIndirect { get; init; } = 0.6f;
+    public float CoverBase { get; init; } = 1;
+    public float CoverRiver { get; init; } = -0.3f;
+    public float EntrenchVsArtMult { get; init; } = 1.5f;
+    public float DigDelay { get; init; } = 2;
+    public float DigSuppMax { get; init; } = 0.35f;
+    public float SuppPerDmg { get; init; } = 0.04f;
+    public float SuppArtMult { get; init; } = 2;
+    public float SuppDecay { get; init; } = 0.04f;
+    // economy
+    public float StartSupply { get; init; } = 400;
+    public float StartProd { get; init; } = 650;
+    public float BaseSupplyIncome { get; init; } = 1.2f;
+    public float OilIncome { get; init; } = 1.2f;
+    public float BaseProd { get; init; } = 1.2f;
+    public float FactoryProd { get; init; } = 0.8f;
+    public float DepotRate { get; init; } = 6;
+    public int UnitCap { get; init; } = 16;
+    public float MixInf { get; init; } = 5;
+    public float MixTank { get; init; } = 3;
+    public float MixArt { get; init; } = 2;
+    public float CaptureTime { get; init; } = 6;
+    public float BaseCaptureTime { get; init; } = 20;
+    public float RepairSupplyCost { get; init; } = 0.25f;
+    public float RepairNoSupplyFrac { get; init; } = 0.3f;
+    // knowledge & power
+    public float Memory { get; init; } = 60;
+    public float DangerMemory { get; init; } = 30;
+    public float GhostGrace { get; init; } = 6;
+    public float PowInf { get; init; } = 1;
+    public float PowTank { get; init; } = 2;
+    public float PowArt { get; init; } = 1.2f;
+    public int Spread { get; init; } = 2;
+    // AI v2/v3 facts
+    public float HurtBelow { get; init; } = 0.4f;
+    public float HurtUntil { get; init; } = 0.85f;
+    public float DryBelow { get; init; } = 0.25f;
+    public float DryUntil { get; init; } = 0.75f;
+    public int OddsRadius { get; init; } = 4;
+    public float Contact { get; init; } = 20;
+    public int Search { get; init; } = 3;
+    public float UnseenFire { get; init; } = 4;
+    public float V2AttackOdds { get; init; } = 1.6f;
+    // objective choice (goal2)
+    public float ValCity { get; init; } = 3;
+    public float ValFactory { get; init; } = 4;
+    public float ValOil { get; init; } = 3;
+    public float ValEntry { get; init; } = 6;
+    public float DistScale { get; init; } = 15;
+    public float ResScale { get; init; } = 4;
+    public float Crowd { get; init; } = 0.35f;
+    public float Stick { get; init; } = 1.4f;
+    // AI v3
+    public float AttackOdds { get; init; } = 1.3f;
+    public float PinnedOdds { get; init; } = 0.9f;
+    public float PinWindow { get; init; } = 12;
+    public float BreakOdds { get; init; } = 0.6f;
+    public int HuntScan { get; init; } = 8;
+    public float LogBonus { get; init; } = 3;
+    public float WeakBonus { get; init; } = 2;
+    public float IsoBonus { get; init; } = 1.5f;
+    public float FocusBonus { get; init; } = 3;
+    public int ScootAfter { get; init; } = 3;
+    // battle damage
+    public float ScarArt { get; init; } = 3;
+    public float ScarArtSplash { get; init; } = 1;
+    public float ScarHit { get; init; } = 0.25f;
+    public float ScarDeath { get; init; } = 4;
+    public float Stage1 { get; init; } = 2;
+    public float Stage2 { get; init; } = 6;
+    public float Stage3 { get; init; } = 14;
+    public float ArtVeg { get; init; } = 0.12f;
+    public float HitVeg { get; init; } = 0.02f;
+    public float CraterCover { get; init; } = 0.2f;
+    public float CraterVehCost { get; init; } = 1.3f;
+    public float TrenchHead { get; init; } = 0.5f;
+    // logistics
+    public float LogCapacity { get; init; } = 30;
+    public float LogTransferRate { get; init; } = 8;
+    public float LogLoadRate { get; init; } = 15;
+    public float LogOffroadMult { get; init; } = 1.6f;
+    public int LogFleeRadius { get; init; } = 4;
+    public float LogReloadFrac { get; init; } = 0.25f;
+    public float LogDeliverBelow { get; init; } = 0.9f;
+    public int LogWaitDist { get; init; } = 3;
+    public float LogMaxThreat { get; init; } = 0.35f;
+    public float LogEscapePenalty { get; init; } = 6;
+    // players
+    public float RespawnSeconds { get; init; } = 8;
+    public float RifleDamage { get; init; } = 34;
+    public float CannonDamage { get; init; } = 60;
+
+    public ImmutableArray<TypeCfg> Types { get; init; } = ImmutableArray<TypeCfg>.Empty;
+    public ImmutableArray<HexWeights> Weights { get; init; } = ImmutableArray<HexWeights>.Empty;
+}

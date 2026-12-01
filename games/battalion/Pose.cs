@@ -1,0 +1,1 @@
+Component<PlayerPose> Pose;

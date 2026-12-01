@@ -25,6 +25,12 @@ public sealed class InputState : IEquatable<InputState>
     public ImmutableHashSet<Key> PressedKeys { get; }
     public ImmutableHashSet<Key> ReleasedKeys { get; }
 
+    /// <summary>Connected network clients this frame, by id (empty without a network host).</summary>
+    public ImmutableArray<ClientInput> Clients { get; private init; } = ImmutableArray<ClientInput>.Empty;
+
+    /// <summary>The same keys with these clients.</summary>
+    public InputState WithClients(ImmutableArray<ClientInput> clients) => new(DownKeys, PressedKeys, ReleasedKeys) { Clients = clients };
+
     public InputState(ImmutableHashSet<Key> down, ImmutableHashSet<Key> pressed, ImmutableHashSet<Key> released)
     {
         DownKeys = down;
@@ -55,7 +61,8 @@ public sealed class InputState : IEquatable<InputState>
         other is not null &&
         DownKeys.SetEquals(other.DownKeys) &&
         PressedKeys.SetEquals(other.PressedKeys) &&
-        ReleasedKeys.SetEquals(other.ReleasedKeys);
+        ReleasedKeys.SetEquals(other.ReleasedKeys) &&
+        Clients.SequenceEqual(other.Clients);
 
     public override bool Equals(object? obj) => Equals(obj as InputState);
 

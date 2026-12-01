@@ -9,6 +9,7 @@ public static class CliApp
           ripple graph <dir> [--json]
           ripple check <dir>
           ripple run <dir> [--run-seed N] [--editor] [--port 5050]
+          ripple run <dir> --serve [7777] [--tick-rate 20] [--send-every 3] [--editor]   (game server: clients over UDP)
           ripple run <dir> --headless --frames N [--input script.json] [--dump-state out.json] [--run-seed N]
               [--screenshot-every N --screenshot-dir path]   (windowed only)
         """;

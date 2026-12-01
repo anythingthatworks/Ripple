@@ -15,7 +15,7 @@ public static class RunCommand
         // RunSeed is the program's only real entropy: random for each windowed run, 0 headless, --run-seed overrides both.
         var runSeed = options.GetLong("run-seed") ??
                       (options.Has("headless") ? 0 : BitConverter.ToInt64(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8)));
-        var runtimeOptions = new RuntimeOptions { RunSeed = runSeed };
+        var runtimeOptions = new RuntimeOptions { RunSeed = runSeed, DeltaTime = 1f / options.GetInt("tick-rate", 60) };
         ProgramHost host;
         try
         {
@@ -56,7 +56,22 @@ public static class RunCommand
 
             try
             {
-                if (options.Has("headless"))
+                if (options.Has("serve"))
+                {
+                    // A game server: headless, real time, clients over UDP (Ripple.Net).
+                    using var stop = new CancellationTokenSource();
+                    ConsoleCancelEventHandler onCancel = (_, e) => { e.Cancel = true; stop.Cancel(); };
+                    Console.CancelKeyPress += onCancel;
+                    frames = Ripple.Net.NetHost.Run(host.Runtime, new Ripple.Net.NetHostOptions
+                    {
+                        Port = options.GetInt("serve", 7777),
+                        Frames = options.Has("frames") ? options.GetInt("frames", 0) : null,
+                        SendEvery = options.GetInt("send-every", 3),
+                        Log = stdout,
+                    }, stop.Token);
+                    Console.CancelKeyPress -= onCancel;
+                }
+                else if (options.Has("headless"))
                 {
                     // With the editor attached, run in real time until Ctrl+C (or --frames); otherwise as fast as possible.
                     var paced = stopEditor is not null;

@@ -1,0 +1,1 @@
+MapCfg MapSettings = new MapCfg();

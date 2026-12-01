@@ -1,0 +1,1 @@
+Component<WoundsState> Wounds;

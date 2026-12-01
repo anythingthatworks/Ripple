@@ -1,0 +1,1 @@
+Component<CombatState> Combat;

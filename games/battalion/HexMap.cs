@@ -1,0 +1,7 @@
+// The generated battlefield: an odd-r offset hex grid (pointy top) with cube coordinates for the math. Static for a battle;
+// what fighting changes (forests shot away, ownership, battle damage) lives in Ground.
+record HexMap(int W, int H, int N, ImmutableArray<int> Cx, ImmutableArray<int> Cz, ImmutableArray<int> Col, ImmutableArray<int> Row,
+    ImmutableArray<ImmutableArray<int>> Nb, ImmutableArray<byte> Elev, ImmutableArray<bool> Forest, ImmutableArray<bool> River,
+    ImmutableArray<bool> Lake, ImmutableArray<bool> Bridge, ImmutableArray<bool> Road, ImmutableArray<Feature> Feat,
+    ImmutableHashSet<long> RoadEdges, ImmutableArray<ImmutableArray<int>> Entries, ImmutableArray<int> Pois,
+    ImmutableArray<Objective> Objs, ImmutableArray<int> ObjAt);

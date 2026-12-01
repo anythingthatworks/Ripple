@@ -284,6 +284,7 @@ public sealed class WhyChain(RippleRuntime runtime)
         "ScreenWidth" => snapshot.ScreenWidth,
         "ScreenHeight" => snapshot.ScreenHeight,
         "Started" => snapshot.Started,
+        "Clients" => snapshot.Keys.Clients,
         _ when name.StartsWith("Key", StringComparison.Ordinal) && Enum.TryParse<Key>(name[3..], out var key) => snapshot.Keys.Down(key),
         _ => null,
     };

@@ -1,0 +1,108 @@
+// Every frame: connected clients become player soldiers at the start (and leave when they disconnect); their positions
+// come from their clients; they mount the vehicle (first in drives, the next takes the turret) and dismount; the hits they
+// report wait in Shots for the next fire phase.
+void Players(ImmutableArray<ClientInput> Clients)
+{
+    if (Map.N == 0) return;
+    var c = Settings;
+    var hm = c.HexMeters;
+    var seq = ShotSeq;
+    var shots = Shots.Where(s => s.Seq > ShotsDone).ToImmutableArray().ToBuilder();
+    var byClient = ImmutableSortedDictionary.CreateBuilder<int, Entity>();
+    foreach (var (e, cid) in Client) byClient[cid] = e;
+    var veh = new Entity(-1);
+    foreach (var (e, ty) in Unit) if (ty == UnitType.Ifv) { veh = e; break; }
+    var hasVeh = veh.Id >= 0 && Crew.Has(veh);
+    var crew = hasVeh ? Crew[veh] : new CrewState(-1, -1);
+    var vs = hasVeh && Vehicle.Has(veh) ? Vehicle[veh] : new VehicleState(default, 0, 0, 0);
+    var vehDown = hasVeh && (Combat[veh].DownUntil >= 0 || Strength[veh] <= 0);
+    if (vehDown) crew = new CrewState(-1, -1);
+    var ids = Clients.Select(x => x.Id).ToImmutableHashSet();
+    foreach (var (cid, e) in byClient)
+    {
+        if (ids.Contains(cid)) continue;
+        Destroy(e);
+        if (crew.Driver == cid) crew = crew with { Driver = -1 };
+        if (crew.Gunner == cid) crew = crew with { Gunner = -1 };
+    }
+    var start = StartTile(Map);
+    foreach (var ci in Clients)
+    {
+        if (!byClient.TryGetValue(ci.Id, out var e))
+        {
+            e = Spawn();
+            UnitId[e] = e.Id;
+            Unit[e] = UnitType.Player;
+            Side[e] = 0;
+            Tile[e] = start;
+            Strength[e] = 100;
+            Supply[e] = 0;
+            Motion[e] = new MotionState();
+            Plan[e] = new PlanState { Kind = "player", Node = "PLAYER", Why = "player soldier" };
+            Mind[e] = new MindState();
+            Combat[e] = new CombatState();
+            Senses[e] = new SensesState();
+            Wounds[e] = new WoundsState();
+            Logi[e] = new LogiState();
+            Client[e] = ci.Id;
+        }
+        else if (ci.Position != default) Tile[e] = HexAt(Map, hm, ci.Position.X, ci.Position.Z);
+        var down = Combat.Has(e) && Combat[e].DownUntil >= 0;
+        if (down)
+        {
+            if (crew.Driver == ci.Id) crew = crew with { Driver = -1 };
+            if (crew.Gunner == ci.Id) crew = crew with { Gunner = -1 };
+        }
+        var seat = crew.Driver == ci.Id ? 1 : crew.Gunner == ci.Id ? 2 : 0;
+        foreach (var a in ci.Actions)
+        {
+            switch (a.Kind)
+            {
+                case "mount":
+                    if (!hasVeh || vehDown || down || seat != 0) break;
+                    if (crew.Driver < 0) { crew = crew with { Driver = ci.Id }; seat = 1; }
+                    else if (crew.Gunner < 0) { crew = crew with { Gunner = ci.Id }; seat = 2; }
+                    break;
+                case "dismount":
+                    if (seat == 1) crew = crew with { Driver = -1 };
+                    if (seat == 2) crew = crew with { Gunner = -1 };
+                    seat = 0;
+                    break;
+                case "hit":
+                case "cannon":
+                {
+                    if (down) break;
+                    var te = new Entity((int)a.Target);
+                    int unit = -1, body = -1;
+                    if (Body.Has(te)) { unit = Body[te].Platoon; body = te.Id; }
+                    else if (UnitId.Has(te)) unit = te.Id;
+                    if (unit < 0) break;
+                    var cannon = a.Kind == "cannon";
+                    var shooter = cannon && hasVeh ? veh.Id : e.Id;
+                    shots.Add(new PlayerShot(++seq, shooter, unit, body, cannon ? c.CannonDamage : c.RifleDamage, cannon, SimTime));
+                    break;
+                }
+            }
+        }
+        if (seat == 1 && hasVeh)
+        {
+            vs = vs with { Position = ci.Position, Yaw = ci.Yaw };
+            Tile[veh] = HexAt(Map, hm, ci.Position.X, ci.Position.Z);
+        }
+        if (seat == 2 && hasVeh) vs = vs with { TurretYaw = ci.AimYaw, TurretPitch = ci.AimPitch };
+        Pose[e] = new PlayerPose(ci.Position, ci.Yaw, ci.Pitch, seat);
+        var health = Strength.Has(e) ? Strength[e] : 100;
+        NetPlayer[e] = new NetPlayerView(ci.Id, ci.Name, ci.Position.X, ci.Position.Y, ci.Position.Z, ci.Yaw, ci.Pitch, health, down, seat, hasVeh ? veh.Id : -1);
+    }
+    if (hasVeh)
+    {
+        Crew[veh] = crew;
+        Vehicle[veh] = vs;
+        NetVehicle[veh] = new NetVehicleView(vs.Position.X, vs.Position.Y, vs.Position.Z, vs.Yaw, vs.TurretYaw, vs.TurretPitch, Strength[veh], vehDown, crew.Driver, crew.Gunner);
+    }
+    if (shots.Count != Shots.Length || seq != ShotSeq)
+    {
+        Shots = shots.ToImmutable();
+        ShotSeq = seq;
+    }
+}

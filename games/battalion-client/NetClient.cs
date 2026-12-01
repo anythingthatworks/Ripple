@@ -1,0 +1,295 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using System.Text.Json;
+using LiteNetLib;
+
+namespace Battalion;
+
+/// <summary>A body (soldier, tank, gun, truck) as the server last sent it.</summary>
+public sealed class BodyView
+{
+    public int Id;
+    public string Kind = "";
+    public int Side;
+    public float X, Z, Yaw;
+    public bool Alive;
+    public int Platoon;
+    public int Pose;
+}
+
+public sealed class UnitView
+{
+    public int Id;
+    public string Kind = "", Plan = "", Node = "", Why = "", Trigger = "";
+    public int Side;
+    public float X, Z, Strength, Supply;
+}
+
+public sealed class PlayerView
+{
+    public int Id, Client, Seat, Vehicle;
+    public string Name = "";
+    public float X, Y, Z, Yaw, Pitch, Health;
+    public bool Down;
+}
+
+public sealed class VehicleView
+{
+    public int Id, Driver = -1, Gunner = -1;
+    public float X, Y, Z, Yaw, TurretYaw, TurretPitch, Health;
+    public bool Down;
+}
+
+public sealed class MapView
+{
+    public int W, H, Seed;
+    public float HexMeters;
+    public byte[] Elev;
+    public bool[] Forest, River, Lake, Bridge, Road;
+    public string[] Feat;
+    public int[] RoadLinks, Entries;
+    public float StartX, StartZ;
+}
+
+public sealed class FxView
+{
+    public float T;
+    public string Kind = "";
+    public int From, To, ToTile, Side;
+}
+
+/// <summary>
+/// The connection to a Ripple game server (Ripple.Net): sends this client's state and actions, and keeps the latest copy
+/// of every replicated variable (the server's Net* globals and tables).
+/// </summary>
+public sealed class NetClient : INetEventListener
+{
+    private const byte Welcome = 1, Globals = 2, Tables = 3, State = 10, Action = 11;
+    private readonly NetManager _net;
+    private NetPeer _server;
+
+    public int MyId = -1;
+    public bool Connected => _server != null && _server.ConnectionState == ConnectionState.Connected;
+    public string Status = "connecting";
+
+    public MapView Map;
+    public int MapVersion;
+    public int[] Owner = Array.Empty<int>();
+    public int OwnerVersion;
+    public float SimTime;
+    public int Winner = -1;
+    public string[] Events = Array.Empty<string>();
+    public (float Supply, int Kills, int Losses, int Caps)[] Sides = Array.Empty<(float, int, int, int)>();
+    public readonly List<FxView> NewFx = new();
+    private float _lastFxT = -1;
+
+    public Dictionary<int, BodyView> Bodies = new();
+    public Dictionary<int, UnitView> Units = new();
+    public Dictionary<int, PlayerView> Players = new();
+    public Dictionary<int, VehicleView> Vehicles = new();
+    public int TablesVersion;
+
+    public NetClient(string host, int port)
+    {
+        _net = new NetManager(this) { AutoRecycle = true, DisconnectTimeout = 10000 };
+        _net.Start();
+        _net.Connect(host, port, "ripple-net-1");
+        Status = $"connecting to {host}:{port}";
+    }
+
+    public void Poll() => _net.PollEvents();
+
+    public void Stop() => _net.Stop();
+
+    public void SendState(string name, Godot.Vector3 pos, Godot.Vector3 vel, float yaw, float pitch, float aimYaw, float aimPitch)
+    {
+        if (!Connected) return;
+        var o = new
+        {
+            Name = name,
+            Position = new { X = pos.X, Y = pos.Y, Z = pos.Z },
+            Velocity = new { X = vel.X, Y = vel.Y, Z = vel.Z },
+            Yaw = yaw, Pitch = pitch, AimYaw = aimYaw, AimPitch = aimPitch,
+        };
+        Send(State, JsonSerializer.Serialize(o), DeliveryMethod.Sequenced);
+    }
+
+    public void SendAction(string kind, long target = 0, float value = 0)
+    {
+        if (!Connected) return;
+        var o = new
+        {
+            Kind = kind, Target = target,
+            Point = new { X = 0f, Y = 0f, Z = 0f }, Direction = new { X = 0f, Y = 0f, Z = 0f }, Value = value,
+        };
+        Send(Action, JsonSerializer.Serialize(o), DeliveryMethod.ReliableOrdered);
+    }
+
+    private void Send(byte kind, string json, DeliveryMethod method)
+    {
+        var bytes = Encoding.UTF8.GetBytes(json);
+        var msg = new byte[bytes.Length + 1];
+        msg[0] = kind;
+        bytes.CopyTo(msg, 1);
+        _server.Send(msg, method);
+    }
+
+    // ------------------------------------------------------------------ incoming
+
+    public void OnPeerConnected(NetPeer peer) { _server = peer; Status = "connected"; }
+
+    public void OnPeerDisconnected(NetPeer peer, DisconnectInfo info) { Status = $"disconnected ({info.Reason})"; }
+
+    public void OnNetworkError(System.Net.IPEndPoint endPoint, System.Net.Sockets.SocketError socketError) { Status = $"network error {socketError}"; }
+
+    public void OnNetworkReceiveUnconnected(System.Net.IPEndPoint remoteEndPoint, NetPacketReader reader, UnconnectedMessageType messageType) { }
+
+    public void OnNetworkLatencyUpdate(NetPeer peer, int latency) { }
+
+    public void OnConnectionRequest(ConnectionRequest request) => request.Reject();
+
+    public void OnNetworkReceive(NetPeer peer, NetPacketReader reader, byte channel, DeliveryMethod deliveryMethod)
+    {
+        var bytes = reader.GetRemainingBytes();
+        if (bytes.Length < 1) return;
+        try
+        {
+            using var doc = JsonDocument.Parse(new ReadOnlyMemory<byte>(bytes, 1, bytes.Length - 1));
+            var root = doc.RootElement;
+            switch (bytes[0])
+            {
+                case Welcome: MyId = root.GetProperty("id").GetInt32(); break;
+                case Globals: ReadGlobals(root); break;
+                case Tables: ReadTables(root); break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Godot.GD.PrintErr($"bad message {bytes[0]}: {ex.Message}");
+        }
+    }
+
+    private static float F(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetSingle() : 0;
+    private static int I(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0;
+    private static bool B(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+    private static string S(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : "";
+
+    private static T[] Arr<T>(JsonElement e, string name, Func<JsonElement, T> f)
+    {
+        if (!e.TryGetProperty(name, out var a) || a.ValueKind != JsonValueKind.Array) return Array.Empty<T>();
+        var r = new T[a.GetArrayLength()];
+        var i = 0;
+        foreach (var x in a.EnumerateArray()) r[i++] = f(x);
+        return r;
+    }
+
+    private void ReadGlobals(JsonElement g)
+    {
+        if (g.TryGetProperty("NetMap", out var m) && m.ValueKind == JsonValueKind.Object)
+        {
+            Map = new MapView
+            {
+                W = I(m, "W"), H = I(m, "H"), Seed = I(m, "Seed"), HexMeters = F(m, "HexMeters"),
+                Elev = Arr(m, "Elev", x => (byte)x.GetInt32()),
+                Forest = Arr(m, "Forest", x => x.GetBoolean()), River = Arr(m, "River", x => x.GetBoolean()),
+                Lake = Arr(m, "Lake", x => x.GetBoolean()), Bridge = Arr(m, "Bridge", x => x.GetBoolean()), Road = Arr(m, "Road", x => x.GetBoolean()),
+                Feat = Arr(m, "Feat", x => x.GetString()), RoadLinks = Arr(m, "RoadLinks", x => x.GetInt32()), Entries = Arr(m, "Entries", x => x.GetInt32()),
+                StartX = F(m, "StartX"), StartZ = F(m, "StartZ"),
+            };
+            MapVersion++;
+        }
+        if (g.TryGetProperty("NetOwner", out var o) && o.ValueKind == JsonValueKind.Array)
+        {
+            Owner = Arr(g, "NetOwner", x => x.GetInt32());
+            OwnerVersion++;
+        }
+        if (g.TryGetProperty("NetStatus", out var s) && s.ValueKind == JsonValueKind.Object)
+        {
+            SimTime = F(s, "SimTime");
+            Winner = I(s, "Winner");
+            Events = Arr(s, "Events", x => x.GetString());
+            Sides = Arr(s, "Sides", x => (F(x, "Supply"), I(x, "Kills"), I(x, "Losses"), I(x, "Caps")));
+        }
+        if (g.TryGetProperty("NetFx", out var fx) && fx.ValueKind == JsonValueKind.Array)
+        {
+            var maxT = _lastFxT;
+            foreach (var x in fx.EnumerateArray())
+            {
+                var t = F(x, "T");
+                if (t <= _lastFxT) continue;
+                NewFx.Add(new FxView { T = t, Kind = S(x, "Kind"), From = I(x, "From"), To = I(x, "To"), ToTile = I(x, "ToTile"), Side = I(x, "Side") });
+                maxT = Math.Max(maxT, t);
+            }
+            _lastFxT = maxT;
+        }
+    }
+
+    private void ReadTables(JsonElement root)
+    {
+        var t = root.GetProperty("tables");
+        if (t.TryGetProperty("NetBody", out var bodies))
+        {
+            var seen = new HashSet<int>();
+            foreach (var p in bodies.EnumerateObject())
+            {
+                var id = int.Parse(p.Name);
+                seen.Add(id);
+                if (!Bodies.TryGetValue(id, out var b)) Bodies[id] = b = new BodyView { Id = id };
+                var v = p.Value;
+                b.Kind = S(v, "Kind"); b.Side = I(v, "Side"); b.X = F(v, "X"); b.Z = F(v, "Z"); b.Yaw = F(v, "Yaw");
+                b.Alive = B(v, "Alive"); b.Platoon = I(v, "Platoon"); b.Pose = I(v, "Pose");
+            }
+            foreach (var id in new List<int>(Bodies.Keys)) if (!seen.Contains(id)) Bodies.Remove(id);
+        }
+        if (t.TryGetProperty("NetUnit", out var units))
+        {
+            var seen = new HashSet<int>();
+            foreach (var p in units.EnumerateObject())
+            {
+                var id = int.Parse(p.Name);
+                seen.Add(id);
+                if (!Units.TryGetValue(id, out var u)) Units[id] = u = new UnitView { Id = id };
+                var v = p.Value;
+                u.Kind = S(v, "Kind"); u.Side = I(v, "Side"); u.X = F(v, "X"); u.Z = F(v, "Z"); u.Strength = F(v, "Strength"); u.Supply = F(v, "Supply");
+                u.Plan = S(v, "Plan"); u.Node = S(v, "Node"); u.Why = S(v, "Why"); u.Trigger = S(v, "Trigger");
+            }
+            foreach (var id in new List<int>(Units.Keys)) if (!seen.Contains(id)) Units.Remove(id);
+        }
+        if (t.TryGetProperty("NetPlayer", out var players))
+        {
+            var seen = new HashSet<int>();
+            foreach (var p in players.EnumerateObject())
+            {
+                var id = int.Parse(p.Name);
+                seen.Add(id);
+                if (!Players.TryGetValue(id, out var pl)) Players[id] = pl = new PlayerView { Id = id };
+                var v = p.Value;
+                pl.Client = I(v, "Client"); pl.Name = S(v, "Name"); pl.X = F(v, "X"); pl.Y = F(v, "Y"); pl.Z = F(v, "Z"); pl.Yaw = F(v, "Yaw");
+                pl.Pitch = F(v, "Pitch"); pl.Health = F(v, "Health"); pl.Down = B(v, "Down"); pl.Seat = I(v, "Seat"); pl.Vehicle = I(v, "Vehicle");
+            }
+            foreach (var id in new List<int>(Players.Keys)) if (!seen.Contains(id)) Players.Remove(id);
+        }
+        if (t.TryGetProperty("NetVehicle", out var vehicles))
+        {
+            var seen = new HashSet<int>();
+            foreach (var p in vehicles.EnumerateObject())
+            {
+                var id = int.Parse(p.Name);
+                seen.Add(id);
+                if (!Vehicles.TryGetValue(id, out var vv)) Vehicles[id] = vv = new VehicleView { Id = id };
+                var v = p.Value;
+                vv.X = F(v, "X"); vv.Y = F(v, "Y"); vv.Z = F(v, "Z"); vv.Yaw = F(v, "Yaw"); vv.TurretYaw = F(v, "TurretYaw"); vv.TurretPitch = F(v, "TurretPitch");
+                vv.Health = F(v, "Health"); vv.Down = B(v, "Down"); vv.Driver = I(v, "Driver"); vv.Gunner = I(v, "Gunner");
+            }
+            foreach (var id in new List<int>(Vehicles.Keys)) if (!seen.Contains(id)) Vehicles.Remove(id);
+        }
+        TablesVersion++;
+    }
+
+    public PlayerView Me()
+    {
+        foreach (var p in Players.Values) if (p.Client == MyId) return p;
+        return null;
+    }
+}

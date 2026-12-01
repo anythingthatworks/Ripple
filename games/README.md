@@ -1,0 +1,67 @@
+# Battalion (first pass)
+
+A 3D, programmer-art version of the Battalion AI-vs-AI testbed: two AI sides fight over a generated hex battlefield while
+players fight in it as Blue infantry with a Bradley-type IFV.
+
+- **`games/battalion`**: the battle, as a Ripple program (the server). Every rule and every AI decision is Ripple code, so the
+  Ripple editor shows it live: the graph, values, history, and why chains.
+- **`games/battalion-client`**: the Godot 4.4 (.NET) client. It draws the battle and runs the local player.
+- **`src/Ripple.Net`**: runs any Ripple program as a UDP game server (`ripple run <dir> --serve`).
+
+## Play
+
+```powershell
+.\games\play.ps1              # server + editor (http://localhost:5050) + one client
+.\games\play.ps1 -Clients 2   # two players on this PC
+```
+
+Another PC joins with `.\games\play.ps1 -Join <server ip>` (UDP port 7777 must be reachable).
+
+Controls:
+- WASD move, mouse look, Shift sprint, Space jump, left mouse button fires.
+- **E** mounts the IFV when you are within 8 m: the first player in drives and the second takes the turret. E again gets out.
+- Driving: W/S throttle, A/D steer, Space brakes.
+- Gunner: the mouse aims, and the left button fires the 25 mm cannon, which hurts armour and splashes infantry.
+- Tab toggles an overview camera; Esc frees the mouse, and a click captures it again.
+
+## How the server works
+
+`games/battalion` ports the testbed's whole battle with AI v3 on both sides. That covers:
+- the map generator, vision and contacts, threat maps, triggers and response chains, and objective choice;
+- movement, direct and artillery fire, sound ranging, logistics, the economy and capture.
+
+Platoons field full bodies: infantry 9 soldiers, tanks 4, SPG batteries 4. Each body takes its place in its platoon's
+formation, and a platoon fields ceil(strength × bodies) of them. Players hit bodies, so each rifle hit takes damage ÷ bodies
+off its platoon. Damage the AI deals to a player or the IFV is scaled up from platoon damage to one body (×9 and ×4).
+
+Each phase of the testbed's tick runs as a Ripple reaction on its own frame. At 20 frames a second, a tick is 10 frames
+(0.5 s), so every phase sees the previous phase's results, as in the testbed. In order:
+1. Economy
+2. Vision
+3. Threat
+4. Perception
+5. Decide
+6. Move
+7. Fire
+8. Upkeep
+9. Capture
+10. Bodies
+
+The phases work on a `World` view built from the components (`Units`, `Battle`) and write back only what they change. To see:
+- **why a unit did something:** look at its `Mind` component. `Chain` records what every decision node said.
+- **what it is doing:** look at its `Plan` (kind, node, why).
+
+Variables whose names start with `Net` are replicated to clients:
+- tables `NetBody`, `NetUnit`, `NetPlayer` and `NetVehicle`;
+- globals `NetMap`, `NetOwner`, `NetStatus` and `NetFx`.
+
+Clients send their state into the built-in `Clients`; the `Players` reaction turns it into player units, mounting, and hits.
+
+## Deliberately simplified for this pass
+
+- Players and the IFV are client-authoritative: each client reports its own position and its hits. That is fine for co-op,
+  but it is not cheat-proof.
+- The IFV handles like an arcade vehicle (a kinematic body following the terrain); it does not use physics.
+- A unit caught between hexes when its plan changes either finishes the step or turns back (the testbed searched for the
+  fastest exact re-route).
+- Left out: the testbed's sub-hex close-up mode, the raider, the mech squad, mines, and AI v1 and v2.

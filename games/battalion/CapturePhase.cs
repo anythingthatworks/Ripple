@@ -46,7 +46,7 @@ void CapturePhase(World w)
                         if (OwnEntries(w, loser).Length == 0 && w.Winner < 0)
                         {
                             w.Winner = u.Side;
-                            LogEvent(w, $"{SideName(u.Side)} WINS: all enemy entry roads captured");
+                            LogEvent(w, $"{SideName(u.Side)} WINS: all enemy entry roads captured. Next battle in 30 s");
                         }
                     }
                 }

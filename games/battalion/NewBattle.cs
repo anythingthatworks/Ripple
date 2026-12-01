@@ -9,7 +9,8 @@ void NewBattle(HexMap Map)
     SimTime = 0;
     Tick = 0;
     Winner = -1;
-    Events = [$"New battle on map {MapSeed}"];
+    WonFor = 0;
+    Events = ["New battle on a new battlefield"];
     Economy = [new Econ { Supply = c.StartSupply, Prod = c.StartProd }, new Econ { Supply = c.StartSupply, Prod = c.StartProd }];
     Contacts = [ImmutableSortedDictionary<int, Contact>.Empty, ImmutableSortedDictionary<int, Contact>.Empty];
     var zerosI = ImmutableArray.Create(new int[n]);

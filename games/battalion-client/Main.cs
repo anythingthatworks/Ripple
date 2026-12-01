@@ -19,6 +19,7 @@ public partial class Main : Node3D
     private PlayerController _player;
     private VehicleController _vehicle;
     private Camera3D _overview;
+    private Godot.Environment _env;
     private Label _hud, _center, _events, _cross;
     private ColorRect _flash;
     private string _name = "player";
@@ -49,15 +50,16 @@ public partial class Main : Node3D
         if (_name == "player") _name = "player" + (int)(Time.GetTicksMsec() % 1000);
         _net = new NetClient(host, port);
 
-        var env = new Godot.Environment
+        var env = _env = new Godot.Environment
         {
             BackgroundMode = Godot.Environment.BGMode.Sky,
             Sky = new Sky { SkyMaterial = new ProceduralSkyMaterial() },
             AmbientLightSource = Godot.Environment.AmbientSource.Sky,
             AmbientLightEnergy = 0.35f,
             FogEnabled = true,
-            FogDensity = 0.00035f,
-            FogLightColor = new Color(0.7f, 0.75f, 0.8f),
+            FogDensity = 0.00012f,
+            FogLightColor = new Color(0.62f, 0.68f, 0.76f),
+            FogSkyAffect = 0.3f,
             TonemapMode = Godot.Environment.ToneMapper.Aces,
             TonemapExposure = 0.9f,
         };
@@ -241,12 +243,18 @@ public partial class Main : Node3D
     {
         if (_overviewOn || _player == null)
         {
-            var c = _player != null ? (_seat == 0 ? _player.GlobalPosition : _vehicle.GlobalPosition) : new Vector3(_net.Map.StartX, 0, _net.Map.StartZ);
-            _overview.GlobalPosition = c + new Vector3(0, 650, 450);
-            _overview.LookAt(c, Vector3.Up);
+            // the whole battlefield, seen from above its south edge, without haze
+            var c = new Vector3(_terrain.Width / 2, 0, _terrain.Depth / 2);
+            var reach = Math.Max(_terrain.Width / 1.7f, _terrain.Depth);
+            _overview.GlobalPosition = c + new Vector3(0, reach * 0.95f, reach * 0.55f);
+            _overview.LookAt(c + new Vector3(0, 0, reach * 0.05f), Vector3.Up);
             _overview.Current = true;
+            _env.FogEnabled = false;
+            _units.Overview = true;
             return;
         }
+        _env.FogEnabled = true;
+        _units.Overview = false;
         if (_seat == 0) _player.Camera.Current = true;
         else if (_seat == 1) _vehicle.ChaseCam.Current = true;
         else _vehicle.GunnerCam.Current = true;

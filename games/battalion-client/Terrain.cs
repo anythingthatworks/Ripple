@@ -214,7 +214,7 @@ public partial class Terrain : Node3D
         {
             Mesh = new PlaneMesh { Size = new Vector2(Width + 8000, Depth + 8000) },
             Position = new Vector3(Width / 2, -3, Depth / 2),
-            MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.55f, 0.6f, 0.43f), Roughness = 1 },
+            MaterialOverride = new StandardMaterial3D { AlbedoColor = ElevCol[0], Roughness = 1 },
         };
         AddChild(skirt);
 

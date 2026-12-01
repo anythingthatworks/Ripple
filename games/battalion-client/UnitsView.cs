@@ -163,6 +163,56 @@ public partial class UnitsView : Node3D
 
         UpdatePlayers();
         UpdateFx();
+        UpdateMarkers();
+    }
+
+    /// <summary>True while the overview camera is on: every platoon gets a label you can read from 3 km up.</summary>
+    public bool Overview;
+    private readonly Dictionary<int, Label3D> _markers = new();
+
+    private void UpdateMarkers()
+    {
+        var seen = new HashSet<int>();
+        if (Overview)
+        {
+            var sum = new Dictionary<int, (Vector3 P, int N)>();
+            foreach (var tr in _tracks.Values)
+                if (tr.Alive) { sum.TryGetValue(tr.Platoon, out var s); sum[tr.Platoon] = (s.P + tr.Now, s.N + 1); }
+            foreach (var u in _net.Units.Values)
+            {
+                if (u.Kind is "Player" or "Ifv") continue;
+                var p = sum.TryGetValue(u.Id, out var s) && s.N > 0 ? s.P / s.N : new Vector3(u.X, _terrain.HeightAt(u.X, u.Z), u.Z);
+                if (!_markers.TryGetValue(u.Id, out var l))
+                {
+                    l = new Label3D { Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FixedSize = true, PixelSize = 0.0012f, FontSize = 22,
+                        NoDepthTest = true, OutlineSize = 8, OutlineModulate = new Color(0, 0, 0, 0.8f), RenderPriority = 10 };
+                    AddChild(l);
+                    _markers[u.Id] = l;
+                }
+                l.Text = $"{u.Kind.ToUpperInvariant()} {u.Strength:0}";
+                l.Modulate = SideColor(u.Side).Lightened(0.25f);
+                l.GlobalPosition = p + new Vector3(0, 25, 0);
+                seen.Add(u.Id);
+            }
+            foreach (var pl in _net.Players.Values)
+            {
+                var key = -1000 - pl.Id;
+                if (!_markers.TryGetValue(key, out var l))
+                {
+                    l = new Label3D { Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FixedSize = true, PixelSize = 0.0012f, FontSize = 24,
+                        NoDepthTest = true, OutlineSize = 8, OutlineModulate = new Color(0, 0, 0, 0.8f), RenderPriority = 11 };
+                    AddChild(l);
+                    _markers[key] = l;
+                }
+                var mine = pl.Client == _net.MyId;
+                l.Text = mine ? "25bc YOU" : $"25bc {pl.Name}";
+                l.Modulate = mine ? new Color(1f, 0.9f, 0.3f) : new Color(0.7f, 0.9f, 1f);
+                l.GlobalPosition = new Vector3(pl.X, _terrain.HeightAt(pl.X, pl.Z) + 25, pl.Z);
+                seen.Add(key);
+            }
+        }
+        foreach (var id in new List<int>(_markers.Keys))
+            if (!seen.Contains(id)) { _markers[id].QueueFree(); _markers.Remove(id); }
     }
 
     private void UpdatePlayers()

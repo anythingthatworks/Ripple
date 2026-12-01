@@ -29,6 +29,7 @@ public sealed partial class RippleRuntime
             slot.Cell.Committed = value;
             Touched(name, null, old, value);
             RecordEdit(new SetGlobalEdit(name, value));
+            AfterHostEdit();
         }
     }
 
@@ -62,6 +63,7 @@ public sealed partial class RippleRuntime
             table.SetLiveDirect(e.Id, value);
             Touched(component, e.Id, old, value);
             RecordEdit(new SetComponentEdit(component, e.Id, value));
+            AfterHostEdit();
         }
     }
 
@@ -88,6 +90,7 @@ public sealed partial class RippleRuntime
                 _editDepth--;
             }
             RecordEdit(new SpawnEdit(new Dictionary<string, string>(componentsJson), e.Id));
+            AfterHostEdit();
             return e;
         }
     }
@@ -102,6 +105,7 @@ public sealed partial class RippleRuntime
                 slot.Table.Purge(e.Id);
             Entities.DestroyNow(e.Id);
             RecordEdit(new DestroyEdit(e.Id));
+            AfterHostEdit();
         }
     }
 

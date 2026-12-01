@@ -41,6 +41,18 @@ internal static class Triggers
         };
     }
 
+    /// <summary>
+    /// Edits that change a reaction's trigger, and so its key: the fragment is written under its new key's name (REACTIONS_SPEC
+    /// 10), or edited in place when the name stays.
+    /// </summary>
+    public static CodeActionResult Rekey(FixContext c, IEnumerable<(TextSpan Span, string Text)> edits)
+    {
+        var list = edits.ToList();
+        var text = FixContext.Apply(c.Text, list);
+        var ops = Reactions.Store(c, c.Fragment, text);
+        return ops.Count == 1 ? c.Edit(list) : FixContext.Files(ops);
+    }
+
     public static MethodDeclarationSyntax? MethodAt(FixContext c, int fragmentOffset) =>
         c.Root.FindToken(fragmentOffset + LanguageService.Prefix).Parent?.AncestorsAndSelf().OfType<MethodDeclarationSyntax>().FirstOrDefault();
 }
@@ -67,7 +79,7 @@ internal sealed class NoTriggerFix : ICodeFix
         var parameter = id[Prefix.Length..];
         var method = Functions(c).Select(f => f.Method).FirstOrDefault(m => Choices(c, m).Any(x => x.Parameter == parameter));
         if (method is null) return Task.FromResult<CodeActionResult?>(CodeActionResult.Fail("That function has a trigger now."));
-        return Task.FromResult<CodeActionResult?>(c.Edit([Triggers.AddParameter(method, parameter)]));
+        return Task.FromResult<CodeActionResult?>(Triggers.Rekey(c, [Triggers.AddParameter(method, parameter)]));
     }
 
     private static IEnumerable<(RippleDiagnostic Diagnostic, MethodDeclarationSyntax Method)> Functions(FixContext c)
@@ -82,15 +94,16 @@ internal sealed class NoTriggerFix : ICodeFix
         foreach (var v in Triggers.ReadVariables(c, method).Where(v => v.Name != "DeltaTime").Take(MaxVariables))
         {
             yield return ($"{v.Type} {v.Name}", $"Run when {v.Name} changes", false);
-            yield return ($"Written<{v.Type}> {v.Name}", $"Run on every write to {v.Name}", false);
+            if (!c.Analysis.Definitions.ContainsKey(v.Name))
+                yield return ($"Written<{v.Type}> {v.Name}", $"Run on every write to {v.Name}", false);
         }
     }
 }
 
 /// <summary>
-/// A refactoring on a read of a variable inside a function: <b>Trigger on X</b>, as <c>T X</c> (runs when it changes,
-/// with its settled value), <c>Changed&lt;T&gt; X</c> or <c>Written&lt;T&gt; X</c> (TRIGGERS_SPEC 7.4). Only forms the
-/// function can take are offered: one on-set trigger, or any number of on-change triggers.
+/// A refactoring on a read of a variable inside a reaction: <b>Trigger on X</b>, as <c>T X</c> (runs when it changes),
+/// <c>Changed&lt;T&gt; X</c> or <c>Written&lt;T&gt; X</c> (REACTIONS_SPEC 9.2). A reaction has one trigger, so X becomes
+/// it: added when there is none, or in place of a plain one (whose name then reads the variable, as before).
 /// </summary>
 internal sealed class ReadToTriggerFix : ICodeFix
 {
@@ -98,8 +111,8 @@ internal sealed class ReadToTriggerFix : ICodeFix
 
     public IEnumerable<CodeActionDto> Offer(FixContext c)
     {
-        if (Target(c) is not var (method, variable, function)) yield break;
-        foreach (var (parameter, title) in Choices(variable, function))
+        if (Target(c) is not var (_, variable, reaction, _)) yield break;
+        foreach (var (parameter, title) in Choices(c, variable, reaction))
             yield return new CodeActionDto($"{Prefix}{parameter}", title, "refactor", null, false);
     }
 
@@ -107,29 +120,40 @@ internal sealed class ReadToTriggerFix : ICodeFix
     {
         if (!id.StartsWith(Prefix, StringComparison.Ordinal)) return Task.FromResult<CodeActionResult?>(null);
         var parameter = id[Prefix.Length..];
-        if (Target(c) is not var (method, variable, function) || Choices(variable, function).All(x => x.Parameter != parameter))
+        if (Target(c) is not var (method, variable, reaction, old) || Choices(c, variable, reaction).All(x => x.Parameter != parameter))
             return Task.FromResult<CodeActionResult?>(CodeActionResult.Fail("That read is no longer there."));
-        return Task.FromResult<CodeActionResult?>(c.Edit([Triggers.AddParameter(method, parameter)]));
+        if (old is null) return Task.FromResult<CodeActionResult?>(Triggers.Rekey(c, [Triggers.AddParameter(method, parameter)]));
+        var span = new TextSpan(old.SpanStart - LanguageService.Prefix, old.Span.Length);
+        return Task.FromResult<CodeActionResult?>(Triggers.Rekey(c, [(span, parameter)]));
     }
 
-    private static (MethodDeclarationSyntax Method, Triggers.Candidate Variable, ListenerDecl Function)? Target(FixContext c)
+    private static (MethodDeclarationSyntax Method, Triggers.Candidate Variable, ListenerDecl Reaction, ParameterSyntax? Replaced)? Target(FixContext c)
     {
         var token = c.Root.FindToken(c.Span.Start + LanguageService.Prefix);
         if (token.Parent is not IdentifierNameSyntax id || Triggers.VariableOf(c, id) is not { } variable) return null;
         var method = id.AncestorsAndSelf().OfType<MethodDeclarationSyntax>().FirstOrDefault();
-        if (method is null || !c.Analysis.Listeners.TryGetValue(method.Identifier.Text, out var function)) return null;
-        if (function.Triggers.Any(t => t.Variable == variable.Name)) return null; // already a trigger
+        if (method is null || c.Analysis.ReactionIn(c.Fragment) is not { } reaction) return null;
+        if (reaction.Triggers.Any(t => t.Variable == variable.Name)) return null; // already the trigger
         if (id.Parent is AssignmentExpressionSyntax a && a.Left == id) return null; // a write, not a read
-        return (method, variable, function);
+        if (reaction.Triggers.Count > 1) return null;
+        ParameterSyntax? replaced = null;
+        if (reaction.Triggers.Count == 1)
+        {
+            // Only a plain trigger can be replaced: its name keeps meaning the same variable in the body.
+            if (reaction.Triggers[0] is not { Form: TriggerForm.Value, Next: false } current) return null;
+            replaced = method.ParameterList.Parameters.FirstOrDefault(p => p.Identifier.Text == current.Variable && p.Modifiers.Count == 0);
+            if (replaced is null) return null;
+        }
+        return (method, variable, reaction, replaced);
     }
 
-    private static IEnumerable<(string Parameter, string Title)> Choices(Triggers.Candidate v, ListenerDecl function)
+    private static IEnumerable<(string Parameter, string Title)> Choices(FixContext c, Triggers.Candidate v, ListenerDecl reaction)
     {
-        var onSet = function.Triggers.Any(t => t.Mode == TriggerMode.OnSet);
-        if (onSet) yield break; // a function with an on-set trigger cannot take another trigger
-        yield return ($"{v.Type} {v.Name}", $"Trigger on {v.Name}: run when it changes ({v.Type} {v.Name})");
-        yield return ($"Changed<{v.Type}> {v.Name}", $"Trigger on {v.Name}: run when it changes, with old and new (Changed<{v.Type}>)");
-        if (function.Triggers.Count == 0)
-            yield return ($"Written<{v.Type}> {v.Name}", $"Trigger on {v.Name}: run on every write (Written<{v.Type}>)");
+        var instead = reaction.Triggers.Count == 1 ? $" instead of {reaction.Triggers[0].Variable}" : "";
+        yield return ($"{v.Type} {v.Name}", $"Trigger on {v.Name}{instead}: run when it changes ({v.Type} {v.Name})");
+        yield return ($"Changed<{v.Type}> {v.Name}", $"Trigger on {v.Name}{instead}: run when it changes, with old and new (Changed<{v.Type}>)");
+        // A defined variable is never written, so it has no writes to run on.
+        if (!c.Analysis.Definitions.ContainsKey(v.Name))
+            yield return ($"Written<{v.Type}> {v.Name}", $"Trigger on {v.Name}{instead}: run on every write (Written<{v.Type}>)");
     }
 }

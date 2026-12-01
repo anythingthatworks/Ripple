@@ -88,6 +88,9 @@ public class LanguageServiceTests(DemoLanguage demo, Xunit.Abstractions.ITestOut
 {
     private LanguageService Service => demo.Service;
 
+    /// <summary>The demo's reaction to hits: it scores and splits asteroids.</summary>
+    private const string Hits = "ScoreAndSplit";
+
     // ------------------------------------------------------------------ L1: mapping, completion, signature help
 
     [Fact]
@@ -231,7 +234,7 @@ public class LanguageServiceTests(DemoLanguage demo, Xunit.Abstractions.ITestOut
         var completion = new List<double>();
         var hover = new List<double>();
         var check = new List<double>();
-        var fragments = new[] { "ShipControl", "FireBullets", "SplitAsteroids", "BulletHits", "StartWave", "Integrate", "BuildHud", "AsteroidBounce" };
+        var fragments = new[] { Demo.ShipControl, "FireBullets", "ScoreAndSplit", "Collisions", "StartWave", "Move", "Screen", "ShipCrash" };
         for (var round = 0; round < 3; round++)
         {
             foreach (var name in fragments)
@@ -242,7 +245,7 @@ public class LanguageServiceTests(DemoLanguage demo, Xunit.Abstractions.ITestOut
                 await Service.CompleteAsync(middle);
                 completion.Add(sw.Elapsed.TotalMilliseconds);
                 sw.Restart();
-                await Service.HoverAsync(Lang.On(name, text, name, 2));
+                await Service.HoverAsync(Lang.On(name, text, "(", 1));
                 await Service.SignatureHelpAsync(middle);
                 hover.Add(sw.Elapsed.TotalMilliseconds / 2);
                 sw.Restart();
@@ -262,31 +265,31 @@ public class LanguageServiceTests(DemoLanguage demo, Xunit.Abstractions.ITestOut
     [Fact]
     public void ASecondSetterIsReportedWithItsGraphDelta()
     {
-        var text = demo.Text("ScoreOnHit").Replace("    Score +=", "    GameOver = false;\n    Score +=");
-        var result = Service.Check(new LangRequest("ScoreOnHit", text));
+        var text = demo.Text(Hits).Replace("    Score +=", "    RoundStart = 0;\n    Score +=");
+        var result = Service.Check(new LangRequest(Hits, text));
         Assert.Contains(result.Diagnostics.Concat(result.OtherDiagnostics), d => d.Code == Codes.SetConflict);
-        Assert.Equal(["GameOver"], result.GraphDelta.NewConflicts);
-        Assert.Contains(new EdgeKey("ScoreOnHit", "GameOver", EdgeKinds.Write), result.GraphDelta.AddedEdges);
+        Assert.Equal(["RoundStart"], result.GraphDelta.NewConflicts);
+        Assert.Contains(new EdgeKey(Hits, "RoundStart", EdgeKinds.Write), result.GraphDelta.AddedEdges);
     }
 
     [Fact]
     public void AnUnchangedBufferHasAnEmptyGraphDelta()
     {
-        var result = Service.Check(new LangRequest("ScoreOnHit", demo.Text("ScoreOnHit")));
+        var result = Service.Check(new LangRequest(Hits, demo.Text(Hits)));
         Assert.True(result.GraphDelta.IsEmpty);
         Assert.Empty(result.Diagnostics);
         var summary = Assert.Single(result.Listeners);
-        Assert.Equal(("ScoreOnHit", 2), (summary.Name, summary.Line));
+        Assert.Equal((Hits, 2), (summary.Name, summary.Line));
         Assert.Equal(["Hit"], summary.Reads);         // its trigger; an add does not read Score
-        Assert.Equal(["Score"], summary.Writes);
+        Assert.Contains("Score", summary.Writes);
     }
 
     [Fact]
     public void DiagnosticsHaveRealEndPositions()
     {
-        var result = Service.Check(new LangRequest("ScoreOnHit", demo.Text("ScoreOnHit").Replace("Points(Hit.Value.Size)", "Pointz(Hit.Value.Size)")));
+        var result = Service.Check(new LangRequest(Hits, demo.Text(Hits).Replace("Points(hit.Size)", "Pointz(hit.Size)")));
         var error = Assert.Single(result.Diagnostics, d => d.Message.StartsWith("CS0103"));
-        Assert.Equal((4, 14, 4, 20), (error.Line, error.Column, error.EndLine, error.EndColumn));
+        Assert.Equal((5, 14, 5, 20), (error.Line, error.Column, error.EndLine, error.EndColumn));
     }
 
     // ------------------------------------------------------------------ L3: navigation and semantic colors
@@ -294,8 +297,8 @@ public class LanguageServiceTests(DemoLanguage demo, Xunit.Abstractions.ITestOut
     [Fact]
     public async Task DefinitionOfAHelperCallIsTheHelpersFragment()
     {
-        var text = demo.Text("ShipControl");
-        var locations = await Service.DefinitionAsync(Lang.On("ShipControl", text, "Heading(", 2));
+        var text = demo.Text(Demo.ShipControl);
+        var locations = await Service.DefinitionAsync(Lang.On(Demo.ShipControl, text, "Heading(", 2));
         var location = Assert.Single(locations);
         Assert.Equal("Heading", location.Fragment);
         Assert.Equal(new LangRange(2, 9, 2, 16), location.Range);
@@ -308,24 +311,23 @@ public class LanguageServiceTests(DemoLanguage demo, Xunit.Abstractions.ITestOut
         var result = await Service.ReferencesAsync(Lang.On("AsteroidHit", text, "Size Size", 5));
         Assert.Null(result.Variable);
         var fragments = result.References.Select(r => r.Fragment).Distinct().ToList();
-        Assert.Contains("ScoreOnHit", fragments);
-        Assert.Contains("SplitAsteroids", fragments);
+        Assert.Contains(Hits, fragments);
         Assert.Contains(result.References, r => r.Access == "declaration" && r.Fragment == "AsteroidHit");
 
-        var score = await Service.ReferencesAsync(Lang.On("ScoreOnHit", demo.Text("ScoreOnHit"), "Score +=", 1));
+        var score = await Service.ReferencesAsync(Lang.On(Hits, demo.Text(Hits), "Score +=", 1));
         Assert.Equal("Score", score.Variable);
-        Assert.Contains(score.References, r => r.Fragment == "ScoreOnHit" && r.Access == "write");
+        Assert.Contains(score.References, r => r.Fragment == Hits && r.Access == "write");
     }
 
     [Fact]
     public async Task TokensMarkWritesAndTriggers()
     {
-        var text = "void ScoreOnHit(Entity e, Written<AsteroidHit> Hit)\n{\n    Score += Points(Hit.Value.Size);\n}\n";
-        var result = await Service.TokensAsync(new LangRequest("ScoreOnHit", text));
+        var text = "void On(Entity e, Written<AsteroidHit> Hit)\n{\n    Score += Points(Hit.Value.Size);\n}\n";
+        var result = await Service.TokensAsync(new LangRequest(Hits, text));
         var tokens = Decode(result.Data);
         var write = Assert.Single(tokens, t => t.Line == 3 && t.Column == 5);
         Assert.Equal(("globalVariable", true, false), (result.TokenTypes[write.Type], (write.Modifiers & 1) != 0, (write.Modifiers & 2) != 0));
-        var trigger = Assert.Single(tokens, t => t.Line == 1 && t.Column == 48);
+        var trigger = Assert.Single(tokens, t => t.Line == 1 && t.Column == 40);
         Assert.Equal(("component", false, true), (result.TokenTypes[trigger.Type], (trigger.Modifiers & 1) != 0, (trigger.Modifiers & 2) != 0));
         Assert.Contains(tokens, t => t.Line == 3 && result.TokenTypes[t.Type] == "helper");
     }
@@ -356,7 +358,7 @@ public class LanguageServiceTests(DemoLanguage demo, Xunit.Abstractions.ITestOut
         after.AssertNoErrors();
         static string Shape(ProgramGraph g) =>
             string.Join("|", g.Nodes.Select(n => $"{n.Id}:{n.Kind}:{n.Type}:{n.Conflict}")) + "#" +
-            string.Join("|", g.Edges.Select(e => $"{e.From}>{e.To}:{e.Kind}:{e.Mark}:{e.Deferred}")) + "#" + string.Join(",", g.Order);
+            string.Join("|", g.Edges.Select(e => $"{e.From}>{e.To}:{e.Kind}:{e.Mark}")) + "#" + string.Join(",", g.Order);
         Assert.Equal(Shape(demo.Analysis.Graph), Shape(after.Graph));
     }
 
@@ -400,75 +402,148 @@ public class CodeActionTests
 
     private const string Position = "Component<Vector2> Position;";
     private const string Velocity = "Component<Vector2> Velocity;";
+    private const string Move = "on Written DeltaTime per Position Velocity";
+    private const string Split = "on Written Hits with Entity";
+    private const string Bounce = "on Written DeltaTime per Position Velocity";
+    private const string EachFrame = "on Written DeltaTime";
 
     [Fact]
     public async Task NoTriggerFixAddsEveryFrameOrATriggerOnWhatItReads()
     {
-        var (service, analysis) = await Start(("Score", "int Score = 0;"), ("Lives", "int Lives = 3;"), ("L", "void L() { Lives = Score; }"));
-        analysis.AssertDiagnostic(Codes.NoTrigger, "L");
-        var actions = await service.CodeActionsAsync(new LangRequest("L", "void L() { Lives = Score; }"), Whole);
+        // A reaction without a trigger has no key yet, so its file can have any name; the fix names it after the new key.
+        var (service, analysis) = await Start(("Score", "int Score = 0;"), ("Lives", "int Lives = 3;"), ("New", "void On() { Lives = Score; }"));
+        analysis.AssertDiagnostic(Codes.NoTrigger, "New");
+        var actions = await service.CodeActionsAsync(new LangRequest("New", "void On() { Lives = Score; }"), Whole);
         Assert.True(actions.Single(a => a.Id == "rp025-trigger:Written<float> DeltaTime").IsPreferred);
         Assert.Contains(actions, a => a.Id == "rp025-trigger:int Score" && a.Title == "Run when Score changes");
         Assert.Contains(actions, a => a.Id == "rp025-trigger:Written<int> Score");
 
-        var everyFrame = await ApplyOnly(service, analysis, "L", "rp025-trigger:Written<float> DeltaTime");
-        Assert.Equal("void L(Written<float> DeltaTime) { Lives = Score; }", everyFrame["L"]);
+        var everyFrame = await ApplyOnly(service, analysis, "New", "rp025-trigger:Written<float> DeltaTime");
+        Assert.Equal("void On(Written<float> DeltaTime) { Lives = Score; }", everyFrame["on Written DeltaTime"]);
+        Assert.False(everyFrame.ContainsKey("New"));
         AssertFixed(analysis, everyFrame, Codes.NoTrigger);
-        var onChange = await ApplyOnly(service, analysis, "L", "rp025-trigger:int Score");
-        Assert.Equal("void L(int Score) { Lives = Score; }", onChange["L"]);
+        var onChange = await ApplyOnly(service, analysis, "New", "rp025-trigger:int Score");
+        Assert.Equal("void On(int Score) { Lives = Score; }", onChange["on Score"]);
         AssertFixed(analysis, onChange, Codes.NoTrigger);
     }
 
     [Fact]
-    public async Task ReadToTriggerTurnsABodyReadIntoATriggerParameter()
+    public async Task ReadToTriggerTurnsABodyReadIntoTheTrigger()
     {
-        var text = "void L(bool KeyR) { Lives = Score; }";
-        var (service, analysis) = await Start(("Score", "int Score = 0;"), ("Lives", "int Lives = 3;"), ("L", text));
+        var text = "void On(bool KeyR) { Lives = Score; }";
+        var (service, analysis) = await Start(("Score", "int Score = 0;"), ("Lives", "int Lives = 3;"), ("on KeyR", text));
         analysis.AssertClean();
         var at = text.IndexOf("Score", StringComparison.Ordinal) + 1;
         var range = new LangRange(1, at, 1, at);
-        var actions = await service.CodeActionsAsync(new LangRequest("L", text), range);
-        Assert.Contains(actions, a => a.Id == "read-to-trigger:int Score");
+        var actions = await service.CodeActionsAsync(new LangRequest("on KeyR", text), range);
+        Assert.Contains(actions, a => a.Id == "read-to-trigger:int Score" && a.Title.Contains("instead of KeyR"));
         Assert.Contains(actions, a => a.Id == "read-to-trigger:Changed<int> Score");
-        Assert.DoesNotContain(actions, a => a.Id == "read-to-trigger:Written<int> Score"); // it already runs on change
-        var texts = await ApplyOnly(service, analysis, "L", "read-to-trigger:int Score", range: range);
-        Assert.Equal("void L(int Score, bool KeyR) { Lives = Score; }", texts["L"]);
+        Assert.Contains(actions, a => a.Id == "read-to-trigger:Written<int> Score");
+        var texts = await ApplyOnly(service, analysis, "on KeyR", "read-to-trigger:int Score", range: range);
+        Assert.Equal("void On(int Score) { Lives = Score; }", texts["on Score"]);   // one trigger: it replaces KeyR, and the file follows the key
+        Assert.False(texts.ContainsKey("on KeyR"));
         Lang.Analyze(texts).AssertClean();
 
-        // A function with an on-set trigger cannot take another.
-        var tick = "void T(Written<float> DeltaTime) { Lives = Score; }";
-        var (service2, _) = await Start(("Score", "int Score = 0;"), ("Lives", "int Lives = 3;"), ("T", tick));
+        // A Written trigger's name means the write, not the variable: it is not replaced.
+        var tick = "void On(Written<float> DeltaTime) { Lives = Score; }";
+        var (service2, _) = await Start(("Score", "int Score = 0;"), ("Lives", "int Lives = 3;"), ("on Written DeltaTime", tick));
         var at2 = tick.IndexOf("Score", StringComparison.Ordinal) + 1;
-        Assert.DoesNotContain(await service2.CodeActionsAsync(new LangRequest("T", tick), new LangRange(1, at2, 1, at2)), a => a.Id.StartsWith("read-to-trigger:"));
+        Assert.DoesNotContain(await service2.CodeActionsAsync(new LangRequest("on Written DeltaTime", tick), new LangRange(1, at2, 1, at2)), a => a.Id.StartsWith("read-to-trigger:"));
+    }
+
+    [Fact]
+    public async Task MergeFixPutsSameKeyReactionsInOneBlock()
+    {
+        const string first = "// Score\nvoid On(Written<float> DeltaTime, ref Vector2 Position)\n{\n    Score += 1;\n}\n";
+        const string second = "void On(Written<float> DeltaTime, in Vector2 Position)\n{\n    if (Position.X > 10) return;\n    Lives = (int)Position.Y;\n}\n";
+        var (service, analysis) = await Start(("Position", Position), ("Score", "int Score = 0;"), ("Lives", "int Lives = 3;"),
+            ("on Written DeltaTime per Position", first), ("Copy", second));
+        Assert.Equal(2, analysis.Diagnostics.Count(d => d.Code == Codes.DuplicateKey));
+        var texts = await ApplyOnly(service, analysis, "Copy", "rp036-merge");
+        Assert.False(texts.ContainsKey("Copy"));
+        var merged = texts["on Written DeltaTime per Position"];
+        Assert.Contains("void On(Written<float> DeltaTime, ref Vector2 Position)", merged);     // ref wins over in
+        Assert.Contains("goto after", merged);                                                   // the first body's return only ends it
+        Assert.Contains("Lives = (int)Position.Y;", merged);
+        var after = Lang.Analyze(texts);
+        after.AssertClean();
+        Assert.Single(after.Listeners);
+
+        using var rt = new Ripple.Runtime.RippleRuntime(Ripple.Compiler.ProgramCompiler.Compile(ProgramSource.FromFragments(texts)).Program!, new() { ThrowOnListenerError = true });
+        rt.SpawnNow(new Dictionary<string, string> { ["Position"] = """{"X":20,"Y":7}""" });
+        rt.Frame();
+        Assert.Equal((1, 3), (rt.GetGlobal<int>("Score"), rt.GetGlobal<int>("Lives")));          // "Copy" sorts first; its return did not skip the other body
+    }
+
+    [Fact]
+    public async Task LoopFixWaitsAFrameAtTheChosenLink()
+    {
+        var (service, analysis) = await Start(("X", "int X = 0;"), ("Y", "int Y = 0;"), ("Double", "int Double => X * 2;"),
+            ("on Double", "void On(int Double) { Y += 1; }"), ("on Y", "void On(int Y) { if (Y < 5) X += 1; }"));
+        analysis.AssertDiagnostic(Codes.TriggerLoop);
+        var actions = await service.CodeActionsAsync(new LangRequest("on Y", "void On(int Y) { if (Y < 5) X += 1; }"), Whole);
+        Assert.Equal(2, actions.Count(a => a.Id.StartsWith("rp030-next:", StringComparison.Ordinal)));      // one per link
+        var texts = await ApplyOnly(service, analysis, "on Y", "rp030-next:on Y");
+        Assert.Equal("void On(Next<int> Y) { if (Y < 5) X += 1; }", texts["on Next Y"]);
+        Assert.False(texts.ContainsKey("on Y"));
+        Lang.Analyze(texts).AssertClean();
+    }
+
+    [Fact]
+    public async Task AReactionThatOnlyComputesAVariableBecomesItsDefinition()
+    {
+        var text = "void On(int Lives) { Over = Lives <= 0; }";
+        var (service, analysis) = await Start(("Lives", "int Lives = 3;"), ("Over", "// Out of lives.\nbool Over = false;"), ("on Lives", text));
+        analysis.AssertClean();
+        var texts = await ApplyOnly(service, analysis, "on Lives", "reaction-to-definition");
+        Assert.Equal("// Out of lives.\nbool Over => Lives <= 0;\n", texts["Over"]);
+        Assert.False(texts.ContainsKey("on Lives"));
+        var after = Lang.Analyze(texts);
+        after.AssertClean();
+        Assert.True(after.HasEdge("Lives", "Over", EdgeKinds.Defines));
+    }
+
+    [Fact]
+    public async Task SeveralTriggersBecomeOneCombiningDefinition()
+    {
+        var text = "void On(int A, bool B)\n{\n    if (B) Sum = A;\n}\n";
+        var (service, analysis) = await Start(("A", "int A = 0;"), ("B", "bool B = false;"), ("Sum", "int Sum = 0;"), ("Both", text));
+        analysis.AssertDiagnostic(Codes.MixedTriggers, "Both");
+        var texts = await ApplyOnly(service, analysis, "Both", "combine-triggers");
+        Assert.Contains("(int A, bool B) AAndB => (A, B);", texts["AAndB"]);
+        var reaction = texts["on AAndB"];
+        Assert.Contains("void On((int A, bool B) AAndB)", reaction);
+        Assert.Contains("var (A, B) = AAndB;", reaction);
+        Lang.Analyze(texts).AssertNoErrors();
     }
 
     [Fact]
     public async Task EventFixTurnsAnEventIntoAVariableWithWrittenTriggers()
     {
         var (service, analysis) = await Start(("Hit", "record Hit(int Points);"), ("Hits", "Event<Hit> Hits;"), ("Score", "int Score = 0;"),
-            ("Fire", "void Fire(bool KeySpace) { if (KeySpace) Hits.Emit(new Hit(5)); }"),
-            ("Count", "void Count()\n{\n    foreach (var h in Hits)\n        Score += h.Points;\n}\n"));
+            ("on KeySpace", "void On(bool KeySpace) { if (KeySpace) Hits.Emit(new Hit(5)); }"),
+            ("Count", "void On()\n{\n    foreach (var h in Hits)\n        Score += h.Points;\n}\n"));
         analysis.AssertDiagnostic(Codes.EventRemoved, "Hits");
         var texts = await ApplyOnly(service, analysis, "Hits", "rp032-event:Hits");
         Assert.Equal("Hit Hits = default;", texts["Hits"]);
-        Assert.Contains("if (KeySpace) Hits = new Hit(5);", texts["Fire"]);
-        Assert.Contains("void Count(Written<Hit> Hits)", texts["Count"]);
-        Assert.Contains("var h = Hits.Value;", texts["Count"]);
-        Assert.Contains("Score += h.Points;", texts["Count"]);
+        Assert.Contains("if (KeySpace) Hits = new Hit(5);", texts["on KeySpace"]);
+        Assert.Contains("void On(Written<Hit> Hits)", texts["on Written Hits"]);   // named after its new key
+        Assert.Contains("var h = Hits.Value;", texts["on Written Hits"]);
+        Assert.Contains("Score += h.Points;", texts["on Written Hits"]);
         var after = Lang.Analyze(texts);
         after.AssertNoErrors();
-        Assert.True(after.HasEdge("Hits", "Count", EdgeKinds.OnSet));
-        Assert.True(after.HasEdge("Fire", "Hits", EdgeKinds.Write));
+        Assert.True(after.HasEdge("Hits", "on Written Hits", EdgeKinds.Trigger));
+        Assert.True(after.HasEdge("on KeySpace", "Hits", EdgeKinds.Write));
     }
 
     [Fact]
     public async Task PreviousFixRemovesARedundantPrevious()
     {
         var (service, analysis) = await Start(("Score", "int Score = 0;"), ("Lives", "int Lives = 3;"),
-            ("L", "void L(Written<float> DeltaTime) { Lives = Previous(Score) + 1; }"));
-        analysis.AssertDiagnostic(Codes.PreviousNotNeeded, "L");
-        var texts = await ApplyOnly(service, analysis, "L", "rp031-previous");
-        Assert.Equal("void L(Written<float> DeltaTime) { Lives = Score + 1; }", texts["L"]);
+            ("on Written DeltaTime", "void On(Written<float> DeltaTime) { Lives = Previous(Score) + 1; }"));
+        analysis.AssertDiagnostic(Codes.PreviousNotNeeded, "on Written DeltaTime");
+        var texts = await ApplyOnly(service, analysis, "on Written DeltaTime", "rp031-previous");
+        Assert.Equal("void On(Written<float> DeltaTime) { Lives = Score + 1; }", texts["on Written DeltaTime"]);
         AssertFixed(analysis, texts, Codes.PreviousNotNeeded);
     }
 
@@ -476,10 +551,10 @@ public class CodeActionTests
     public async Task PreviousFixRemovesAPreviousAttribute()
     {
         var (service, analysis) = await Start(("Position", Position), ("Velocity", Velocity),
-            ("Bounce", "void Bounce(Written<float> DeltaTime, [Previous] in Vector2 Position, ref Vector2 Velocity) { if (Position.X < 0) Velocity = -Velocity; }"));
-        analysis.AssertDiagnostic(Codes.PreviousNotNeeded, "Bounce");
-        var texts = await ApplyOnly(service, analysis, "Bounce", "rp031-previous");
-        Assert.Contains("Written<float> DeltaTime, in Vector2 Position", texts["Bounce"]);
+            (Bounce, "void On(Written<float> DeltaTime, [Previous] in Vector2 Position, ref Vector2 Velocity) { if (Position.X < 0) Velocity = -Velocity; }"));
+        analysis.AssertDiagnostic(Codes.PreviousNotNeeded, Bounce);
+        var texts = await ApplyOnly(service, analysis, Bounce, "rp031-previous");
+        Assert.Contains("Written<float> DeltaTime, in Vector2 Position", texts[Bounce]);
         AssertFixed(analysis, texts, Codes.PreviousNotNeeded);
     }
 
@@ -501,12 +576,12 @@ public class CodeActionTests
     [Fact]
     public async Task FileNameFixesRenameTheDeclarationOrTheFile()
     {
-        var (service, analysis) = await Start(("Points", "int Score = 0;"), ("Bump", "void Bump(Written<float> DeltaTime) { Score += 1; }"));
+        var (service, analysis) = await Start(("Points", "int Score = 0;"), (EachFrame, "void On(Written<float> DeltaTime) { Score += 1; }"));
         analysis.AssertDiagnostic(Codes.FileNameMismatch, "Points");
 
         var renamed = await ApplyOnly(service, analysis, "Points", "rp003-rename-declaration");
         Assert.Equal("int Points = 0;", renamed["Points"]);
-        Assert.Contains("Points += 1", renamed["Bump"]);
+        Assert.Contains("Points += 1", renamed[EachFrame]);
         AssertFixed(analysis, renamed, Codes.FileNameMismatch);
 
         var moved = await ApplyOnly(service, analysis, "Points", "rp003-rename-file");
@@ -546,62 +621,62 @@ public class CodeActionTests
     [Fact]
     public async Task UnknownNameFixChangesToTheClosestName()
     {
-        var (service, analysis) = await Start(("Score", "int Score = 0;"), ("Bump", "void Bump(Written<float> DeltaTime) { Scor = 1; }"));
+        var (service, analysis) = await Start(("Score", "int Score = 0;"), (EachFrame, "void On(Written<float> DeltaTime) { Scor = 1; }"));
         Assert.Contains(analysis.Diagnostics, d => d.Message.StartsWith("CS0103"));
-        var texts = await ApplyOnly(service, analysis, "Bump", "unknown-name:");
-        Assert.Equal("void Bump(Written<float> DeltaTime) { Score = 1; }", texts["Bump"]);
+        var texts = await ApplyOnly(service, analysis, EachFrame, "unknown-name:");
+        Assert.Equal("void On(Written<float> DeltaTime) { Score = 1; }", texts[EachFrame]);
         Lang.Analyze(texts).AssertClean();
     }
 
     [Fact]
     public async Task ExtractHelperPassesStateInAsParameters()
     {
-        var integrate = "void Integrate(Written<float> DeltaTime, ref Vector2 Position, in Vector2 Velocity)\n{\n    Position += Velocity * Time;\n}\n";
-        var (service, analysis) = await Start(("Position", Position), ("Velocity", Velocity), ("Integrate", integrate));
+        var integrate = "void On(Written<float> DeltaTime, ref Vector2 Position, in Vector2 Velocity)\n{\n    Position += Velocity * Time;\n}\n";
+        var (service, analysis) = await Start(("Position", Position), ("Velocity", Velocity), (Move, integrate));
         analysis.AssertClean();
         var start = SourceText.From(integrate).Lines.GetLinePosition(integrate.IndexOf("Velocity *", StringComparison.Ordinal));
         var end = SourceText.From(integrate).Lines.GetLinePosition(integrate.IndexOf(";", StringComparison.Ordinal));
         var selection = new LangRange(start.Line + 1, start.Character + 1, end.Line + 1, end.Character + 1);
-        var texts = await ApplyOnly(service, analysis, "Integrate", "extract-helper", "Step", selection);
+        var texts = await ApplyOnly(service, analysis, Move, "extract-helper", "Step", selection);
         Assert.Equal("Vector2 Step(Vector2 velocity, float time) => velocity * time;\n", texts["Step"]);
-        Assert.Contains("Position += Step(Velocity, Time);", texts["Integrate"]);
+        Assert.Contains("Position += Step(Velocity, Time);", texts[Move]);
         Lang.Analyze(texts).AssertClean();
     }
 
     [Fact]
     public async Task UseChaosKeysOnTheLoopVariableThePayloadAndTheWave()
     {
-        var split = "void Split(Entity e, Written<Hit> Hits)\n{\n    var spin = RandomFloat();\n    for (var i = 0; i < 2; i++)\n        Spin[e] = RandomRange(0, spin + Wave);\n}\n";
+        var split = "void On(Entity e, Written<Hit> Hits)\n{\n    var spin = RandomFloat();\n    for (var i = 0; i < 2; i++)\n        Spin[e] = RandomRange(0, spin + Wave);\n}\n";
         var (service, analysis) = await Start(("Hit", "record Hit(Entity Rock, Vector2 Where, int Size);"), ("Hits", "Component<Hit> Hits;"),
-            ("Spin", "Component<float> Spin;"), ("Wave", "int Wave = 0;"), ("Split", split));
+            ("Spin", "Component<float> Spin;"), ("Wave", "int Wave = 0;"), (Split, split));
         Assert.Equal(2, analysis.Diagnostics.Count(d => d.Code == Codes.Randomness));
-        var actions = await service.CodeActionsAsync(new LangRequest("Split", split), Whole);
+        var actions = await service.CodeActionsAsync(new LangRequest(Split, split), Whole);
         Assert.All(actions.Where(a => a.DiagnosticCode == Codes.Randomness), a => Assert.True(a.IsPreferred));
 
-        var texts = await ApplyOnly(service, analysis, "Split", "rp023-chaos:", range: new LangRange(3, 1, 3, 40));
-        Assert.Contains("var spin = Chaos(Hits.Value.Where, Hits.Value.Size, Wave, 1);", texts["Split"]); // never Rock or e: entity ids shift
-        var request = new LangRequest("Split", texts["Split"]);
+        var texts = await ApplyOnly(service, analysis, Split, "rp023-chaos:", range: new LangRange(3, 1, 3, 40));
+        Assert.Contains("var spin = Chaos(Hits.Value.Where, Hits.Value.Size, Wave, 1);", texts[Split]); // never Rock or e: entity ids shift
+        var request = new LangRequest(Split, texts[Split]);
         var second = (await service.CodeActionsAsync(request, Whole)).Single(a => a.Id.StartsWith("rp023-chaos:", StringComparison.Ordinal));
         var result = await service.ApplyCodeActionAsync(request, Whole, second.Id, null);
-        var final = Lang.ApplyEdits(texts["Split"], result.Edits);
+        var final = Lang.ApplyEdits(texts[Split], result.Edits);
         Assert.Contains("Spin[e] = ChaosRange(0, spin + Wave, i, Hits.Value.Where, Hits.Value.Size, 2);", final);
-        texts["Split"] = final;
+        texts[Split] = final;
         AssertFixed(analysis, texts, Codes.Randomness);
     }
 
     [Fact]
     public async Task UseChaosFallsBackToFrameCount()
     {
-        var (service, analysis) = await Start(("X", "float X = 0;"), ("Roll", "void Roll(Written<float> DeltaTime) { X = RandomFloat(); }"));
-        var texts = await ApplyOnly(service, analysis, "Roll", "rp023-chaos:");
-        Assert.Equal("void Roll(Written<float> DeltaTime) { X = Chaos(FrameCount, 1); }", texts["Roll"]);
+        var (service, analysis) = await Start(("X", "float X = 0;"), (EachFrame, "void On(Written<float> DeltaTime) { X = RandomFloat(); }"));
+        var texts = await ApplyOnly(service, analysis, EachFrame, "rp023-chaos:");
+        Assert.Equal("void On(Written<float> DeltaTime) { X = Chaos(FrameCount, 1); }", texts[EachFrame]);
         AssertFixed(analysis, texts, Codes.Randomness);
     }
 
     [Fact]
     public async Task SortedFixSwitchesALocalCollection()
     {
-        var count = "void Tally()\n{\n    var names = ImmutableHashSet.Create(\"b\", \"a\");\n    foreach (var n in names) Total += n.Length;\n}\n";
+        var count = "void On()\n{\n    var names = ImmutableHashSet.Create(\"b\", \"a\");\n    foreach (var n in names) Total += n.Length;\n}\n";
         var (service, analysis) = await Start(("Total", "int Total = 0;"), ("Tally", count));
         analysis.AssertDiagnostic(Codes.UnstableOrder, "Tally");
         var texts = await ApplyOnly(service, analysis, "Tally", "rp024-sorted");
@@ -613,9 +688,9 @@ public class CodeActionTests
     public async Task SortedFixSwitchesAGlobalInItsOwnFragment()
     {
         var (service, analysis) = await Start(("Names", "ImmutableDictionary<string, int> Names = ImmutableDictionary<string, int>.Empty;"),
-            ("Total", "int Total = 0;"), ("Tally", "void Tally(Written<float> DeltaTime) { foreach (var k in Names.Keys) Total += k.Length; }"));
-        analysis.AssertDiagnostic(Codes.UnstableOrder, "Tally");
-        var texts = await ApplyOnly(service, analysis, "Tally", "rp024-sorted");
+            ("Total", "int Total = 0;"), (EachFrame, "void On(Written<float> DeltaTime) { foreach (var k in Names.Keys) Total += k.Length; }"));
+        analysis.AssertDiagnostic(Codes.UnstableOrder, EachFrame);
+        var texts = await ApplyOnly(service, analysis, EachFrame, "rp024-sorted");
         Assert.Equal("ImmutableSortedDictionary<string, int> Names = ImmutableSortedDictionary<string, int>.Empty;", texts["Names"]);
         AssertFixed(analysis, texts, Codes.UnstableOrder);
     }

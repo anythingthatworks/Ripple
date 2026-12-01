@@ -7,8 +7,28 @@ namespace Ripple.Tests;
 /// <summary>Builds small in-memory Ripple programs for tests. Fragment names are inferred from the declarations.</summary>
 public static class Fixture
 {
-    public static ProgramSource Source(params string[] fragments) =>
-        ProgramSource.FromFragments(fragments.Select(f => KeyValuePair.Create(NameOf(f), f)));
+    /// <summary>
+    /// A program from fragment texts, each named as the analyzer expects (REACTIONS_SPEC 10): a reaction after its key, a
+    /// definition part after its variable and entity set, anything else after its declaration.
+    /// </summary>
+    public static ProgramSource Source(params string[] fragments)
+    {
+        var names = new List<string>();
+        foreach (var f in fragments)
+        {
+            var name = NameOf(f);
+            while (names.Contains(name)) name += "_";
+            names.Add(name);
+        }
+        var first = Analyzer.Analyze(ProgramSource.FromFragments(names.Zip(fragments, KeyValuePair.Create)));
+        var renamed = new List<string>();
+        foreach (var name in names)
+        {
+            var expected = first.ExpectedFragmentNames.GetValueOrDefault(name, name);
+            renamed.Add(renamed.Contains(expected) || names.Contains(expected) && expected != name ? name : expected);
+        }
+        return ProgramSource.FromFragments(renamed.Zip(fragments, KeyValuePair.Create));
+    }
 
     public static ProgramAnalysis Analyze(params string[] fragments) => Analyzer.Analyze(Source(fragments));
 

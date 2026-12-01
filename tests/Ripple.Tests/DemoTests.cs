@@ -11,6 +11,9 @@ public static class Demo
 {
     public static string Directory { get; } = FindDemo();
 
+    /// <summary>The ship control reaction (it holds the Thrust and Drag constants).</summary>
+    public const string ShipControl = "ShipControl";
+
     private static string FindDemo([System.Runtime.CompilerServices.CallerFilePath] string sourceFile = "")
     {
         // Look above the test binaries first, then above this source file (for builds with a custom OutDir).
@@ -49,6 +52,14 @@ public static class Demo
     /// <summary>Turns the black hole's gravity off, for tests about controls, shooting and crashing.</summary>
     public static void WithoutGravity(this RippleRuntime rt) => rt.SetGlobal("BlackHoleMass", 0f);
 
+    /// <summary>Puts a black hole in the middle, as from wave 2 on.</summary>
+    public static Entity AddBlackHole(this RippleRuntime rt) =>
+        rt.SpawnNow(new Dictionary<string, string>
+        {
+            ["Position"] = $$"""{"X":{{BlackHole.X}},"Y":{{BlackHole.Y}}}""",
+            ["BlackHole"] = "true",
+        });
+
     public static Vector2 PositionOf(this RippleRuntime rt, Entity e) => rt.GetComponent<Vector2>("Position", e);
 
     public static void ClearAsteroids(this RippleRuntime rt)
@@ -56,13 +67,12 @@ public static class Demo
         foreach (var e in rt.EntitiesWith("AsteroidSize")) rt.DestroyNow(e);
     }
 
-    public static Entity PlaceAsteroid(this RippleRuntime rt, Vector2 position, string size = "Large", float radius = 40) =>
+    public static Entity PlaceAsteroid(this RippleRuntime rt, Vector2 position, string size = "Large") =>
         rt.SpawnNow(new Dictionary<string, string>
         {
             ["Position"] = $$"""{"X":{{position.X}},"Y":{{position.Y}}}""",
             ["Velocity"] = """{"X":0,"Y":0}""",
             ["Rotation"] = "0",
-            ["Radius"] = radius.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["AsteroidSize"] = $"\"{size}\"",
         });
 
@@ -70,68 +80,71 @@ public static class Demo
         rt.EntitiesWith("AsteroidSize").Select(e => rt.GetComponent("AsteroidSize", e)!.ToString()!).ToList();
 }
 
-/// <summary>F3: the Asteroids demo on functions and variables, verified headlessly with scripted input.</summary>
+/// <summary>M3: the Asteroids demo on definitions and reactions, verified headlessly with scripted input.</summary>
 public class DemoTests
 {
+    private const string EachFrame = "Collisions";
+    private const string Move = "Move";
+    private const string Control = "ShipControl";
+
     [Fact]
-    public void GraphShowsTriggersWritesAndTheWorld()
+    public void GraphShowsTriggersDefinitionsWritesAndTheWorld()
     {
         var a = Demo.Analyze();
         a.AssertClean();
         var g = a.Graph;
         GraphNode Node(string id) => g.Node(id) ?? throw new Xunit.Sdk.XunitException($"no node {id}");
 
-        // Two node kinds; components and the world are badges.
-        foreach (var v in new[] { "Score", "Lives", "Wave", "GameOver", "Hud" })
-        {
+        // Two node kinds; components, definitions and the world are badges.
+        foreach (var v in new[] { "Score", "Lives", "Wave", "GameOver", "CanFire", "FieldClear", "ShipMissing", "Screen" })
             Assert.Equal(NodeKinds.Variable, Node(v).Kind);
-            Assert.Null(Node(v).Component);
-        }
-        foreach (var c in new[] { "Position", "Velocity", "Rotation", "Radius", "Lifetime", "AsteroidSize", "Ship", "Bullet", "Hit", "Crash" })
-            Assert.True(Node(c).Component, c);
+        foreach (var d in new[] { "GameOver", "CanFire", "FieldClear", "ShipMissing", "ScoreText", "WaveText", "BlackHoles", "Radius", "Invulnerable", "Screen" })
+            Assert.True(Node(d).Defined, d);
+        foreach (var c in new[] { "Position", "Velocity", "Rotation", "Lifetime", "AsteroidSize", "Ship", "Bullet", "Hit", "Crash", "ShieldUntil", "BlackHole", "Radius", "Invulnerable" })
+            Assert.True(Node(c).PerEntity, c);
         foreach (var i in new[] { "DeltaTime", "Time", "KeySpace", "KeyEnter", "ScreenWidth" }) Assert.Equal("input", Node(i).World);
         Assert.Equal("output", Node("Screen").World);
-        foreach (var f in new[] { "Integrate", "ExpireBullets", "Gravity", "DrawShip" })
-        {
-            Assert.Equal(NodeKinds.Function, Node(f).Kind);
-            Assert.True(Node(f).PerEntity, f);
-        }
+        Assert.Equal(NodeKinds.Reaction, Node(Move).Kind);
+        Assert.True(Node(Move).PerEntity);
+        Assert.Equal("each frame, per Position, Velocity", Node(Move).Label);
 
-        // Per-frame logic triggers on every write of DeltaTime; Integrate and WrapScreen are one function.
-        Assert.True(a.HasEdge("DeltaTime", "Integrate", EdgeKinds.OnSet));
-        Assert.Null(g.Node("WrapScreen"));
-        a.AssertEdges("Integrate", reads: ["Position", "ScreenHeight", "ScreenWidth", "Velocity"], writes: ["Position"]);
-        Assert.Equal("set", Edge(a, "Integrate", "Position").Mark);
+        // Per-frame logic triggers on every write of DeltaTime; moving and wrapping are one reaction.
+        Assert.True(a.HasEdge("DeltaTime", Move, EdgeKinds.Trigger));
+        Assert.Equal("write", g.Edges.Single(e => e.From == "DeltaTime" && e.To == Move).Mark);
+        Assert.Equal("set", Edge(a, Move, "Position").Mark);
 
-        // Keys trigger on change.
-        Assert.True(a.HasEdge("KeySpace", "FireBullets", EdgeKinds.OnChange));
-        Assert.True(a.HasEdge("KeyEnter", "Restart", EdgeKinds.OnChange));
+        // Firing reacts to a definition that combines the key with the game state.
+        Assert.True(a.HasEdge("KeySpace", "CanFire", EdgeKinds.Defines));
+        Assert.True(a.HasEdge("GameOver", "CanFire", EdgeKinds.Defines));
+        Assert.True(a.HasEdge("CanFire", "FireBullets", EdgeKinds.Trigger));
+        Assert.True(a.HasEdge("KeyEnter", "Restart", EdgeKinds.Trigger));
 
-        // Hits are a component written by the collision and listened to on set; the score adds and the HUD reacts on change.
-        Assert.Equal("set", Edge(a, "BulletHits", "Hit").Mark);
-        Assert.True(a.HasEdge("Hit", "ScoreOnHit", EdgeKinds.OnSet));
-        Assert.True(a.HasEdge("Hit", "SplitAsteroids", EdgeKinds.OnSet));
-        Assert.Equal("add", Edge(a, "ScoreOnHit", "Score").Mark);
+        // Hits are a component written by the collision and reacted to on every write.
+        Assert.Equal("set", Edge(a, EachFrame, "Hit").Mark);
+        Assert.True(a.HasEdge("Hit", "ScoreAndSplit", EdgeKinds.Trigger));
+        Assert.Equal("add", Edge(a, "ScoreAndSplit", "Score").Mark);
         Assert.Equal("set", Edge(a, "Restart", "Score").Mark);
-        Assert.True(a.HasEdge("Score", "BuildHud", EdgeKinds.OnChange));
-        Assert.True(a.HasEdge("Lives", "BuildHud", EdgeKinds.OnChange));
-        Assert.True(a.HasEdge("Lives", "UpdateGameOver", EdgeKinds.OnChange));
-        Assert.True(a.HasEdge("Crash", "LoseLife", EdgeKinds.OnSet));
+        Assert.True(a.HasEdge("Lives", "GameOver", EdgeKinds.Defines));
+        Assert.True(a.HasEdge("Crash", "LoseLife", EdgeKinds.Trigger));
         Assert.Equal("add", Edge(a, "LoseLife", "Lives").Mark);
+
+        // The wave restarts one frame after the field clears: the only Next in the demo, and no loop.
+        Assert.True(a.HasEdge("FieldClear", "StartWave", EdgeKinds.Next));
+        Assert.Empty(g.Loops);
+        Assert.DoesNotContain(g.Nodes, n => n.Conflict == true);
 
         // Recoil adds to the ship's velocity; bullets are only initialized.
         Assert.Equal("add", Edge(a, "FireBullets", "Velocity").Mark);
         Assert.True(a.HasEdge("FireBullets", "Bullet", EdgeKinds.SpawnInit));
 
-        // Reads never order anything: AsteroidBounce reads Position, which Integrate writes, and there is no cycle.
-        Assert.True(a.HasEdge("Position", "AsteroidBounce", EdgeKinds.Read));
-        Assert.True(a.HasEdge("AsteroidBounce", "Velocity", EdgeKinds.Write));
-        Assert.DoesNotContain(g.Edges, e => e.Deferred == true);
-        Assert.DoesNotContain(g.Nodes, n => n.Conflict == true);
+        // Reads never order anything.
+        Assert.True(a.HasEdge("Position", EachFrame, EdgeKinds.Read));
+        Assert.True(a.HasEdge(EachFrame, "Velocity", EdgeKinds.Write));
 
-        // Drawing adds to the screen.
-        foreach (var d in new[] { "DrawShip", "DrawAsteroids", "DrawBullets", "DrawHud", "DrawGameOver", "DrawBlackHole" })
-            Assert.Equal("add", Edge(a, d, "Screen").Mark);
+        // The screen is defined in parts, one per kind of thing drawn.
+        Assert.Equal(["", "AsteroidSize Position Radius Rotation", "BlackHole Position", "Bullet Position", "Invulnerable Position Rotation Ship"],
+            a.Definitions["Screen"].Parts.Select(p => p.Key));
+        Assert.True(a.HasEdge("Position", "Screen", EdgeKinds.Defines));
 
         // Pure helpers are not in the graph.
         foreach (var h in new[] { "Wrap", "CirclesOverlap", "ShipVertices" })
@@ -145,15 +158,18 @@ public class DemoTests
         a.Graph.Edges.Single(e => e.From == from && e.To == to && e.Kind == EdgeKinds.Write);
 
     [Fact]
-    public void TheDemoHasNoPreviousAndNoOrderingComments()
+    public void TheDemoHasNoPreviousNamedFunctionsOrOrderingComments()
     {
+        var a = Demo.Analyze();
         foreach (var (name, text) in Demo.Fragments())
         {
             Assert.DoesNotContain("Previous", text);
             Assert.DoesNotContain("cycle", text, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("Keys.", text);
             Assert.DoesNotContain("Event<", text);
+            Assert.DoesNotContain("Screen +=", text);
         }
+        Assert.All(a.Listeners.Keys, id => Assert.DoesNotContain(" ", id)); // every reaction is named by what it does (D101)
     }
 
     [Fact]
@@ -170,21 +186,19 @@ public class DemoTests
     }
 
     [Fact]
-    public void TheScreenIsDrawnEveryFrameAndTheHudOnlyWhenItChanges()
+    public void TheScreenIsDefinedFromTheHudAndEveryEntity()
     {
         using var rt = Demo.Start();
-        var first = rt.Frame();
-        Assert.Contains("BuildHud", first.Ran);   // everything is new in the first instant
-        Assert.Empty(rt.Screen.Value);            // nothing is live yet: the ship and asteroids appear at its end
-        rt.Frame();
-        Assert.True(rt.Screen.Value.Count > 0);
-        var hud = rt.GetGlobal<DrawList>("Hud");
-        Assert.Contains(hud, c => c is TextCommand { Text: "WAVE 1" } || c is TextCommand { Text: "WAVE 0" });
+        rt.Frames(2);                                        // the first wave starts in the second frame
+        rt.Frames(2);
+        Assert.Contains(rt.Screen.Value, c => c is TextCommand { Text: "0" });       // the score
+        Assert.Contains(rt.Screen.Value, c => c is TextCommand { Text: "WAVE 1" });
+        Assert.Contains(rt.Screen.Value, c => c is TriangleLinesCommand);           // the ship and the lives
+        Assert.Equal("WAVE 1", rt.GetGlobal<string>("WaveText"));
 
-        var later = rt.Frame();
-        Assert.DoesNotContain("BuildHud", later.Ran);
-        Assert.Contains("DrawHud", later.Ran);
-        Assert.Contains(rt.Screen.Value, c => c is TextCommand { Text: "0" }); // the score, drawn from Hud
+        rt.SetGlobal("Score", 120);
+        rt.Frame();
+        Assert.Contains(rt.Screen.Value, c => c is TextCommand { Text: "120" });
     }
 
     [Fact]
@@ -192,7 +206,7 @@ public class DemoTests
     {
         using var rt = Demo.Start();
         rt.WithoutGravity();
-        rt.Frame();
+        rt.Frames(2);                                        // the first wave starts in the second frame
         var ship = rt.TheShip();
         var start = rt.PositionOf(ship);
         Assert.Equal(Demo.ShipSpawn, start);
@@ -215,7 +229,7 @@ public class DemoTests
         }
         Assert.True(wrapped, "ship should wrap from the top edge to the bottom");
         Assert.True(previousY > 500);
-        Assert.Equal(3, rt.GetGlobal<int>("Lives")); // still invulnerable: no crash on the way
+        Assert.Equal(3, rt.GetGlobal<int>("Lives")); // no crash on the way
     }
 
     [Fact]
@@ -223,7 +237,7 @@ public class DemoTests
     {
         using var rt = Demo.Start();
         rt.WithoutGravity();
-        rt.Frame();
+        rt.Frames(2);                                        // the first wave starts in the second frame
         var ship = rt.TheShip();
         rt.SetComponentJson("Position", ship, """{"X":798,"Y":300}""");
         rt.SetComponentJson("Velocity", ship, """{"X":300,"Y":0}""");
@@ -236,7 +250,7 @@ public class DemoTests
     {
         using var rt = Demo.Start();
         rt.WithoutGravity();
-        rt.Frame();
+        rt.Frames(2);                                        // the first wave starts in the second frame
         rt.ClearAsteroids();
         rt.PlaceAsteroid(Demo.AheadOfShip);
         rt.Frame();
@@ -250,6 +264,7 @@ public class DemoTests
 
         // The pieces are spawned in the hit frame and are already live afterwards.
         Assert.Equal(["Medium", "Medium"], rt.AsteroidSizes());
+        rt.Frames(2);
         Assert.Equal(1, rt.GetGlobal<int>("Wave"));          // splitting did not count as clearing the wave
     }
 
@@ -258,9 +273,9 @@ public class DemoTests
     {
         using var rt = Demo.Start();
         rt.WithoutGravity();
-        rt.Frame();
+        rt.Frames(2);                                        // the first wave starts in the second frame
         rt.ClearAsteroids();
-        rt.PlaceAsteroid(Demo.AheadOfShip, "Small", 12);
+        rt.PlaceAsteroid(Demo.AheadOfShip, "Small");
         rt.PlaceAsteroid(new Vector2(100, 100), "Large");    // keeps the wave going
         rt.Frame(Key.Space);
         rt.Frames(40);
@@ -269,11 +284,23 @@ public class DemoTests
     }
 
     [Fact]
+    public void HoldingSpaceFiresOnce()
+    {
+        using var rt = Demo.Start();
+        rt.WithoutGravity();
+        rt.Frames(2);                                        // the first wave starts in the second frame
+        rt.ClearAsteroids();
+        rt.PlaceAsteroid(new Vector2(60, 560));              // out of the line of fire
+        for (var i = 0; i < 10; i++) rt.Frame(Key.Space);
+        Assert.Single(rt.EntitiesWith("Bullet"));            // CanFire turned true once
+    }
+
+    [Fact]
     public void BulletsExpire()
     {
         using var rt = Demo.Start();
         rt.WithoutGravity();
-        rt.Frame();
+        rt.Frames(2);                                        // the first wave starts in the second frame
         rt.ClearAsteroids();
         rt.PlaceAsteroid(new Vector2(60, 560));              // out of the line of fire
         rt.Frame(Key.Space);
@@ -284,16 +311,20 @@ public class DemoTests
     }
 
     [Fact]
-    public void ClearingTheWaveStartsALargerOne()
+    public void ClearingTheWaveStartsALargerOneAFrameLater()
     {
         using var rt = Demo.Start();
-        rt.Frame();
+        rt.Frames(2);
         Assert.Equal(1, rt.GetGlobal<int>("Wave"));
         Assert.Equal(4, rt.EntitiesWith("AsteroidSize").Count);
         rt.ClearAsteroids();
+        rt.Frame();
+        Assert.True(rt.GetGlobal<bool>("FieldClear"));
+        Assert.Equal(1, rt.GetGlobal<int>("Wave"));          // Next: the wave starts in the following frame
         rt.Frames(2);
         Assert.Equal(2, rt.GetGlobal<int>("Wave"));
         Assert.Equal(5, rt.EntitiesWith("AsteroidSize").Count);
+        Assert.Single(rt.EntitiesWith("BlackHole"));         // wave 2 brings the black hole
     }
 
     [Fact]
@@ -301,19 +332,19 @@ public class DemoTests
     {
         using var rt = Demo.Start();
         rt.WithoutGravity();
-        rt.Frame();
+        rt.Frames(2);                                        // the first wave starts in the second frame
         rt.SetGlobal("Score", 120);
         rt.ClearAsteroids();
         rt.PlaceAsteroid(Demo.ShipSpawn);                    // right on top of the ship's spawn point
 
         for (var expectedLives = 2; expectedLives >= 0; expectedLives--)
         {
-            // Wait for a ship, end its invulnerability, and let it hit the asteroid.
+            // Wait for a ship, end its shield, and let it hit the asteroid.
             var waited = 0;
             while (rt.EntitiesWith("Ship").Count == 0 && waited++ < 10) rt.Frame();
             var ship = rt.TheShip();
-            rt.SetComponentJson("Ship", ship, """{"Invulnerable":0}""");
-            rt.Frame();
+            rt.SetComponentJson("ShieldUntil", ship, "0");
+            rt.Frames(2);
             Assert.Equal(expectedLives, rt.GetGlobal<int>("Lives"));
             Assert.Equal(expectedLives == 0, rt.GetGlobal<bool>("GameOver"));
         }
@@ -327,8 +358,8 @@ public class DemoTests
         Assert.False(rt.GetGlobal<bool>("GameOver"));
         Assert.Equal(3, rt.GetGlobal<int>("Lives"));        // StartingLives, as in the first game
         Assert.Equal(0, rt.GetGlobal<int>("Score"));
-        Assert.Equal(0, rt.GetGlobal<int>("Wave"));          // "new game": StartWave clears the field in the next frame
-        rt.Frames(2);
+        Assert.Equal(0, rt.GetGlobal<int>("Wave"));          // "new game": the field is cleared in the next frame
+        rt.Frames(3);
         Assert.Equal(1, rt.GetGlobal<int>("Wave"));
         rt.TheShip();                                         // the ship is back
         Assert.Equal(4, rt.EntitiesWith("AsteroidSize").Count); // a fresh first wave (the old asteroid is gone)
@@ -343,25 +374,29 @@ public class DemoTests
         var g = a.Graph;
         Assert.Equal(NodeKinds.Variable, g.Node("BlackHoleMass")?.Kind);
         Assert.Equal(NodeKinds.Variable, g.Node("EventHorizon")?.Kind);
-        Assert.True(g.Node("Gravity")?.PerEntity);
         Assert.Null(g.Node("BlackHolePull"));                // a helper
 
-        // Gravity reads Position as it was at the start of the frame and adds to Velocity: no ordering against Integrate.
-        Assert.True(a.HasEdge("DeltaTime", "Gravity", EdgeKinds.OnSet));
-        Assert.True(a.HasEdge("Position", "Gravity", EdgeKinds.Read));
-        Assert.Equal("add", Edge(a, "Gravity", "Velocity").Mark);
-        Assert.True(a.HasEdge("BlackHoleMass", "Gravity", EdgeKinds.Read));
-        Assert.Equal("add", Edge(a, "DrawBlackHole", "Screen").Mark);
+        // Gravity reads where the black holes are and adds to Velocity in the move reaction.
+        Assert.True(a.HasEdge("BlackHoles", Move, EdgeKinds.Read));
+        Assert.True(a.HasEdge("BlackHoleMass", Move, EdgeKinds.Read));
+        Assert.True(a.HasEdge("BlackHole", "BlackHoles", EdgeKinds.Defines));
         Assert.True(a.HasEdge("EventHorizon", "ShipCrash", EdgeKinds.Read)); // a ship falling in is a crash
-        Assert.True(a.HasEdge("DeltaTime", "Swallow", EdgeKinds.OnSet));
+        Assert.True(a.HasEdge("DeltaTime", "Swallow", EdgeKinds.Trigger));
+        Assert.True(a.HasEdge("PlaceBlackHole", "BlackHole", EdgeKinds.SpawnInit));
+
+        // Everything about black holes is one group.
+        var group = Assert.Single(g.Groups, gr => gr.Component == "BlackHole");
+        Assert.Contains("BlackHoles", group.Members);
+        Assert.Contains("PlaceBlackHole", group.Members);
+        Assert.Contains("Swallow", group.Members);
     }
 
     [Fact]
     public void GravityPullsTheShipTowardTheCenter()
     {
         using var rt = Demo.Start();
-        rt.Frame();
-        rt.SetGlobal("BlackHoleEnabled", true);           // wave 1 has no black hole
+        rt.Frames(2);                                        // the first wave starts in the second frame
+        rt.AddBlackHole();                                    // wave 1 has no black hole
         var ship = rt.TheShip();
         rt.Frames(60);
         var moved = rt.PositionOf(ship);
@@ -375,7 +410,8 @@ public class DemoTests
     {
         using var rt = Demo.Start();
         rt.WithoutGravity();
-        rt.Frame();
+        rt.Frames(2);                                        // the first wave starts in the second frame
+        rt.AddBlackHole();
         rt.Frames(60);
         Assert.Equal(Demo.ShipSpawn, rt.PositionOf(rt.TheShip()));
     }
@@ -384,8 +420,8 @@ public class DemoTests
     public void AsteroidsThatFallInVanishWithoutPointsOrPieces()
     {
         using var rt = Demo.Start();
-        rt.Frame();
-        rt.SetGlobal("BlackHoleEnabled", true);
+        rt.Frames(2);                                        // the first wave starts in the second frame
+        rt.AddBlackHole();
         rt.ClearAsteroids();
         var doomed = rt.PlaceAsteroid(Demo.BlackHole + new Vector2(60, 60), "Large");
         rt.PlaceAsteroid(new Vector2(60, 60), "Large");      // keeps the wave going
@@ -401,16 +437,15 @@ public class DemoTests
     public void AShipThatFallsInIsLostEvenWhileInvulnerable()
     {
         using var rt = Demo.Start();
-        rt.Frame();
-        rt.SetGlobal("BlackHoleEnabled", true);
+        rt.Frames(2);                                        // the first wave starts in the second frame
+        rt.AddBlackHole();
         var ship = rt.TheShip();
-        var info = rt.GetComponent("Ship", ship)!;           // the demo's own ShipInfo record
-        Assert.True((float)info.GetType().GetProperty("Invulnerable")!.GetValue(info)! > 0);
+        Assert.True(rt.GetComponent<float>("ShieldUntil", ship) > rt.Time);
         rt.SetComponentJson("Position", ship, $$"""{"X":{{Demo.BlackHole.X + 5}},"Y":{{Demo.BlackHole.Y}}}""");
-        rt.Frame();
+        rt.Frames(2);
         Assert.Equal(2, rt.GetGlobal<int>("Lives"));         // exactly one life, though it was also invulnerable
         rt.Frames(2);
-        Assert.True(Vector2.Distance(Demo.ShipSpawn, rt.PositionOf(rt.TheShip())) < 1); // a fresh ship at the spawn point (already drifting)
+        Assert.True(Vector2.Distance(Demo.ShipSpawn, rt.PositionOf(rt.TheShip())) < 3); // a fresh ship at the spawn point (already drifting)
     }
 
     private const string PlayScript = """

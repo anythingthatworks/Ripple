@@ -90,17 +90,33 @@ public sealed partial class RippleRuntime : IWriteSink
     private int _invocation = -1;
     private int _startHappenings;
 
+    /// <summary>Variables written, changed or delivered this instant: definitions that read one are recomputed.</summary>
+    private readonly HashSet<string> _dirty = new(StringComparer.Ordinal);
+
+    /// <summary>The keys written this instant, by variable (for enumerating a table's settled entries).</summary>
+    private readonly Dictionary<string, List<WriteKey>> _writtenKeys = new(StringComparer.Ordinal);
+
+    /// <summary>Definitions recomputed this instant, in order (for the trace).</summary>
+    private readonly List<string> _recomputed = [];
+
+    /// <summary>True while a definition is evaluated: reads see settled values (REACTIONS_SPEC 3.2).</summary>
+    private bool _readSettled;
+
+    /// <summary>The writer of a definition's value in traces.</summary>
+    public const string DefinitionWriter = "$definition";
+
     /// <summary>Variables whose settled value something cares about (an on-change trigger or a read), plus the outputs.</summary>
     private HashSet<string> _settledUsed = new(StringComparer.Ordinal);
 
     /// <summary>Input variables some function triggers on: only their writes are recorded as happenings.</summary>
     private HashSet<string> _triggeredInputs = new(StringComparer.Ordinal);
 
-    private const string World = "$world", Init = "$init", Spawned = "$spawn", Host = "$host";
+    private const string World = "$world", Init = "$init", Spawned = "$spawn", Host = "$host", Structure = "$structure";
 
     private void PrepareSchedule(ProgramAnalysis analysis)
     {
         _settledUsed = new HashSet<string>(BuiltinNames.Outputs.Keys, StringComparer.Ordinal);
+        foreach (var d in analysis.Definitions.Values) _settledUsed.UnionWith(d.Reads);
         foreach (var f in analysis.Listeners.Values)
         {
             _settledUsed.UnionWith(f.Reads);
@@ -126,8 +142,12 @@ public sealed partial class RippleRuntime : IWriteSink
         foreach (var p in delivered) Deliver(p);
         _startHappenings = _happenings.Count;
 
-        // 2. Run.
-        foreach (var s in _schedule) RunFunction(s);
+        // 2. Run: reactions, and definitions as what they read settles (REACTIONS_SPEC 5).
+        foreach (var step in _steps)
+        {
+            if (step is Scheduled s) RunFunction(s);
+            else RunDefinition((DefinitionStep)step);
+        }
 
         // 3–4. Settle and commit.
         var changed = new HashSet<string>(StringComparer.Ordinal);
@@ -155,11 +175,16 @@ public sealed partial class RippleRuntime : IWriteSink
 
         // 6. Structure.
         var endStart = Stopwatch.GetTimestamp();
-        foreach (var s in State.ApplyStructuralChanges())
+        var spawned = State.ApplyStructuralChanges();
+        foreach (var s in spawned)
         {
             next.Add(new PendingTrigger(s.Component, s.Entity, null, s.Value, Spawned, Write: true, Change: true));
             changed.Add(s.Component);
         }
+        UpdateDefinitionDomains(next, changed, spawned.Select(s => s.Component).Concat(State.LastMembershipChanged));
+        // Tables that lost entries: what reads them (a count, a loop) is recomputed next instant.
+        foreach (var name in State.LastMembershipChanged)
+            next.Add(new PendingTrigger(name, null, null, null, Structure, Write: false, Change: false));
         if (State.LastSpawned > 0 || State.LastDestroyed > 0)
         {
             changed.Add(BuiltinNames.Entities);
@@ -193,6 +218,7 @@ public sealed partial class RippleRuntime : IWriteSink
                 Settled = settled!,
                 Conflicts = conflicts,
                 Delivered = delivered,
+                Definitions = _recomputed.ToList(),
             };
         }
 
@@ -216,6 +242,11 @@ public sealed partial class RippleRuntime : IWriteSink
         _invocationTraces = Tracing ? [] : null;
         _writer = null;
         _invocation = -1;
+        _dirty.Clear();
+        _writtenKeys.Clear();
+        _recomputed.Clear();
+        _definitionDepth.Clear();
+        _readSettled = false;
     }
 
     /// <summary>The world's writes (TRIGGERS_SPEC 4): time and keys every instant; the rest in the first instant.</summary>
@@ -244,11 +275,17 @@ public sealed partial class RippleRuntime : IWriteSink
             WriteInput("ScreenWidth", 0, ScreenWidth);
             WriteInput("ScreenHeight", 0, ScreenHeight);
             WriteInput("RunSeed", 0L, RunSeed);
-            // Every global's initializer counts as a write and a change (3.2).
+            // Every global's initializer counts as a write and a change, and every definition as a change (3.4).
             foreach (var (name, slot) in State.Globals)
             {
-                AddHappening(new Happening(_happenings.Count, Init, name, null, null, slot.Cell.Committed));
+                if (!Analysis.Definitions.ContainsKey(name)) AddHappening(new Happening(_happenings.Count, Init, name, null, null, slot.Cell.Committed));
                 _forced.TryAdd(new WriteKey(name, null), null);
+                _dirty.Add(name);
+            }
+            foreach (var d in Analysis.Definitions.Values.Where(d => !d.PerEntity))
+            {
+                _forced.TryAdd(new WriteKey(d.Variable, null), null);
+                _dirty.Add(d.Variable);
             }
         }
         else
@@ -258,14 +295,12 @@ public sealed partial class RippleRuntime : IWriteSink
             _inputs["ScreenHeight"] = (ScreenHeight, ScreenHeight);
             _inputs["RunSeed"] = (RunSeed, RunSeed);
         }
-
-        Screen.Committed = DrawList.Empty;
-        Screen.ClearOwn();
     }
 
     private void WriteInput(string name, object? old, object? value)
     {
         _inputs[name] = (old, value);
+        if (!Equals(old, value)) _dirty.Add(name);
         if (_triggeredInputs.Contains(name)) AddHappening(new Happening(_happenings.Count, World, name, null, old, value));
     }
 
@@ -277,6 +312,8 @@ public sealed partial class RippleRuntime : IWriteSink
             list.Add(p);
             return;
         }
+        _dirty.Add(p.Variable);
+        if (p.Writer == Structure) return; // only marks what reads the table for recomputing
         if (p.Write) AddHappening(new Happening(_happenings.Count, p.Writer, p.Variable, p.Entity, p.Old, p.New));
         if (p.Change) _forced.TryAdd(new WriteKey(p.Variable, p.Entity), p.Old);
     }
@@ -304,12 +341,12 @@ public sealed partial class RippleRuntime : IWriteSink
         var happenings = _happeningsOf.TryGetValue(t.Variable, out var all) ? all : [];
         if (t.Deferred)
         {
-            // A deferred edge carries the last instant's writes; this instant's start (world, spawns, edits) still arrives now.
+            // A Next trigger carries the last instant's writes, the world's and deliveries' included (REACTIONS_SPEC 6.2).
             if (_deferredFor.TryGetValue(s.Decl.Name, out var queued))
                 foreach (var p in queued)
                     if (p.Write && p.Variable == t.Variable && Exists(t, p.Entity))
                         Invoke(s, new Invocation([p.Old], [p.New], p.Entity), "deferred set", [t.Variable], p.Entity, null, 1);
-            happenings = happenings.Where(h => h.Index < _startHappenings).ToList();
+            return;
         }
         // Writes made by functions that run later belong to a deferred edge; on a scheduled edge they cannot happen.
         var count = happenings.Count;
@@ -320,6 +357,9 @@ public sealed partial class RippleRuntime : IWriteSink
             Invoke(s, new Invocation([h.Old], [h.New], h.Entity), "set", [t.Variable], h.Entity, h.Index, DepthOf(h) + 1);
         }
     }
+
+    /// <summary>How a change invoked a reaction, for the trace: this instant, or delivered from the last one by <c>Next</c>.</summary>
+    private static string ChangeKind(Scheduled s) => s.Decl.Triggers.Any(t => t.Deferred) ? "deferred change" : "change";
 
     /// <summary>Once if any trigger's settled value differs from its start value.</summary>
     private void RunOnChange(Scheduled s)
@@ -339,7 +379,7 @@ public sealed partial class RippleRuntime : IWriteSink
             changed.Add(t.Variable);
             depth = Math.Max(depth, d);
         }
-        if (changed.Count > 0) Invoke(s, new Invocation(old, @new, null), "change", changed, null, null, depth + 1);
+        if (changed.Count > 0) Invoke(s, new Invocation(old, @new, null), ChangeKind(s), changed, null, null, depth + 1);
     }
 
     /// <summary>Once per entity whose entry changed, in entity order.</summary>
@@ -375,7 +415,7 @@ public sealed partial class RippleRuntime : IWriteSink
                 changed.Add(t.Variable);
                 depth = Math.Max(depth, d);
             }
-            if (exists && changed.Count > 0) Invoke(s, new Invocation(old, @new, e), "change", changed, e, null, depth + 1);
+            if (exists && changed.Count > 0) Invoke(s, new Invocation(old, @new, e), ChangeKind(s), changed, e, null, depth + 1);
         }
     }
 
@@ -397,14 +437,14 @@ public sealed partial class RippleRuntime : IWriteSink
                 foreach (var p in queued)
                     if (p.Change && p.Variable == t.Variable && p.Entity == entity)
                         return (p.Old, current, true, 0);
-            return (forced ? forcedOld : current, current, forced, 0);
+            return (current, current, false, 0);
         }
 
         if (_writes.TryGetValue(key, out var w))
         {
             var settled = w.Settled;
             var start = forced ? forcedOld : w.Start;
-            var depth = w.Contributions.Count == 0 ? 0 : w.Contributions.Max(c => _depths[c.Invocation]);
+            var depth = DepthOf(w, t.Variable);
             return (start, settled, forced || !Equals(w.Start, settled), depth);
         }
         var value = CommittedValue(t.Variable, entity);
@@ -489,7 +529,8 @@ public sealed partial class RippleRuntime : IWriteSink
         }
 
         var key = new WriteKey(variable.Name, entity);
-        if (!_writes.ContainsKey(key)) _writes[key] = new WriteState(variable, CommittedValue(variable, entity));
+        if (!_writes.ContainsKey(key)) NewWrite(key, variable);
+        _dirty.Add(variable.Name);
         AddHappening(new Happening(_happenings.Count, _writer, variable.Name, entity, old, value, _invocation));
         if (!_open.TryGetValue(key, out var open)) _open[key] = open = new OpenWrite(variable);
         if (apply is null) open.Set = true;
@@ -543,18 +584,21 @@ public sealed partial class RippleRuntime : IWriteSink
             {
                 if (!_happeningsOf.TryGetValue(t.Variable, out var happenings)) continue;
                 foreach (var h in happenings)
-                    if (h.Invocation is not null)
-                        next.Add(new PendingTrigger(t.Variable, h.Entity, h.Old, h.New, h.Writer, Write: true, Change: false, s.Decl.Name));
+                    next.Add(new PendingTrigger(t.Variable, h.Entity, h.Old, h.New, h.Writer, Write: true, Change: false, s.Decl.Name));
             }
             else
             {
-                foreach (var (key, w) in _writes)
+                foreach (var key in _writtenKeys.GetValueOrDefault(t.Variable) ?? [])
                 {
-                    if (key.Variable != t.Variable) continue;
+                    var w = _writes[key];
                     var settled = w.Settled;
-                    if (!Equals(w.Start, settled))
-                        next.Add(new PendingTrigger(t.Variable, key.Entity, w.Start, settled, "$deferred", Write: false, Change: true, s.Decl.Name));
+                    if (!Equals(w.Start, settled) || _forced.ContainsKey(key))
+                        next.Add(new PendingTrigger(t.Variable, key.Entity, _forced.TryGetValue(key, out var forcedOld) ? forcedOld : w.Start, settled, "$deferred", Write: false, Change: true, s.Decl.Name));
                 }
+                // What came into existence changed too (3.4), even where no definition or reaction wrote it this instant.
+                foreach (var (key, old) in _forced)
+                    if (key.Variable == t.Variable && !_writes.ContainsKey(key))
+                        next.Add(new PendingTrigger(t.Variable, key.Entity, old, CommittedValue(t.Variable, key.Entity), "$deferred", Write: false, Change: true, s.Decl.Name));
             }
         }
     }
@@ -580,7 +624,7 @@ public sealed partial class RippleRuntime : IWriteSink
             }
             if (isChanged) changed.Add(key.Variable);
             settled?.Add(new SettledValue(key.Variable, key.Entity, w.Start, value,
-                w.Contributions.Select(c => new Contribution(c.Function, c.Invocation, c.Add ? "add" : "set", c.Value)).ToList(), isChanged, conflict));
+                w.Contributions.Select(c => new Contribution(c.Function, c.Invocation, c.Add ? "add" : c.Function == DefinitionWriter ? "define" : "set", c.Value)).ToList(), isChanged, conflict));
             switch (w.Target)
             {
                 case IGlobal g:

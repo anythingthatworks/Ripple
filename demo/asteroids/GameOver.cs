@@ -1,1 +1,1 @@
-bool GameOver = false;
+bool GameOver => Lives <= 0;

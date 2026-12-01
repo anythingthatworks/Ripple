@@ -14,6 +14,9 @@ namespace Ripple.Tests;
 /// <summary>M7: the editor's HTTP and WebSocket API, against a running copy of the demo.</summary>
 public sealed class EditorTests : IAsyncLifetime
 {
+    /// <summary>The per-frame movement reaction.</summary>
+    private const string Move = "Move";
+
     private readonly DemoCopy _demo = new();
     private ProgramHost _host = null!;
     private EditorServer _server = null!;
@@ -65,25 +68,28 @@ public sealed class EditorTests : IAsyncLifetime
         Assert.Equal(Path.GetFileName(_demo.Directory), graph["program"]!.GetValue<string>());
         var nodes = graph["nodes"]!.AsArray();
         Assert.Contains(nodes, n => n!["id"]!.GetValue<string>() == "Score" && n["kind"]!.GetValue<string>() == "variable");
-        Assert.Contains(nodes, n => n!["id"]!.GetValue<string>() == "Integrate" && n["kind"]!.GetValue<string>() == "function" && n["perEntity"]!.GetValue<bool>());
+        Assert.Contains(nodes, n => n!["id"]!.GetValue<string>() == Move && n["kind"]!.GetValue<string>() == "reaction" && n["perEntity"]!.GetValue<bool>()
+            && n["label"]!.GetValue<string>() == "each frame, per Position, Velocity");
         Assert.Contains(graph["edges"]!.AsArray(), e =>
-            e!["from"]!.GetValue<string>() == "DeltaTime" && e["to"]!.GetValue<string>() == "Integrate" && e["kind"]!.GetValue<string>() == "onSet");
+            e!["from"]!.GetValue<string>() == "DeltaTime" && e["to"]!.GetValue<string>() == Move && e["kind"]!.GetValue<string>() == "trigger" && e["mark"]!.GetValue<string>() == "write");
         Assert.Empty(graph["diagnostics"]!.AsArray());
-        Assert.Equal(25, graph["order"]!.AsArray().Count);  // every function
+        var order = graph["order"]!.AsArray().Select(o => o!.GetValue<string>()).ToList();
+        Assert.Contains(Move, order);                         // reactions and definitions
+        Assert.Contains("GameOver", order);
     }
 
     [Fact]
     public async Task EditingAFragmentHotReloadsTheGame()
     {
-        var fragment = await GetJson("/api/fragments/ShipControl");
+        var fragment = await GetJson($"/api/fragments/{Uri.EscapeDataString(Demo.ShipControl)}");
         var text = fragment["text"]!.GetValue<string>();
         Assert.Contains("const float Thrust = 250f;", text);
         Runtime.SetGlobal("Score", 42);
 
-        var response = await _http.PutAsJsonAsync("/api/fragments/ShipControl", new { text = text.Replace("250f", "900f") });
+        var response = await _http.PutAsJsonAsync($"/api/fragments/{Uri.EscapeDataString(Demo.ShipControl)}", new { text = text.Replace("250f", "900f") });
         var result = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         Assert.True(result["success"]!.GetValue<bool>(), result.ToJsonString());
-        Assert.Contains("900f", File.ReadAllText(_demo.Path("ShipControl")));
+        Assert.Contains("900f", File.ReadAllText(_demo.Path(Demo.ShipControl)));
 
         Runtime.Frame();
         var ship = Runtime.TheShip();
@@ -98,16 +104,16 @@ public sealed class EditorTests : IAsyncLifetime
     public async Task CompileErrorsAreReportedAndTheGameKeepsRunning()
     {
         var oldProgram = Runtime.Program;
-        var response = await _http.PutAsJsonAsync("/api/fragments/Integrate", new { text = "void Integrate(Written<float> DeltaTime, ref Vector2 Position, in Vector2 Velocity)\n{\n    Position = Wrap(Position, ScreenWidth);\n}\n" });
+        var response = await _http.PutAsJsonAsync($"/api/fragments/{Uri.EscapeDataString(Move)}", new { text = "void Move(Written<float> DeltaTime, ref Vector2 Position, in Vector2 Velocity)\n{\n    Position = Wrap(Position, ScreenWidth);\n}\n" });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var result = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         Assert.False(result["success"]!.GetValue<bool>());
         var error = result["diagnostics"]!.AsArray().First(d => d!["severity"]!.GetValue<string>() == "error")!;
-        Assert.Equal("Integrate", error["fragment"]!.GetValue<string>());
+        Assert.Equal(Move, error["fragment"]!.GetValue<string>());
         Assert.Equal(3, error["line"]!.GetValue<int>());
 
         var graph = await GetJson("/api/graph");
-        Assert.Contains(graph["diagnostics"]!.AsArray(), d => d!["fragment"]?.GetValue<string>() == "Integrate");
+        Assert.Contains(graph["diagnostics"]!.AsArray(), d => d!["fragment"]?.GetValue<string>() == Move);
 
         Runtime.Frames(3);
         Assert.Same(oldProgram, Runtime.Program);
@@ -194,7 +200,7 @@ public sealed class EditorTests : IAsyncLifetime
             Assert.Equal(3, live["values"]!["Lives"]!.GetValue<int>());
             Assert.True(live["values"]!["Position"]!.AsObject().Count >= 1);
             var ran = live["ran"]!.AsArray().Select(r => r!.GetValue<string>()).ToList();
-            Assert.Contains("Integrate", ran);
+            Assert.Contains(Move, ran);
             Assert.NotNull(live["diagnostics"]);
 
             File.WriteAllText(_demo.Path("Bonus"), "int Bonus = 1;\n");
@@ -288,12 +294,12 @@ public sealed class EditorTests : IAsyncLifetime
         var trace = await GetJson("/api/frames/6/trace");
         var depths = trace["depths"]!.AsArray();
         var first = depths[0]!["invocations"]!.AsArray();
-        var integrate = first.First(i => i!["function"]!.GetValue<string>() == "Integrate")!;
+        var integrate = first.First(i => i!["function"]!.GetValue<string>() == Move)!;
         Assert.Equal("set", integrate["trigger"]!.GetValue<string>());
         Assert.Contains(integrate["writes"]!.AsArray(), w => w!["variable"]!.GetValue<string>() == "Position");
         Assert.Contains(trace["world"]!.AsArray(), h => h!["variable"]!.GetValue<string>() == "DeltaTime");
         Assert.Contains(trace["settled"]!.AsArray(), s => s!["variable"]!.GetValue<string>() == "Position"
-            && s["contributions"]![0]!["function"]!.GetValue<string>() == "Integrate");
+            && s["contributions"]![0]!["function"]!.GetValue<string>() == Move);
         Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("/api/frames/9999/trace")).StatusCode);
 
         var why = (await PostJson("/api/why", new { variable = "Score", frame = 7 }))["step"]!;
@@ -304,7 +310,7 @@ public sealed class EditorTests : IAsyncLifetime
         var moved = (await PostJson("/api/why", new { variable = "Position", frame = 7, entity = rock.Id }))["step"]!;
         Assert.Equal("functions", moved["by"]!["kind"]!.GetValue<string>());
         var contribution = moved["contributions"]![0]!;
-        Assert.Equal("Integrate", contribution["function"]!.GetValue<string>());
+        Assert.Equal(Move, contribution["function"]!.GetValue<string>());
         Assert.Contains("DeltaTime", contribution["trigger"]!["description"]!.GetValue<string>());
         Assert.Contains(moved["reads"]!.AsArray(), r => r!["variable"]!.GetValue<string>() == "Velocity");
         Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync("/api/why", new { frame = 3 })).StatusCode);
@@ -333,9 +339,9 @@ public sealed class EditorTests : IAsyncLifetime
         var trace = await GetJson("/api/frames/0");
         Assert.Equal(0, trace["frame"]!.GetValue<long>());
         var listeners = trace["listeners"]!.AsArray();
-        Assert.Contains(listeners, l => l!["name"]!.GetValue<string>() == "Integrate" && l["entities"] is not null);
+        Assert.Contains(listeners, l => l!["name"]!.GetValue<string>() == Move && l["entities"] is not null);
         Assert.Contains(listeners, l => l!["name"]!.GetValue<string>() == "SpawnShip");
-        Assert.Equal(5, trace["endOfFrame"]!["spawned"]!.GetValue<int>()); // the ship and the first wave
+        Assert.Equal(1, trace["endOfFrame"]!["spawned"]!.GetValue<int>()); // the ship; the first wave comes a frame later (StartWave)
         Assert.NotEmpty(trace["depths"]!.AsArray());
         Assert.NotNull(trace["sinkDurationMs"]);
 
@@ -356,10 +362,10 @@ public sealed class EditorTests : IAsyncLifetime
         {
             var live = await ReceiveUntil(socket, m => m["type"]!.GetValue<string>() == "live" && m["frames"]!.GetValue<int>() > 0);
             Assert.False(live["paused"]!.GetValue<bool>());
-            Assert.True(live["runs"]!["Integrate"]!.GetValue<int>() > 0);
-            Assert.True(live["durations"]!["Integrate"]!.GetValue<double>() >= 0);
-            Assert.True(live["entities"]!["Integrate"]!.GetValue<int>() >= 1);
-            Assert.True(live["changes"]!["Integrate"]!["Position"]!.GetValue<long>() >= 1);
+            Assert.True(live["runs"]![Move]!.GetValue<int>() > 0);
+            Assert.True(live["durations"]![Move]!.GetValue<double>() >= 0);
+            Assert.True(live["entities"]![Move]!.GetValue<int>() >= 1);
+            Assert.True(live["changes"]![Move]!["Position"]!.GetValue<long>() >= 1);
             Assert.True(live["variableChanges"]!["Position"]!.GetValue<int>() >= 1);
             Assert.NotEmpty(live["frameDurations"]!.AsArray());
             var aggregates = live["aggregates"]!;

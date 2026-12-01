@@ -11,6 +11,11 @@ public static class TypeRules
     /// <summary>Whether a type may hold program state (RP008).</summary>
     public static bool IsImmutable(ITypeSymbol type) => WhyMutable(type) is null;
 
+    /// <summary>Whether values of the type can be summed with +: numbers, strings, or a type with an operator + of its own.</summary>
+    public static bool HasAddition(ITypeSymbol type) =>
+        type.SpecialType is >= SpecialType.System_SByte and <= SpecialType.System_Double or SpecialType.System_String ||
+        type.GetMembers("op_Addition").OfType<IMethodSymbol>().Any(m => m.Parameters.Length == 2 && SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, type));
+
     /// <summary>Returns null if the type is allowed, otherwise a human-readable reason.</summary>
     public static string? WhyMutable(ITypeSymbol type) => WhyMutable(type, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default));
 

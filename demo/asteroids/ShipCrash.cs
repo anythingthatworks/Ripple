@@ -1,21 +1,17 @@
-// A ship crashes when it falls into the black hole (always) or touches an asteroid (unless it is still invulnerable
-// after spawning). At most one crash per ship per frame.
-void ShipCrash(Written<float> DeltaTime)
+// A ship crashes when it falls into a black hole (always) or touches an asteroid (unless it is still invulnerable).
+void ShipCrash(Written<float> DeltaTime, Entity e, in bool Ship)
 {
-    var hole = new Vector2(ScreenWidth / 2f, ScreenHeight / 2f);
-    foreach (var (ship, info) in Ship)
+    var position = Position[e];
+    if (BlackHoles.Any(hole => Vector2.Distance(position, hole) < EventHorizon))
     {
-        if (BlackHoleEnabled && Vector2.Distance(Position[ship], hole) < EventHorizon)
-        {
-            Crash[ship] = new ShipHit(Position[ship], BlackHole: true);
-            continue;
-        }
-        if (info.Invulnerable > 0) continue;
-        foreach (var (rock, _) in AsteroidSize)
-        {
-            if (!CirclesOverlap(Position[ship], Radius[ship], Position[rock], Radius[rock])) continue;
-            Crash[ship] = new ShipHit(Position[ship], BlackHole: false);
-            break;
-        }
+        Crash[e] = new ShipHit(position, BlackHole: true);
+        return;
+    }
+    if (Invulnerable[e]) return;
+    foreach (var (rock, _) in AsteroidSize)
+    {
+        if (!CirclesOverlap(position, ShipRadius, Position[rock], Radius[rock])) continue;
+        Crash[e] = new ShipHit(position, BlackHole: false);
+        return;
     }
 }

@@ -1,5 +1,5 @@
 // Left/Right rotate, Up thrusts. A little drag keeps the ship controllable.
-void ShipControl(Written<float> DeltaTime, ref float Rotation, ref Vector2 Velocity, in ShipInfo Ship)
+void ShipControl(Written<float> DeltaTime, ref float Rotation, ref Vector2 Velocity, in bool Ship)
 {
     const float TurnSpeed = 3.5f;
     const float Thrust = 250f;

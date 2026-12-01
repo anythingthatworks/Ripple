@@ -38,7 +38,7 @@ public sealed partial class LanguageService
         return new CheckResult(mine, other, delta, listeners, reads);
     }
 
-    private static readonly HashSet<string> DataEdges = [EdgeKinds.Read, EdgeKinds.Write, EdgeKinds.OnSet, EdgeKinds.OnChange];
+    private static readonly HashSet<string> DataEdges = [EdgeKinds.Read, EdgeKinds.Write, EdgeKinds.Trigger, EdgeKinds.Next, EdgeKinds.Defines];
 
     /// <summary>The current graph compared with the buffer's, limited to what the edit changes.</summary>
     internal static GraphDelta Delta(ProgramAnalysis before, ProgramAnalysis after, string fragment)

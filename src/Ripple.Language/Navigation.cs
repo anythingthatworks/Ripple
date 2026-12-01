@@ -21,6 +21,10 @@ public sealed partial class LanguageService
         var symbol = RippleSymbols.SymbolAt(model, RippleSymbols.IdentifierAt(root, position), ct);
         if (symbol is null) return [];
         if (symbol is IMethodSymbol { ReducedFrom: { } reduced }) symbol = reduced;
+        // A defined variable is declared by its definition: every part (an additive one has several).
+        var defined = Mangler.IsMangled(symbol.Name) && symbol is not IMethodSymbol { ReturnsVoid: true } ? snap.Mangler.Unmangle(symbol.Name)
+            : IsDefinedVariable(symbol) ? symbol.Name : null;
+        if (defined is not null) return DefinitionParts(snap, defined);
         return symbol.Locations
             .Where(l => l.IsInSource)
             .Select(l => MapLocation(snap, snap.Solution.GetDocument(l.SourceTree), l.SourceSpan))
@@ -52,8 +56,25 @@ public sealed partial class LanguageService
                 if (await Reference(snap, location.Document, location.Location.SourceSpan, null, ct) is { } r)
                     results.Add(r);
         }
+        if (IsDefinedVariable(symbol))
+            foreach (var part in DefinitionParts(snap, symbol.Name))
+                results.Add(new ReferenceDto(part.Fragment, part.Range, SourceText.From(snap.TextOf(part.Fragment)).Lines[part.Range.Line - 1].ToString().Trim(), "declaration"));
         return new(results.DistinctBy(r => (r.Fragment, r.Range.Line, r.Range.Column))
             .OrderBy(r => r.Fragment, StringComparer.Ordinal).ThenBy(r => r.Range.Line).ThenBy(r => r.Range.Column).ToList(), variable);
+    }
+
+    /// <summary>The identifiers that declare a defined variable: one per definition part.</summary>
+    private static List<FragmentLocation> DefinitionParts(Snapshot snap, string variable)
+    {
+        var locations = new List<FragmentLocation>();
+        foreach (var part in snap.Mangler.Declarations.Values.Where(d => d.Name == variable && d.Mangled is not null && d.IdentifierStart >= 0)
+                     .OrderBy(d => d.Fragment, StringComparer.Ordinal))
+        {
+            var text = SourceText.From(snap.TextOf(part.Fragment));
+            if (MapSpan(text, new TextSpan(Prefix + part.IdentifierStart, variable.Length)) is { } range)
+                locations.Add(new FragmentLocation(part.Fragment, range));
+        }
+        return locations;
     }
 
     private static async Task<ReferenceDto?> Reference(Snapshot snap, Document? document, TextSpan span, string? access, CancellationToken ct)
@@ -161,7 +182,14 @@ public sealed partial class LanguageService
         {
             // A per-entity listener's ref/in parameters are its components.
             case IParameterSymbol { RefKind: RefKind.Ref or RefKind.In, ContainingSymbol: IMethodSymbol owner } p
-                when RippleSymbols.IsProgramClass(owner.ContainingType) && listeners.Contains(owner.Name):
+                when RippleSymbols.IsProgramClass(owner.ContainingType) && (listeners.Contains(owner.Name) || Mangler.IsMangled(owner.Name)):
+                return 1;
+            // A reaction, or a definition under its internal name (a global or a per-entity variable).
+            case IMethodSymbol { ReturnsVoid: true } m when Mangler.IsMangled(m.Name):
+                return 4;
+            case IPropertySymbol p when Mangler.IsMangled(p.Name):
+                return 0;
+            case IMethodSymbol m when Mangler.IsMangled(m.Name):
                 return 1;
             case IMethodSymbol m when RippleSymbols.IsBuiltin(m) && m.MethodKind == MethodKind.Ordinary:
                 return 3;

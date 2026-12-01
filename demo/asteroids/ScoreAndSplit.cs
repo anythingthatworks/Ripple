@@ -1,7 +1,8 @@
-// Large asteroids split into two medium ones, medium into two small; small ones are just gone.
-void SplitAsteroids(Entity e, Written<AsteroidHit> Hit)
+// Every hit scores its points, and large asteroids split into two medium ones, medium into two small.
+void ScoreAndSplit(Entity e, Written<AsteroidHit> Hit)
 {
     var hit = Hit.Value;
+    Score += Points(hit.Size);
     if (hit.Size == Size.Small) return;
     var size = hit.Size - 1;
     var radius = AsteroidRadius(size);
@@ -15,6 +16,5 @@ void SplitAsteroids(Entity e, Written<AsteroidHit> Hit)
         Velocity[piece] = hit.Velocity * 0.6f + direction * ChaosRange(50, 100, hit.Position, i, 2);
         Rotation[piece] = angle + i;
         AsteroidSize[piece] = size;
-        Radius[piece] = radius;
     }
 }

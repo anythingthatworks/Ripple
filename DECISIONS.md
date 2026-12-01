@@ -885,3 +885,206 @@ variable it reads); turn a body read into a trigger parameter (only forms the fu
 `Event<T>` into a variable (RP032: `Emit` becomes a write, `foreach` becomes a `Written<T>` trigger). A converted event
 gets the initializer's first-instant write like any variable, so a listener of a reference-type event sees `null`
 once; the analyzer does not catch this.
+
+## Variables, definitions, reactions (REACTIONS_SPEC.md)
+
+**D88. Internal names.** Many fragments declare `void On(...)`, and a definition's name is also the variable code reads,
+so the analyzer cannot compile fragments as written. Before compiling, the `Mangler` gives every reaction and every
+definition (or definition part) an internal name of the same length: the last character becomes a CJK ideograph numbered
+by the fragment (`On` → `O一`, `GameOver` → `GameOve丐`). Same length means every position in every diagnostic, site and
+edit is unchanged. A generated `<definitions>` tree declares each defined variable as a field (`bool GameOver;`, or
+`Component<float> Radius;` for a per-entity one), so code that reads it binds to the variable, not to one part. Every
+message, hover, completion, rename and formatted text is unmangled before anyone sees it; completion never offers an
+internal name. The language service's workspace holds the same mangled documents and the same declarations.
+
+**D89. Keys, ids and file names.** A reaction's key is its trigger variable, mode (change or write), `Next`, sorted
+iteration set and `Entity` parameter. Its id is `on [Next ][Written ]X[ per A B][ with Entity]`, which is also its
+fragment name, and its label reads as English ("each frame, per Position, Velocity", "when KeyEnter changes", "next
+frame, when FieldClear changes"). `T X` and `Changed<T> X` are the same key. Additive parts are named
+`Screen per A B`. A reaction with no trigger has no key yet, so its file may have any name until it gets one.
+
+**D90. Files follow keys.** When a save or a new fragment changes a reaction's (or part's) key, the server moves the file
+to the new name before reloading and returns `renamedTo`; the editor follows it. Renaming a variable renames every
+reaction and part file whose name mentions it (from the analysis of the renamed program), and renaming a defined
+variable renames its definition parts. Quick fixes that change a key (add a trigger, read → trigger, the event fix, the
+loop fix) write the fragment under its new name. Fragment names in routes and links may contain single spaces;
+`ripple:/` links escape them.
+
+**D91. `Next` waits a whole instant for everything.** A `Next` trigger delivers in the following instant whatever
+happened in this one, including the world's writes, spawns and initializers. Visible timing change in the demo: the
+first wave starts in the second frame (the field is clear in frame 0, `on Next FieldClear` runs in frame 1), and after a
+restart the new wave arrives one frame after Enter. The demo's only `Next` is on `FieldClear`, with a comment: starting a
+wave writes `Wave`, which `FieldClear` reads, so without the frame's wait it would be a loop.
+
+**D92. Definitions never go stale.** Definitions are recomputed in schedule order when something they read was written,
+changed or delivered, reading settled values. Two more places: (1) after spawns and destroys at the end of an instant,
+every definition reading a table whose membership changed is recomputed from the committed state, so a count like
+`AsteroidSize.Count == 0` is right at the end of the frame that spawned the asteroids (the change is delivered next
+instant); (2) after a host edit (debugger or test), definitions are recomputed at once, and several edits between two
+instants deliver one change from the first old value to the last new one, or none if they cancel out.
+
+**D93. Parameters shadow variables.** A trigger or iteration parameter's name is the parameter: write the trigger
+variable itself as `this.X`, and a reaction taking `in Vector2 Position` cannot index `Position[other]` (the demo's
+black-hole code reads the `BlackHoles` definition instead).
+
+**D94. Groups and conflicts.** A tag component (a `bool` component, or an enum component only written at spawn) derives
+a group: the reactions iterating over it, triggered by it or spawning with it, the definitions taking it, and
+transitively whatever reads those definitions (gravity reads `BlackHoles`, so it is in the `BlackHole` group). Several
+setters of a variable that something reads is a warning (RP029), not an error.
+
+**D95. Editor graph.** Variables and reactions are both shown by default. Every variable is an oval and every reaction a
+rounded rectangle; per-entity ones (and a folded group) are stacks of three. With reactions only, a defined variable
+stays a node (it is computed), fed by its defines edges. Heavy lines are triggers, defines and writes; thin are reads;
+dashed are `Next`. Spawn-initialization writes are hidden. The legend is one line of the seven entries behind "?"; the
+dotted outline that marked world variables is gone (they are placed instead: in the whole-graph layout every input is in
+the leftmost column and `Screen` in the rightmost; degree views stay centered on the selection). Each derived group has a
+chip in the toolbar that folds it into one stacked node and expands it again (double-clicking the node expands it too).
+Right-clicking a node opens a menu: pin, react to its changes or every write (opening the existing block for that key,
+or creating it), open or write its definition. Reactions show their labels in the graph, tooltips, references, timeline,
+hovers and Why.
+
+**D96. Quick fixes.** Merge (RP036) concatenates the bodies in fragment-name order under one parameter list (`ref` wins
+over `in`); an early `return` in a body that is not last becomes `goto afterN;` to a label after that body, so it ends
+only that body. The loop fix (RP030) is offered once per reaction link of the loop, from any reaction in it, and wraps
+that trigger in `Next<…>` (member accesses on it move under `.Value`). "Turn into a definition" is offered when a
+reaction's body is one assignment `X = expr;` of a global only it writes. "Combine triggers" (RP026) declares a tuple
+definition `(int A, bool B) AAndB => (A, B);`; the reaction triggers on it and unpacks the values under their old
+names. Read → trigger adds a trigger, or replaces a plain one (a `Written`/`Changed`/`Next` trigger is left alone).
+
+**D97. Why.** A defined value is explained by its definition, in the frame it changed: "GameOver is true because Lives is
+0 (frame 812)", with each input as a question in the same frame (definitions read settled values). When a definition has
+not changed within the history it is still explained by its definition, as of the asked frame. A `Next` reaction's
+contribution says "because Blink changed last frame, frame 811 (Next)", and the timeline lists `Next` deliveries first.
+
+**D98. Demo tests.** Updated where timing or shape changed: tests start after two frames (D91); a crash test ends the
+shield by setting `ShieldUntil` (the `Ship` component is a tag now); black-hole tests add a hole with `SpawnNow`
+(nothing is enabled by a flag); the record-migration test declares its own record component, since the ship no longer
+holds one.
+
+**D99. Browser check of the `Next` pulse.** The browser pane was hidden during verification, so animation frames did not
+run; the pulse was driven through the same live-message handler and its animation step called with explicit times
+(0 → 50 %, waiting at 50 % until the delivering frame, then 50 → 100 %).
+
+**D100. Degrees follow reads.** The degree view (zoom) counted only triggers, writes and defines as steps. Under the
+reactions model nearly every reaction runs each frame on `DeltaTime` (a grouped hub, so not drawn) and gets its data
+through reads, so a view reached a few nodes and then nothing more: the movement reaction showed 3 nodes at 1°, 4 at 2°,
+and the next step jumped straight to the whole program. Every line now counts as a step, reads included, so zooming
+grows a column at a time (the movement reaction: 7, 13, 24, 28, … of 48 nodes). Reads are still drawn thin, so what
+causes a run stays distinguishable from what only uses a value.
+
+**D101. Reactions are named by what they do.** Revises D89 and D90 (requested after M5). A reaction is declared with a
+name that says what it does (`void FireBullets(bool CanFire)`), and that name is what the graph, hovers, references,
+timeline and Why show; its trigger label ("when CanFire changes") is a detail in the tooltip and hover. The key still
+identifies the block: two reactions with the same trigger and entity set are still an error (RP036), and creating a
+reaction from the graph or the Insert panel opens the existing block for its key, whatever it is called (the graph
+nodes carry `key`); a new one asks for a name. A reaction's file is named after the reaction, like any declaration, so
+renaming a variable no longer moves reaction files. `void On(...)` still compiles as an unnamed reaction that goes by its
+key and label (tests use it for brevity), but the demo names all thirteen: Move, ShipControl, Collisions, ShipCrash,
+Swallow, ExpireBullets, FireBullets, ScoreAndSplit, LoseLife, SpawnShip, StartWave, PlaceBlackHole, Restart. RP042
+(reactions have no names) is gone; calling a reaction is still RP020.
+
+**D102. Triggers are the top level.** By convention, everything entering a reaction is drawn with its trigger highest:
+the trigger's line takes the top port on the reaction's left side (above other inputs, and above the "+N out of view"
+stub), and the trigger's source node is placed above the highest of the reaction's other inputs. The layout first pulls
+trigger sources up and other inputs down, then enforces the rule: each trigger source is lifted above the reaction's
+other inputs, and what is above it in its column moves up while what is below moves down. Checked on every node as the
+center at 1°, 2°, 3° and 5°, with the frame hubs grouped and not, and on the whole program.
+
+**D103. Conveyor belts instead of glow.** Lines no longer glow with use. A connection that triggers updates carries one
+dot per update, moving at a steady speed (140 px/s) from the variable into what it updates: a trigger (one dot per
+change, or per write for `Written`), a definition recomputing from what it read, and a `Next` trigger (its dot waits at
+the frame boundary, D99). A line that fires now and then shows the odd dot; one that fires every frame shows a closely
+spaced stream, so the spacing tells how many updates it gets. Two dots never travel closer than 7 px (updates closer
+than that, above about 20 a second, merge into one, so a full belt means "at least that often"), and a line carries at
+most 160. Reads and writes do not move. Lines into the inspected node keep full strength; the rest, and their dots, are
+faded. With reduced motion nothing moves; node heat and pulses are unchanged.
+
+**D104. Assignment lines carry current.** Replaces D103 (requested after it). Triggers no longer send dots; assignments
+do, and as a current rather than packets. Every line that assigns a variable (a write, set or add) is drawn with a
+string of dots 9 px apart, always present. They move as fast as that variable is being assigned along that line, over
+the last two seconds: an assignment that is not happening stands still (the dots stay where they are), one made every
+frame flows. Speed is 16 px/s per doubling of (1 + writes per second), at most 150 px/s, so one write a second creeps
+and hundreds a second (one per entity, every frame: `Move` assigns `Position` about 325 times a second) flow fast without
+blurring. The rate counts every write, one per entity for a component; the live messages now say how many writes each
+(reaction, variable) pair made per frame (`writeCounts`). In the reactions-only view, a line from a writer to a reader
+carries the current of the write it stands for. Dots keep their place across redraws. Triggers, reads and definitions
+do not flow; a `Next` trigger keeps its pulse (D99). With reduced motion, or while viewing a past frame, nothing moves.
+
+**D105. Written triggers carry current too, and the dots are easy to see.** Extends D104 (requested after it). Besides
+assignments, a `Written<T>` trigger line carries current, flowing at the rate its variable is written (the reaction runs
+on every write): `DeltaTime` into every per-frame reaction flows at about 60 writes a second. Change triggers, reads and
+definitions still do not flow. The dots were barely visible, worst on the lines touching the inspected node, which are
+drawn thick in the same hue: a dot is now 5.5 px wide (4.5 px on faded context lines), 13 px apart, a little brighter
+than its line, and sits on a ring in the background color, so it stands out from its own line.
+
+**D106. Column order: fewest crossings, then triggers on top, then most changed on top.** Requested after D105; replaces
+the layout's pulls and the trigger lift of D102. Each column's blocks are ordered by three rules, the earlier always
+winning: (1) as few crossing lines as possible; (2) a reaction's trigger above the other things entering it (D102 is
+kept, below crossings); (3) the most often changed at the top: variables by changes per second, reactions by runs per
+second. The order is chosen whenever a view is laid out (a new selection, degree, fold or graph), from the rates then,
+and kept while the view stays, so blocks do not shuffle under the pointer; when not live, every rate is 0 and rule 3
+does nothing.
+
+Crossings are counted on the lines as the router draws them (shared lanes, channels, return trays), because a
+straight-line estimate did not predict them: an ordering search on straight lines cut the estimate from 906 to 522 over
+the views below, but the drawn crossings only from 963 to 944, and made the whole program worse. So each candidate
+layout (that ordering search, and the earlier pull layout) is routed and scored, the best kept, and then refined by
+swapping neighbors in a column while that lowers the score, within 180 ms (600 ms for views of more than 30 blocks).
+The router's lane search now stops once no farther height can beat the best it has (same routes, 54 → 10 ms on the
+whole program), so the refinement gets more tries.
+
+Measured on the demo, every block as the center at 1°, 2° and 3° plus the whole program (154 views): drawn crossings
+922 → 816, no view worse, 27 better; away from the whole program 197 → 110. The whole program goes 725 → about 700:
+swapping neighbors levels off near 680 even given seconds, so fewer would need a different router. Reactions whose
+trigger is not on top: 46 → 33 (those that remain would cost a crossing). Pairs with the less often changed block above
+the more often changed one: 196 → 64 of 286.
+
+**D107. A side panel without tabs, and a list of variables and reactions.** Requested after D106. The Code /
+References / Variables / Why tabs are gone. The side shows the code when a reaction is selected (or code is opened from
+anywhere: a list row, a reference line, a hover link, an insert), and otherwise the list: selecting a variable, or a
+folded group, shows the list with that row marked. References (clicking a line, Find References) and Why (the why
+buttons, W) open on request, each with a "☰ List" button back; while one of them is open, selecting a variable updates it
+instead of leaving it. The code panel has the same button.
+
+The list holds variables and reactions, with a Variables / Reactions toggle like the graph's (at least one on,
+remembered). It is ranked by default by how often each changes, most first: a variable's changes per second, a
+reaction's runs per second, in the column right after the name so a narrow panel still shows it. For a reaction, Type is
+its trigger ("each frame, per Position, Velocity"), In counts its triggers and reads, Out its writes; for a variable In
+counts what writes or defines it, Out what reads it. The list is rebuilt only when the view changes (a new selection,
+degree, fold or graph), when it is opened, or when its toggle, filter or sort change; live messages no longer refresh
+it, so rows hold still while you read them. A note says which frame its rates are from.
+
+**D108. Column order fixes: lines into one block do cross, updates count, blocks jump.** Corrects D106 (reported with a
+screenshot of `ShipCrash` at 2°, where `DeltaTime` sat near the bottom of its column and its trigger line crossed four
+others). Three faults:
+- The crossing count skipped every pair of lines entering the same block, and in that view every line entered
+  `ShipCrash`, so it scored 0. Now only lines sharing one cable (one source port) are exempt; lines into one block enter
+  at different ports and are counted when they cross.
+- `DeltaTime` ranked as never changing: it is written every frame, always with the same value. A variable's rate is now
+  its writes or changes per second, whichever is more.
+- Swapping neighbors could not move a trigger up: it only satisfies the trigger rule once above every other input, so
+  each single step looked useless. Refinement now tries moving a block to every other slot in its column (the column
+  restacked from its top), keeping the best move, until out of time.
+
+In that view `DeltaTime` is now first in its column with no crossings. Over every block as the center at 1°, 2° and 3°
+plus the whole program (154 views), against the earlier pull layout, with the frame hubs grouped (the default): drawn
+crossings 743 → 434 (no view worse, 57 better), whole program 370 → 249, reactions whose trigger is not on top 32 → 8,
+pairs with the less often updated block above 332 → 131. With the hubs shown: 1292 → 995, triggers not on top 39 → 6.
+The D106 figures were taken with the faulty count.
+
+**D109. Reactions only means reactions only.** Revises D95 (reported: variables appeared with only Reactions on). D95
+kept defined variables as nodes when variables were hidden, since a definition is computed like a reaction runs; that
+broke the toggle. Now with only Reactions on, every variable, defined or not, is a line. A line through a definition
+runs from the reactions writing what it is defined from, followed through definitions: `LoseLife` and `Restart` write
+`Lives`, `GameOver` is defined from `Lives` and `CanFire` from `GameOver`, so both draw a trigger line into `FireBullets`
+labeled with `CanFire`. One line per writer carries every write of it that reaches the read (its current flows with
+them, D104). A definition fed by the world (an input, or a grouped hub such as `Time`) draws from the frame start, as an
+input does. With only Variables on nothing changed: reactions are lines, definitions are nodes (they are variables).
+
+**D110. Spawn-initialization writes are drawn as assignments.** Revises REACTIONS_SPEC 8.2's "hidden by default"
+(reported: in `PlaceBlackHole`, `BlackHole[hole] = true` showed as a read on the left). Writing a component of an entity
+the reaction just spawned is an assignment, and is now drawn like one: a write line to the right with its `=` mark and
+assignment current (D104), counted in a variable's writers in the list, tooltips and hovers ("sets new entities"). The
+analysis still tells them apart (`spawnInit` edges), since they order nothing and trigger nothing this instant, and
+References still tag such lines spawn-init. A reaction that reads and initializes the same component (`PlaceBlackHole`
+reads `BlackHole.Count`) shows it once, on the right, like any variable it both reads and writes.

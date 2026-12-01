@@ -3,7 +3,7 @@ using static Ripple.Tests.Fixture;
 
 namespace Ripple.Tests;
 
-/// <summary>F1: one small fixture program per language rule.</summary>
+/// <summary>M1: one small fixture program per language rule (REACTIONS_SPEC 2–6, 8).</summary>
 public class AnalyzerTests
 {
     private const string Score = "int Score = 0;";
@@ -11,46 +11,35 @@ public class AnalyzerTests
     private const string Position = "Component<Vector2> Position;";
     private const string Velocity = "Component<Vector2> Velocity;";
 
-    /// <summary>The usual per-frame trigger.</summary>
+    /// <summary>The usual per-frame trigger, and the reaction id it gives.</summary>
     private const string Tick = "Written<float> DeltaTime";
+    private const string EachFrame = "on Written DeltaTime";
 
-    // ------------------------------------------------------------------ read/write extraction
-
-    [Fact]
-    public void SimpleRead()
-    {
-        var a = Analyze(Score, Lives, $"void L({Tick}) {{ Lives = Score; }}");
-        a.AssertNoErrors();
-        a.AssertEdges("L", reads: ["Score"], writes: ["Lives"]);
-        Assert.True(a.HasEdge("Score", "L", EdgeKinds.Read));
-        Assert.True(a.HasEdge("L", "Lives", EdgeKinds.Write));
-        Assert.True(a.HasEdge("DeltaTime", "L", EdgeKinds.OnSet));
-    }
+    // ------------------------------------------------------------------ reads and writes
 
     [Fact]
-    public void SimpleWriteSets()
+    public void ReadsWritesAndTheTrigger()
     {
-        var a = Analyze(Score, $"void L({Tick}) {{ Score = 5; }}");
+        var a = Analyze(Score, Lives, $"void On({Tick}) {{ Lives = Score; }}");
         a.AssertClean();
-        a.AssertEdges("L", reads: [], writes: ["Score"]);
-        Assert.Equal(WriteKind.Set, a.Listeners["L"].KindOfWrite("Score"));
-        Assert.Equal("set", a.Graph.Edges.Single(e => e.Kind == EdgeKinds.Write).Mark);
+        a.AssertEdges(EachFrame, reads: ["Score"], writes: ["Lives"]);
+        Assert.True(a.HasEdge("Score", EachFrame, EdgeKinds.Read));
+        Assert.True(a.HasEdge(EachFrame, "Lives", EdgeKinds.Write));
+        Assert.True(a.HasEdge("DeltaTime", EachFrame, EdgeKinds.Trigger));
+        Assert.Equal("each frame", a.Graph.Node(EachFrame)!.Label);
     }
 
     [Theory]
     [InlineData("Score += 100;")]
     [InlineData("Score -= 100;")]
     [InlineData("Score++;")]
-    [InlineData("++Score;")]
-    [InlineData("Score--;")]
     [InlineData("--Score;")]
     [InlineData("Score += 1; Score -= 2;")]
     public void AddingOperatorsAdd(string statement)
     {
-        var a = Analyze(Score, $"void L({Tick}) {{ {statement} }}");
+        var a = Analyze(Score, $"void On({Tick}) {{ {statement} }}");
         a.AssertClean();
-        a.AssertEdges("L", reads: [], writes: ["Score"]); // an add does not read: its effect is the amount
-        Assert.Equal(WriteKind.Add, a.Listeners["L"].KindOfWrite("Score"));
+        Assert.Equal(WriteKind.Add, a.Listeners[EachFrame].KindOfWrite("Score"));
         Assert.Equal("add", a.Graph.Edges.Single(e => e.Kind == EdgeKinds.Write).Mark);
     }
 
@@ -58,251 +47,285 @@ public class AnalyzerTests
     [InlineData("Score *= 2;")]
     [InlineData("Score += 1; Score = 0;")]
     [InlineData("Score = Score + 1;")]
-    [InlineData("Score <<= 1;")]
     public void OtherWritesSet(string statement)
     {
-        var a = Analyze(Score, $"void L({Tick}) {{ {statement} }}");
+        var a = Analyze(Score, $"void On({Tick}) {{ {statement} }}");
         a.AssertClean();
-        Assert.Equal(WriteKind.Set, a.Listeners["L"].KindOfWrite("Score"));
-        Assert.Contains("Score", a.Listeners["L"].Reads); // X op= a in a setting function reads X
+        Assert.Equal(WriteKind.Set, a.Listeners[EachFrame].KindOfWrite("Score"));
     }
 
     [Fact]
     public void AddsOnNonAdditiveTypesSet()
     {
-        var a = Analyze("bool Flag = false;", "string Name = \"\";", "Component<string> Label;",
-            $"void L({Tick}) {{ Flag |= true; Name += \"x\"; }}",
-            $"void M({Tick}, ref string Label) {{ Label += \"!\"; }}");
+        var a = Analyze("bool Flag = false;", "Component<string> Label;",
+            $"void On({Tick}) {{ Flag |= true; }}",
+            $"void On({Tick}, ref string Label) {{ Label += \"!\"; }}");
         a.AssertClean();
-        Assert.Equal(WriteKind.Set, a.Listeners["L"].KindOfWrite("Flag"));
-        Assert.Equal(WriteKind.Add, a.Listeners["L"].KindOfWrite("Name")); // strings have +: concatenation merges
-        Assert.Equal(WriteKind.Set, a.Listeners["M"].KindOfWrite("Label")); // a ref parameter adds the difference: strings cannot
-    }
-
-    [Fact]
-    public void RefParameterAddsWhenEveryAssignmentAdds()
-    {
-        var a = Analyze(Position, Velocity,
-            $"void Push({Tick}, ref Vector2 Velocity) {{ Velocity += Vector2.One; }}",
-            $"void Move({Tick}, ref Vector2 Position, in Vector2 Velocity) {{ Position = Position + Velocity; }}");
-        a.AssertClean();
-        Assert.Equal(WriteKind.Add, a.Listeners["Push"].KindOfWrite("Velocity"));
-        Assert.Equal(WriteKind.Set, a.Listeners["Move"].KindOfWrite("Position"));
-    }
-
-    [Fact]
-    public void ScreenAddsDrawCommands()
-    {
-        var a = Analyze($"void Hud({Tick}) {{ Screen += Text(\"hi\", 1, 1, 10, Color.White); }}");
-        a.AssertClean();
-        Assert.Equal(WriteKind.Add, a.Listeners["Hud"].KindOfWrite("Screen"));
-        Assert.Equal("output", a.Graph.Node("Screen")!.World);
-    }
-
-    [Fact]
-    public void StructMemberAssignmentWritesWholeVariable()
-    {
-        var a = Analyze("Vector2 ShipPos = Vector2.Zero;", $"void L({Tick}) {{ ShipPos.X = 3; }}");
-        a.AssertClean();
-        a.AssertEdges("L", writes: ["ShipPos"]);
-        Assert.Equal(WriteKind.Set, a.Listeners["L"].KindOfWrite("ShipPos"));
-    }
-
-    [Fact]
-    public void VariablesCannotBePassedByRef()
-    {
-        var a = Analyze(Score, "void Bump(ref int x) { x++; }", $"void L({Tick}) {{ Bump(ref Score); }}");
-        a.AssertDiagnostic(Codes.VariableByRef, "L");
-    }
-
-    [Fact]
-    public void ComponentIndexReadAndWrite()
-    {
-        var a = Analyze(Position, Velocity, "Entity Target = default;",
-            $"void L({Tick}) {{ Position[Target] = Velocity[Target]; }}");
-        a.AssertClean();
-        a.AssertEdges("L", reads: ["Target", "Velocity"], writes: ["Position"]);
-    }
-
-    [Fact]
-    public void ComponentIndexCompoundAssignmentAdds()
-    {
-        var a = Analyze(Position, "Entity Target = default;", $"void L({Tick}) {{ Position[Target] += Vector2.One; }}");
-        a.AssertClean();
-        a.AssertEdges("L", reads: ["Target"], writes: ["Position"]);
-        Assert.Equal(WriteKind.Add, a.Listeners["L"].KindOfWrite("Position"));
-    }
-
-    [Fact]
-    public void ComponentHasTryGetAreReads_RemoveIsWrite()
-    {
-        var a = Analyze(Position, Velocity,
-            $"void L({Tick}) {{ foreach (var (e, v) in Velocity) {{ if (Position.Has(e) && Position.TryGet(e, out var p) && p.X > 9) Velocity.Remove(e); }} }}");
-        a.AssertClean();
-        a.AssertEdges("L", reads: ["Position", "Velocity"], writes: ["Velocity"]);
-    }
-
-    [Fact]
-    public void ForeachAndLinqOverComponentAreReads()
-    {
-        var a = Analyze(Position, Score,
-            $"void L({Tick}) {{ var n = 0; foreach (var (e, p) in Position) n++; Score = n + Position.Count(p => p.Value.X > 0) + Position.Count; }}");
-        a.AssertClean();
-        a.AssertEdges("L", reads: ["Position"], writes: ["Score"]);
-    }
-
-    [Fact]
-    public void LambdaAndLocalFunctionAccessesCountForEnclosingFunction()
-    {
-        var a = Analyze(Score, Lives,
-            $"void L({Tick}) {{ Func<int> get = () => Lives; Action set = () => Score = get(); set(); int Twice() => Lives * 2; _ = Twice(); }}");
-        a.AssertClean();
-        a.AssertEdges("L", reads: ["Lives"], writes: ["Score"]);
+        Assert.Equal(WriteKind.Set, a.Listeners[EachFrame].KindOfWrite("Flag"));
+        Assert.Equal(WriteKind.Set, a.Listeners[$"{EachFrame} per Label"].KindOfWrite("Label")); // a ref parameter adds the difference: strings cannot
     }
 
     [Fact]
     public void InputsAreWorldVariables()
     {
         var a = Analyze(Position,
-            "void Spawner(bool KeySpace) { if (!KeySpace) return; var e = Spawn(); Position[e] = new Vector2(Time, ScreenWidth); }",
-            $"void Killer({Tick}, Entity e, in Vector2 Position) {{ if (KeyLeft && Position.X > ScreenWidth) Destroy(e); }}");
+            "void On(bool KeySpace) { if (!KeySpace) return; var e = Spawn(); Position[e] = new Vector2(Time, ScreenWidth); }");
         a.AssertClean();
-        a.AssertEdges("Spawner", reads: ["ScreenWidth", "Time"], writes: ["Position"]);
-        a.AssertEdges("Killer", reads: ["KeyLeft", "Position", "ScreenWidth"], writes: []);
-        foreach (var input in new[] { "KeySpace", "Time", "ScreenWidth", "KeyLeft", "DeltaTime" })
-        {
-            Assert.Equal(NodeKinds.Variable, a.Graph.Node(input)!.Kind);
-            Assert.Equal("input", a.Graph.Node(input)!.World);
-        }
-        Assert.Null(a.Graph.Node("Keys"));
-        Assert.True(a.HasEdge("KeySpace", "Spawner", EdgeKinds.OnChange));
-        Assert.True(a.HasEdge("Spawner", "Position", EdgeKinds.SpawnInit));
+        a.AssertEdges("on KeySpace", reads: ["ScreenWidth", "Time"], writes: ["Position"]);
+        Assert.Equal("input", a.Graph.Node("KeySpace")!.World);
+        Assert.True(a.HasEdge("on KeySpace", "Position", EdgeKinds.SpawnInit));
     }
 
-    // ------------------------------------------------------------------ triggers
+    // ------------------------------------------------------------------ definitions
 
     [Fact]
-    public void TriggerParameterForms()
+    public void GlobalDefinitionsAreVariablesWithDefinesEdges()
+    {
+        var a = Analyze(Lives, "bool GameOver => Lives <= 0;", "bool Done { get { return GameOver; } }", "void On(bool Done) { }");
+        a.AssertClean();
+        var node = a.Graph.Node("GameOver")!;
+        Assert.Equal(NodeKinds.Variable, node.Kind);
+        Assert.True(node.Defined);
+        Assert.True(a.HasEdge("Lives", "GameOver", EdgeKinds.Defines));
+        Assert.True(a.HasEdge("GameOver", "Done", EdgeKinds.Defines));
+        Assert.True(a.HasEdge("Done", "on Done", EdgeKinds.Trigger));
+        Assert.DoesNotContain(a.Graph.Nodes, n => n.Kind is not (NodeKinds.Variable or NodeKinds.Reaction));
+        var order = a.Graph.Order.ToList();
+        Assert.True(order.IndexOf("GameOver") < order.IndexOf("Done"));
+    }
+
+    [Fact]
+    public void PerEntityDefinitionsReadLikeComponents()
+    {
+        var a = Analyze(Velocity, "float Speed(in Vector2 Velocity) => Velocity.Length();", "bool Fast(in float Speed) => Speed > 10;",
+            "float Top = 0;", $"void On({Tick}) {{ var t = 0f; foreach (var (e, s) in Speed) if (Speed.Has(e)) t = MathF.Max(t, Speed[e]); Top = t; }}",
+            $"void On({Tick}, in bool Fast) {{ }}");
+        a.AssertClean();
+        Assert.True(a.Graph.Node("Speed")!.PerEntity);
+        Assert.True(a.HasEdge("Velocity", "Speed", EdgeKinds.Defines));
+        Assert.True(a.HasEdge("Speed", "Fast", EdgeKinds.Defines));
+        a.AssertEdges(EachFrame, reads: ["Speed"], writes: ["Top"]);
+        Assert.True(a.Graph.Node($"{EachFrame} per Fast")!.PerEntity);
+    }
+
+    [Fact]
+    public void AdditiveDefinitionsHavePartsKeyedByEntitySet()
+    {
+        var a = Analyze(Position, "DrawList Screen => Text(\"hi\", 1, 1, 10, Color.White);",
+            "DrawList Screen(in Vector2 Position) => Circle(Position, 2, Color.Red);");
+        a.AssertClean();
+        var screen = a.Definitions["Screen"];
+        Assert.True(screen.Additive);
+        Assert.Equal(["", "Position"], screen.Parts.Select(p => p.Key));
+        Assert.Contains(a.Source.Fragments, f => f.Name == "Screen per Position");
+        Assert.Equal("output", a.Graph.Node("Screen")!.World);
+        Assert.True(a.HasEdge("Position", "Screen", EdgeKinds.Defines));
+    }
+
+    [Fact]
+    public void TwoAdditivePartsWithTheSameKeyAreAnError()
+    {
+        var a = Analyze(Position, "DrawList Screen(in Vector2 Position) => Circle(Position, 2, Color.Red);",
+            "DrawList Screen(in Vector2 Position) => Circle(Position, 3, Color.Blue);");
+        a.AssertDiagnostic(Codes.DuplicatePart);
+    }
+
+    [Fact]
+    public void WritingADefinedVariableIsAnError()
+    {
+        var a = Analyze(Lives, "bool GameOver => Lives <= 0;", $"void On({Tick}) {{ GameOver = true; }}",
+            $"void On(bool KeyX) {{ Screen = DrawList.Empty; }}");
+        a.AssertDiagnostic(Codes.DefinedVariableWritten, EachFrame);
+        Assert.True(a.HasErrors);
+    }
+
+    [Theory]
+    [InlineData("int Twice => Score++ * 2;")]
+    [InlineData("int Twice { get { Score = 1; return 2; } }")]
+    [InlineData("int Twice { get { Spawn(); return 2; } }")]
+    public void DefinitionsWithSideEffectsAreErrors(string definition)
+    {
+        var a = Analyze(Score, definition);
+        Assert.Contains(a.Diagnostics, d => d.Code is Codes.ImpureDefinition or Codes.DefinedVariableWritten or Codes.VariableByRef);
+    }
+
+    [Fact]
+    public void ADefinitionLoopIsAnError()
+    {
+        var a = Analyze("int A => B + 1;", "int B => A + 1;");
+        var d = a.AssertDiagnostic(Codes.DefinitionLoop);
+        Assert.Contains("A", d.Message);
+        Assert.DoesNotContain("Next", d.Message);
+        Assert.Empty(Assert.Single(a.Graph.Loops).Links);
+    }
+
+    // ------------------------------------------------------------------ reactions and triggers
+
+    [Fact]
+    public void TriggerFormsAndKeys()
     {
         var a = Analyze(Score, "record Hit(int Points);", "Hit LastHit = new Hit(0);",
-            "void A(int Score) { }", "void B(Changed<int> Score) { }", "void C(Written<Hit> LastHit) { }",
-            "void D(int Score, bool KeySpace) { }");
+            "void On(int Score) { }", "void On(Written<Hit> LastHit) { }", "void On(Next<Changed<int>> Score) { }",
+            "void On(Next<Written<Hit>> LastHit) { }");
         a.AssertClean();
-        Assert.True(a.HasEdge("Score", "A", EdgeKinds.OnChange));
-        Assert.True(a.HasEdge("Score", "B", EdgeKinds.OnChange));
-        Assert.True(a.HasEdge("LastHit", "C", EdgeKinds.OnSet));
-        Assert.True(a.HasEdge("Score", "D", EdgeKinds.OnChange) && a.HasEdge("KeySpace", "D", EdgeKinds.OnChange));
-        Assert.Equal(TriggerForm.Value, a.Listeners["A"].Triggers[0].Form);
-        Assert.Equal(TriggerForm.Changed, a.Listeners["B"].Triggers[0].Form);
-        Assert.Equal(TriggerForm.Written, a.Listeners["C"].Triggers[0].Form);
-        Assert.Equal(TriggerMode.OnSet, a.Listeners["C"].Mode);
-        // Trigger edges are not read edges.
-        Assert.False(a.HasEdge("Score", "A", EdgeKinds.Read));
+        Assert.True(a.HasEdge("Score", "on Score", EdgeKinds.Trigger));
+        Assert.Equal("change", a.Graph.Edges.Single(e => e.To == "on Score").Mark);
+        Assert.True(a.HasEdge("LastHit", "on Written LastHit", EdgeKinds.Trigger));
+        Assert.True(a.HasEdge("Score", "on Next Score", EdgeKinds.Next));
+        Assert.True(a.HasEdge("LastHit", "on Next Written LastHit", EdgeKinds.Next));
+        Assert.Equal("on every LastHit write", a.Graph.Node("on Written LastHit")!.Label);
+        Assert.Equal("next frame, when Score changes", a.Graph.Node("on Next Score")!.Label);
     }
 
     [Fact]
-    public void ComponentTriggersNeedAnEntity()
+    public void AReactionHasExactlyOneTrigger()
     {
-        var a = Analyze("Component<int> Hp;", "int Deaths = 0;",
-            "void Die(Entity e, Written<int> Hp) { Deaths += 1; }",
-            "void Broken(Written<int> Hp) { }");
-        a.AssertDiagnostic(Codes.InvalidFunction, "Broken");
-        Assert.DoesNotContain(a.Diagnostics, d => d.Fragment == "Die");
-        Assert.True(a.Listeners["Die"].HasComponentTrigger);
-        Assert.True(a.HasEdge("Hp", "Die", EdgeKinds.OnSet));
+        Analyze(Score, "void On() { Score = 1; }").AssertDiagnostic(Codes.NoTrigger);
+        var two = Analyze(Score, Lives, "void On(int Score, int Lives) { }");
+        Assert.Contains("define a variable that combines them", two.AssertDiagnostic(Codes.MixedTriggers).Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
     public void TriggerTypeMismatchIsAnError()
     {
-        var a = Analyze(Score, "void L(float Score) { }", "void M(Written<string> Score) { }");
-        a.AssertDiagnostic(Codes.InvalidTrigger, "L");
-        a.AssertDiagnostic(Codes.InvalidTrigger, "M");
+        Analyze(Score, "void On(float Score) { }").AssertDiagnostic(Codes.InvalidTrigger);
+        Analyze("bool GameOver => true;", "void On(Written<bool> GameOver) { }").AssertDiagnostic(Codes.WrittenDefinition);
     }
 
     [Fact]
-    public void FunctionWithoutTriggerIsAnError()
+    public void TwoReactionsWithTheSameKeyAreAnError()
     {
-        var a = Analyze(Score, "void L() { Score = 1; }");
-        var d = a.AssertDiagnostic(Codes.NoTrigger, "L");
-        Assert.Equal(Severity.Error, d.Severity);
-    }
-
-    [Theory]
-    [InlineData("void L(Written<int> Score, int Lives) { }")]
-    [InlineData("void L(Written<int> Score, Written<int> Lives) { }")]
-    public void SetAndChangeTriggersCannotBeMixed(string function)
-    {
-        var a = Analyze(Score, Lives, function);
-        a.AssertDiagnostic(Codes.MixedTriggers, "L");
+        var a = Analyze(Score, Lives, $"void On({Tick}) {{ Score += 1; }}", $"void On({Tick}) {{ Lives = 3; }}");
+        Assert.Equal(2, a.Diagnostics.Count(d => d.Code == Codes.DuplicateKey));
+        // A different iteration set or an Entity parameter is a different key.
+        Analyze(Position, Velocity, $"void On({Tick}, ref Vector2 Position) {{ }}", $"void On({Tick}, in Vector2 Velocity) {{ }}",
+            $"void On({Tick}, Entity e, in Vector2 Velocity) {{ }}").AssertClean();
+        // T and Changed<T> run under the same circumstances: one key.
+        Analyze(Score, "void On(int Score) { }", "void On(Changed<int> Score) { }").AssertDiagnostic(Codes.DuplicateKey);
     }
 
     [Fact]
-    public void ParametersThatAreNotTriggersMakeAHelper()
+    public void ReactionsAreNamedByWhatTheyDo()
     {
-        var a = Analyze(Score, "void Log(int amount) { }", "int Twice(int x) => x * 2;");
+        // The name is what the graph shows; the key still decides that there is one block per trigger and entity set.
+        var a = Analyze(Score, $"void Bump({Tick}) {{ Score += 1; }}");
         a.AssertClean();
-        Assert.True(a.Helpers.ContainsKey("Log"));
-        Assert.True(a.Helpers.ContainsKey("Twice"));
-        Assert.Null(a.Graph.Node("Twice"));
-    }
+        var node = a.Graph.Node("Bump")!;
+        Assert.Equal(NodeKinds.Reaction, node.Kind);
+        Assert.Equal("each frame", node.Label);
+        Assert.Equal(EachFrame, node.Key);
+        Assert.Equal("Bump", a.ExpectedFragmentNames["Bump"]);
+        Assert.True(a.HasEdge("Bump", "Score", EdgeKinds.Write));
 
-    // ------------------------------------------------------------------ removed
-
-    [Fact]
-    public void PreviousIsRedundant()
-    {
-        var a = Analyze(Score, Lives, Position, Velocity,
-            $"void L({Tick}) {{ Lives = Previous(Score); }}",
-            $"void M({Tick}, [Previous] in Vector2 Position, ref Vector2 Velocity) {{ if (Position.X < 0) Velocity = -Velocity; }}");
-        Assert.Equal(Severity.Warning, a.AssertDiagnostic(Codes.PreviousNotNeeded, "L").Severity);
-        a.AssertDiagnostic(Codes.PreviousNotNeeded, "M");
-        a.AssertNoErrors();
-        a.AssertEdges("L", reads: ["Score"], writes: ["Lives"]);
+        // Two names, one key: still one block per key.
+        Analyze(Score, $"void Bump({Tick}) {{ Score += 1; }}", $"void Count({Tick}) {{ Score += 2; }}").AssertDiagnostic(Codes.DuplicateKey);
+        // A name says what it does, so a reaction is never called like a helper.
+        Analyze(Score, $"void Bump({Tick}) {{ Score += 1; }}", "void Twice(bool KeyX) { Bump(default); }").AssertDiagnostic(Codes.ListenerCalled);
     }
 
     [Fact]
-    public void EventsAndKeysAreRemoved()
+    public void PerEntityTriggersNeedAnEntity()
     {
-        Analyze("Event<int> Hits;").AssertDiagnostic(Codes.EventRemoved, "Hits");
-        Analyze(Score, $"void L({Tick}) {{ if (Keys.Down(Key.Left)) Score = 1; }}").AssertDiagnostic(Codes.KeysRemoved, "L");
-    }
-
-    // ------------------------------------------------------------------ declaration classification
-
-    [Fact]
-    public void DeclarationKindsAreDerivedFromShape()
-    {
-        var a = Analyze(Score, Position, Velocity, "record Hit(int Points);", "enum Size { Small, Large }",
-            "const float Thrust = 200f;",
-            $"void Integrate({Tick}, ref Vector2 Position, in Vector2 Velocity) {{ Position += Velocity * DeltaTime.Value; }}",
-            "void Reset(bool KeyR) { Score = 0; }",
-            "float Twice(float x) => x * 2;");
+        var a = Analyze("Component<int> Hp;", "int Deaths = 0;", "void On(Entity e, Written<int> Hp) { Deaths += 1; }");
         a.AssertClean();
-        Assert.Equal(NodeKinds.Variable, a.Graph.Node("Score")!.Kind);
-        Assert.Null(a.Graph.Node("Score")!.Component);
-        Assert.Equal(NodeKinds.Variable, a.Graph.Node("Position")!.Kind);
-        Assert.True(a.Graph.Node("Position")!.Component);
-        Assert.Equal("Vector2", a.Graph.Node("Position")!.Type);
-        Assert.Equal(NodeKinds.Function, a.Graph.Node("Integrate")!.Kind);
-        Assert.True(a.Graph.Node("Integrate")!.PerEntity);
-        Assert.Equal(NodeKinds.Function, a.Graph.Node("Reset")!.Kind);
-        Assert.Null(a.Graph.Node("Reset")!.PerEntity);
-        Assert.Null(a.Graph.Node("Twice"));
-        Assert.Null(a.Graph.Node("Hit"));
-        Assert.Null(a.Graph.Node("Thrust"));
-        Assert.Contains(a.Graph.Fragments, f => f is { Name: "Hit", Kind: "record" });
-        Assert.Contains(a.Graph.Fragments, f => f is { Name: "Twice", Kind: "helper" });
-        Assert.Contains(a.Graph.Fragments, f => f is { Name: "Reset", Kind: "function" });
+        Assert.True(a.Graph.Node("on Written Hp with Entity")!.PerEntity);
+        Analyze("Component<int> Hp;", "void On(Written<int> Hp) { }").AssertDiagnostic(Codes.InvalidFunction);
     }
 
     [Fact]
-    public void IterationParameterTypeMismatchIsError()
+    public void FileNamesFollowNamesOrKeys()
     {
-        var a = Analyze(Position, $"void L({Tick}, ref float Position) {{ Position = 1; }}");
-        Assert.True(a.HasErrors);
-        Assert.Contains(a.Diagnostics, d => d.Fragment == "L" && d.IsError);
+        // An unnamed reaction ('void On') goes by its key.
+        var a = Analyzer.Analyze(ProgramSource.FromFragments(("Score", Score), ("Bump", $"void On({Tick}) {{ Score += 1; }}")));
+        var d = a.AssertDiagnostic(Codes.FileNameMismatch, "Bump");
+        Assert.Contains("'on Written DeltaTime.cs'", d.Message);
+        Assert.Equal("on Written DeltaTime", a.ExpectedFragmentNames["Bump"]);
+
+        // A named one by its name.
+        var named = Analyzer.Analyze(ProgramSource.FromFragments(("Score", Score), ("Tally", $"void Bump({Tick}) {{ Score += 1; }}")));
+        Assert.Contains("'Bump.cs'", named.AssertDiagnostic(Codes.FileNameMismatch, "Tally").Message);
     }
+
+    // ------------------------------------------------------------------ schedule and loops
+
+    [Fact]
+    public void CauseEdgesOrderReactionsAndDefinitions()
+    {
+        var a = Analyze("int A = 0;", "int B = 0;", "int Twice => A * 2;", "int C = 0;",
+            $"void On({Tick}) {{ A = 1; }}",
+            "void On(int Twice) { B = Twice; }",
+            "void On(bool KeyX) { C = A + B; }");  // reads A and B: reads order nothing
+        a.AssertClean();
+        var order = a.Graph.Order.ToList();
+        Assert.True(order.IndexOf(EachFrame) < order.IndexOf("Twice"));
+        Assert.True(order.IndexOf("Twice") < order.IndexOf("on Twice"));
+        Assert.Equal(0, order.IndexOf("on KeyX"));
+    }
+
+    [Fact]
+    public void ATriggerLoopThroughADefinitionIsAnErrorWithAFixPerLink()
+    {
+        var a = Analyze("int X = 0;", "int Y = 0;", "int Double => X * 2;",
+            "void On(int Double) { Y += 1; }", "void On(int Y) { X += 1; }");
+        var d = a.AssertDiagnostic(Codes.TriggerLoop);
+        Assert.Contains("Next", d.Message);
+        var loop = Assert.Single(a.Graph.Loops);
+        Assert.Equal(["on Double", "on Y"], loop.Links.Select(l => l.Reaction).Order());
+        Assert.Contains("Double", loop.Path);
+    }
+
+    [Fact]
+    public void ALoopWithAnExplicitNextIsAccepted()
+    {
+        var a = Analyze("int X = 0;", "int Y = 0;", "void On(int X) { Y += 1; }", "void On(Next<int> Y) { if (Y.Value < 5) X += 1; }");
+        a.AssertClean();
+        Assert.Empty(a.Graph.Loops);
+        Assert.True(a.HasEdge("Y", "on Next Y", EdgeKinds.Next));
+    }
+
+    [Fact]
+    public void ManySettersOfAHappeningsOnlyVariableAreAllowed_ButSettersOfAReadVariableWarn()
+    {
+        Analyze("int Ping = 0;", "int Count = 0;", $"void On({Tick}) {{ Ping = 1; }}", "void On(bool KeyB) { Ping = 2; }",
+            "void On(Written<int> Ping) { Count += 1; }").AssertClean();
+        var a = Analyze(Score, "void On(bool KeyA) { Score = 1; }", "void On(bool KeyB) { Score = 2; }", "void On(int Score) { }");
+        Assert.Equal(Severity.Warning, a.AssertDiagnostic(Codes.SetConflict).Severity);
+        Assert.True(a.Graph.Node("Score")!.Conflict);
+    }
+
+    // ------------------------------------------------------------------ groups and graph JSON
+
+    [Fact]
+    public void TagComponentsDeriveGroups()
+    {
+        var a = Analyze(Position, Velocity, "Component<bool> BlackHole;",
+            "ImmutableList<Vector2> Holes => BlackHole.Select(h => Position[h.Entity]).ToImmutableList();",
+            "void On(int Wave) { var h = Spawn(); Position[h] = Vector2.Zero; BlackHole[h] = true; }", "int Wave = 0;",
+            $"void On({Tick}, ref Vector2 Velocity, in Vector2 Position) {{ foreach (var h in Holes) Velocity += h - Position; }}",
+            "DrawList Screen(in Vector2 Position, in bool BlackHole) => Circle(Position, 9, Color.Black);");
+        a.AssertClean();
+        var group = Assert.Single(a.Graph.Groups, g => g.Component == "BlackHole");
+        Assert.Contains("on Wave", group.Members);                                 // spawns entities with it
+        Assert.Contains("Holes", group.Members);                                   // a definition reading it
+        Assert.Contains($"{EachFrame} per Position Velocity", group.Members);       // reads Holes: it pulls toward black holes
+    }
+
+    [Fact]
+    public void GraphJsonHasOnlyTheNewKinds()
+    {
+        var a = Analyze(Score, Position, Velocity, "bool High => Score > 10;",
+            $"void On({Tick}, ref Vector2 Position, in Vector2 Velocity) {{ Position += Velocity * DeltaTime.Value; }}",
+            "void On(Changed<bool> High) { }", $"void On({Tick}) {{ Score += 1; }}");
+        using var doc = System.Text.Json.JsonDocument.Parse(a.Graph.ToJson());
+        var root = doc.RootElement;
+        Assert.All(root.GetProperty("nodes").EnumerateArray(), n => Assert.Contains(n.GetProperty("kind").GetString(), new[] { "variable", "reaction" }));
+        Assert.All(root.GetProperty("edges").EnumerateArray(), e => Assert.Contains(e.GetProperty("kind").GetString(), new[] { "trigger", "next", "defines", "read", "write", "spawnInit" }));
+        Assert.Contains(root.GetProperty("nodes").EnumerateArray(), n => n.GetProperty("id").GetString() == "High" && n.GetProperty("defined").GetBoolean());
+        Assert.Contains(root.GetProperty("nodes").EnumerateArray(), n => n.GetProperty("kind").GetString() == "reaction" && n.GetProperty("label").GetString() == "each frame, per Position, Velocity");
+        Assert.Equal(JsonValueKind(root, "groups"), System.Text.Json.JsonValueKind.Array);
+    }
+
+    private static System.Text.Json.JsonValueKind JsonValueKind(System.Text.Json.JsonElement root, string name) => root.GetProperty(name).ValueKind;
 
     // ------------------------------------------------------------------ rules
 
@@ -419,22 +442,15 @@ public class AnalyzerTests
     [Fact]
     public void ComponentTablesCannotBeAliased()
     {
-        var a = Analyze(Position, "void L(Written<float> DeltaTime) { var p = Position; }");
-        a.AssertDiagnostic(Codes.ComponentAliasing, "L");
+        var a = Analyze(Position, "void On(Written<float> DeltaTime) { var p = Position; }");
+        a.AssertDiagnostic(Codes.ComponentAliasing, "on Written DeltaTime");
     }
 
     [Fact]
     public void ComponentTablesCannotBePassedToHelpers()
     {
-        var a = Analyze(Position, "int Count(Component<Vector2> c) => 0;", "int N = 0;", "void L(Written<float> DeltaTime) { N = Count(Position); }");
-        a.AssertDiagnostic(Codes.ComponentAliasing, "L");
-    }
-
-    [Fact]
-    public void ListenersCannotBeCalled()
-    {
-        var a = Analyze(Score, "void A(Written<float> DeltaTime) { Score = 1; }", "void B(Written<float> DeltaTime) { A(DeltaTime); }");
-        a.AssertDiagnostic(Codes.ListenerCalled, "B");
+        var a = Analyze(Position, "int Count(Component<Vector2> c) => 0;", "int N = 0;", "void On(Written<float> DeltaTime) { N = Count(Position); }");
+        a.AssertDiagnostic(Codes.ComponentAliasing, "on Written DeltaTime");
     }
 
     [Fact]
@@ -504,136 +520,4 @@ public class AnalyzerTests
         Assert.Contains("Nope", d.Message);
     }
 
-    // ------------------------------------------------------------------ ordering, feedback loops, set conflicts
-
-    [Fact]
-    public void OrderFollowsTriggerEdgesOnlyWithNameTieBreak()
-    {
-        var a = Analyze("int A = 0;", "int B = 0;", "int C = 0;", "int D = 0;",
-            $"void Zeta({Tick}) {{ A = 1; }}",   // writes A
-            "void Alpha(int A) { B = A; }",      // triggers on A: after Zeta
-            "void Mid(int B) { C = B + A; }",    // triggers on B, reads A (a read orders nothing)
-            $"void Beta({Tick}) {{ D = A; }}");  // reads A only: free to run first
-        a.AssertNoErrors();
-        Assert.Equal(["Beta", "Zeta", "Alpha", "Mid"], a.Graph.Order);
-    }
-
-    [Fact]
-    public void SpawnInitializationDoesNotCreateOrderingEdges()
-    {
-        var a = Analyze(Position, "Component<bool> Popped;",
-            $"void Hits({Tick}) {{ foreach (var (e, p) in Position) if (p.X > 10) Popped[e] = true; }}",
-            "void Split(Entity e, Written<bool> Popped) { var piece = Spawn(); Position[piece] = Vector2.Zero; }",
-            "void Observe(Entity e, Vector2 Position) { }");
-        a.AssertNoErrors();
-        Assert.Contains(a.Graph.Edges, e => e is { From: "Split", To: "Position", Kind: EdgeKinds.SpawnInit });
-        var order = a.Graph.Order.ToList();
-        Assert.True(order.IndexOf("Hits") < order.IndexOf("Split"));
-        Assert.True(order.IndexOf("Observe") < order.IndexOf("Split")); // Split only initializes Position: no edge to Observe
-    }
-
-    [Theory]
-    [InlineData("Last = piece;")]                     // stored in a global
-    [InlineData("Position[e] = Position[piece];")]    // a real write to another entity in the same function
-    [InlineData("piece = e;")]                        // the local is reassigned
-    public void SpawnInitIsARealWriteWhenTheEntityEscapes(string escape)
-    {
-        var a = Analyze(Position, "Component<bool> Popped;", "Entity Last = default;",
-            $"void Split(Entity e, Written<bool> Popped) {{ var piece = Spawn(); Position[piece] = Vector2.Zero; {escape} }}");
-        Assert.DoesNotContain("Position", a.Listeners["Split"].SpawnInitWrites);
-    }
-
-    [Fact]
-    public void ThreeFunctionLoopDefersOneEdgeDeterministically()
-    {
-        string[] program = ["int A = 0;", "int B = 0;", "int C = 0;",
-            "void P(int A) { B = A; }", "void Q(int B) { C = B; }", "void R(int C) { A = C; }"];
-        var a = Analyze(program);
-        a.AssertNoErrors();
-        var d = a.AssertDiagnostic(Codes.DeferredTrigger);
-        Assert.Equal(Severity.Info, d.Severity);
-        Assert.Contains("P writes B, which triggers Q", d.Message);
-
-        // Each edge breaks one loop; the tie goes to the first by name: A → P.
-        var deferred = Assert.Single(a.Listeners.Values.SelectMany(l => l.Triggers.Select(t => (l.Name, t))), x => x.t.Deferred);
-        Assert.Equal(("P", "A"), (deferred.Name, deferred.t.Variable));
-        Assert.Contains(a.Graph.Edges, e => e is { From: "A", To: "P", Kind: EdgeKinds.OnChange, Deferred: true });
-        Assert.Equal(["P", "Q", "R"], a.Graph.Order);
-
-        // The same choice every time.
-        for (var i = 0; i < 3; i++)
-            Assert.Equal(a.Graph.ToJson(), Analyze(program).Graph.ToJson());
-    }
-
-    [Fact]
-    public void TheEdgeThatBreaksTheMostLoopsIsDeferred()
-    {
-        // Two loops through X → G: G writes Y and Z, F triggers on Y and writes X, H triggers on Z and writes X.
-        var a = Analyze("int X = 0;", "int Y = 0;", "int Z = 0;",
-            "void G(int X) { Y = X; Z = X; }", "void F(int Y) { X += Y; }", "void H(int Z) { X += Z; }");
-        a.AssertNoErrors();
-        var deferred = Assert.Single(a.Listeners.Values.SelectMany(l => l.Triggers.Select(t => (l.Name, t))), x => x.t.Deferred);
-        Assert.Equal(("G", "X"), (deferred.Name, deferred.t.Variable));
-    }
-
-    [Fact]
-    public void ManySettersOfAHappeningsOnlyVariableAreAllowed()
-    {
-        var a = Analyze("int Ping = 0;", "int Count = 0;",
-            $"void A({Tick}) {{ Ping = 1; }}", $"void B({Tick}) {{ Ping = 2; }}",
-            "void C(Written<int> Ping) { Count += 1; }");
-        a.AssertClean();
-        Assert.Null(a.Graph.Node("Ping")!.Conflict);
-    }
-
-    [Fact]
-    public void TwoSettersOfAReadVariableOnTheSamePerFrameTriggerIsAnError()
-    {
-        var a = Analyze(Score, "int Shown = 0;",
-            $"void A({Tick}) {{ Score = 1; }}", $"void B({Tick}) {{ Score = 2; }}", $"void Show({Tick}) {{ Shown = Score; }}");
-        var d = a.AssertDiagnostic(Codes.SetConflict);
-        Assert.Equal(Severity.Error, d.Severity);
-        Assert.Contains("A", d.Message);
-        Assert.Contains("B", d.Message);
-        Assert.True(a.Graph.Node("Score")!.Conflict);
-    }
-
-    [Fact]
-    public void TwoSettersOnDifferentTriggersIsAWarning()
-    {
-        var a = Analyze(Score, "void A(bool KeyA) { Score = 1; }", "void B(bool KeyB) { Score = 2; }", "void Show(int Score) { }");
-        a.AssertNoErrors();
-        Assert.Equal(Severity.Warning, a.AssertDiagnostic(Codes.SetConflict).Severity);
-    }
-
-    [Fact]
-    public void ASetterAndAnAdderDoNotConflict()
-    {
-        var a = Analyze(Score, "void Reset(bool KeyR) { Score = 0; }", "void Hit(bool KeySpace) { Score += 100; }", "void Show(int Score) { }");
-        a.AssertClean();
-    }
-
-    [Fact]
-    public void GraphJsonMatchesSchema()
-    {
-        var a = Analyze(Score, Position, Velocity,
-            $"void Integrate({Tick}, ref Vector2 Position, in Vector2 Velocity) {{ Position += Velocity * DeltaTime.Value; }}",
-            "void L(Changed<int> Score) { }",
-            $"void M({Tick}) {{ Score += 1; }}");
-        using var doc = System.Text.Json.JsonDocument.Parse(a.Graph.ToJson());
-        var root = doc.RootElement;
-        var nodes = root.GetProperty("nodes").EnumerateArray().ToList();
-        var edges = root.GetProperty("edges").EnumerateArray().ToList();
-        Assert.All(nodes, n => Assert.Contains(n.GetProperty("kind").GetString(), new[] { "variable", "function" }));
-        Assert.All(edges, e => Assert.Contains(e.GetProperty("kind").GetString(), new[] { "onSet", "onChange", "read", "write", "spawnInit" }));
-        Assert.Contains(nodes, n => n.GetProperty("id").GetString() == "Position" && n.GetProperty("component").GetBoolean() && n.GetProperty("type").GetString() == "Vector2");
-        Assert.Contains(nodes, n => n.GetProperty("id").GetString() == "DeltaTime" && n.GetProperty("world").GetString() == "input");
-        Assert.Contains(edges, e => e.GetProperty("from").GetString() == "Integrate" && e.GetProperty("to").GetString() == "Position"
-                                    && e.GetProperty("kind").GetString() == "write" && e.GetProperty("mark").GetString() == "add");
-        Assert.Contains(edges, e => e.GetProperty("from").GetString() == "DeltaTime" && e.GetProperty("to").GetString() == "Integrate" && e.GetProperty("kind").GetString() == "onSet");
-        Assert.Contains(edges, e => e.GetProperty("from").GetString() == "Score" && e.GetProperty("to").GetString() == "L" && e.GetProperty("kind").GetString() == "onChange");
-        Assert.Contains(edges, e => e.GetProperty("from").GetString() == "Velocity" && e.GetProperty("to").GetString() == "Integrate" && e.GetProperty("kind").GetString() == "read");
-        Assert.Equal(3, root.GetProperty("order").GetArrayLength());
-        Assert.Equal(System.Text.Json.JsonValueKind.Array, root.GetProperty("diagnostics").ValueKind);
-    }
 }

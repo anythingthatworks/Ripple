@@ -23,12 +23,15 @@ const LANG = {
 const TOKEN_TYPES = ['globalVariable', 'component', 'event', 'builtin', 'listener', 'helper', 'rippleType'];
 const TOKEN_MODIFIERS = ['write', 'trigger'];
 
+/** A fragment's ripple:/Name.cs path: a name, or words separated by spaces (a reaction's key, a definition part). */
+const FRAGMENT_PATH = /^\/?([A-Za-z_][A-Za-z0-9_]*(?: [A-Za-z_][A-Za-z0-9_]*)*)\.cs$/;
+
 // ------------------------------------------------------------------ requests
 
 /** The fragment a model shows: the open one for the editor's model, otherwise a ripple:/Name.cs peek model. */
 function fragmentOfModel(model) {
   if (LANG.editor && model === LANG.editor.getModel()) return S.open?.name ?? null;
-  const match = /^\/?([A-Za-z_][A-Za-z0-9_]*)\.cs$/.exec(model.uri.path);
+  const match = FRAGMENT_PATH.exec(model.uri.path);
   return model.uri.scheme === 'ripple' && match ? match[1] : null;
 }
 
@@ -95,7 +98,7 @@ async function waitForWarmUp() {
 
 const toRange = (r) => new monaco.Range(r.line, r.column, r.endLine, r.endColumn);
 const fromRange = (r) => ({ line: r.startLineNumber, column: r.startColumn, endLine: r.endLineNumber, endColumn: r.endColumn });
-const fragmentUri = (name) => monaco.Uri.parse(`ripple:/${name}.cs`);
+const fragmentUri = (name) => monaco.Uri.from({ scheme: 'ripple', path: `/${name}.cs` }); // reaction fragments have spaces
 
 /** A read-only model of another fragment, for peek views and cross-file results; made on demand from its text. */
 async function fragmentModel(name) {
@@ -306,7 +309,7 @@ function renderPreviewStrip(delta) {
   const link = (name) => {
     const a = document.createElement('a');
     a.href = '#';
-    a.textContent = name;
+    a.textContent = typeof displayName === "function" ? displayName(name) : name; // reactions by their labels
     a.onclick = (e) => { e.preventDefault(); select(name, { openCode: false }); };
     return a;
   };
@@ -316,7 +319,7 @@ function renderPreviewStrip(delta) {
     const removed = new Set(delta.removedEdges.filter((e) => e.kind === 'write' && e.to === v).map((e) => e.from));
     return new Set([...now.filter((w) => !removed.has(w)), ...added]).size;
   };
-  const verb = { write: 'writes', read: 'reads', onSet: 'runs on every write of', onChange: 'runs when it changes:', spawnInit: 'initializes' };
+  const verb = { write: 'writes', read: 'reads', trigger: 'runs on', next: 'runs the next frame on', defines: 'is defined from', spawnInit: 'initializes' };
   for (const e of delta.addedEdges) {
     const mine = e.from === me || e.to === me;
     const subject = e.kind === 'write' ? e.to : e.from;
@@ -333,12 +336,14 @@ function renderPreviewStrip(delta) {
   for (const cycle of delta.newCycles) {
     const span = document.createElement('span');
     span.className = 'strip-cycle';
-    span.append('feedback loop (one trigger is deferred to the next frame): ');
-    cycle.forEach((name, i) => { if (i) span.append(' → '); span.append(link(name)); });
-    span.append(' → ', link(cycle[0]));
+    span.append('trigger loop (an error until one link waits a frame with Next): ');
+    // A definition is a step and its variable: show its name once.
+    const steps = cycle.filter((name, i) => name !== cycle[(i + cycle.length - 1) % cycle.length]);
+    steps.forEach((name, i) => { if (i) span.append(' → '); span.append(link(name)); });
+    span.append(' → ', link(steps[0]));
     parts.push([span]);
   }
-  if (delta.orderChanges) parts.push([`${delta.orderChanges} function${delta.orderChanges === 1 ? '' : 's'} change run order`]);
+  if (delta.orderChanges) parts.push([`${delta.orderChanges} reaction${delta.orderChanges === 1 ? '' : 's'} change run order`]);
   strip.replaceChildren('If saved: ');
   parts.forEach((p, i) => { if (i) strip.append(' · '); strip.append(...p); });
 }
@@ -437,7 +442,7 @@ async function findReferences(editor) {
 function editorOpener() {
   return {
     openCodeEditor(source, resource, selectionOrPosition) {
-      const match = resource.scheme === 'ripple' && /^\/?([A-Za-z_][A-Za-z0-9_]*)\.cs$/.exec(resource.path);
+      const match = resource.scheme === 'ripple' && FRAGMENT_PATH.exec(resource.path);
       if (!match) return false;
       const line = selectionOrPosition?.startLineNumber ?? selectionOrPosition?.lineNumber;
       openFragment(match[1], line);
@@ -784,7 +789,7 @@ function initCodeIntelligence(editor) {
       // ripple:/why/Score asks the why chain (history.js) at the frame on screen.
       const why = uri.scheme === 'ripple' && /^\/why\/([A-Za-z_][A-Za-z0-9_]*)$/.exec(uri.path);
       if (why && typeof askWhy === 'function') { askWhy(why[1]); return true; }
-      const match =uri.scheme === 'ripple' && /^\/?([A-Za-z_][A-Za-z0-9_]*)\.cs$/.exec(uri.path);
+      const match = uri.scheme === 'ripple' && FRAGMENT_PATH.exec(uri.path);
       if (!match) return false;
       if (S.nodes.has(match[1])) select(match[1], { openCode: false });
       else openFragment(match[1]);

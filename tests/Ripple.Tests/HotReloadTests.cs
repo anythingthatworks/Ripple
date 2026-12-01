@@ -72,7 +72,7 @@ public class HotReloadTests
         var sizes = rt.AsteroidSizes();
         var oldProgram = rt.Program;
 
-        demo.Edit("ShipControl", "const float Thrust = 250f;", "const float Thrust = 1000f;");
+        demo.Edit(Demo.ShipControl, "const float Thrust = 250f;", "const float Thrust = 1000f;");
         var result = host.Reload();
         Assert.True(result.Success, string.Join("\n", result.Diagnostics));
         Assert.True(rt.HasPendingSwap);
@@ -102,12 +102,12 @@ public class HotReloadTests
         rt.SetGlobal("Score", 77);
         var oldProgram = rt.Program;
 
-        demo.Edit("ShipControl", "const float Thrust = 250f;", "const float Thrust = 250f +;");
+        demo.Edit(Demo.ShipControl, "const float Thrust = 250f;", "const float Thrust = 250f +;");
         var result = host.Reload();
         Assert.False(result.Success);
-        var error = Assert.Single(result.Diagnostics, d => d.IsError && d.Fragment == "ShipControl");
+        var error = Assert.Single(result.Diagnostics, d => d.IsError && d.Fragment == Demo.ShipControl);
         Assert.True(error.Line > 0);
-        Assert.Contains(host.AllDiagnostics, d => d.Fragment == "ShipControl");
+        Assert.Contains(host.AllDiagnostics, d => d.Fragment == Demo.ShipControl);
         Assert.False(rt.HasPendingSwap);
 
         rt.Frames(5);
@@ -116,7 +116,7 @@ public class HotReloadTests
         Assert.Equal(77, rt.GetGlobal<int>("Score"));
 
         // Fixing the error reloads normally.
-        demo.Edit("ShipControl", "const float Thrust = 250f +;", "const float Thrust = 500f;");
+        demo.Edit(Demo.ShipControl, "const float Thrust = 250f +;", "const float Thrust = 500f;");
         Assert.True(host.Reload().Success);
         rt.Frame();
         Assert.Equal(Expected(500), ThrustGain(rt), 3);
@@ -141,18 +141,21 @@ public class HotReloadTests
         using var demo = new DemoCopy();
         using var host = Load(demo);
         var rt = host.Runtime;
+        demo.Write("Badge", "record struct Badge(float Glow);\n");
+        demo.Write("Badges", "Component<Badge> Badges;\n");
+        Assert.True(host.Reload().Success);
         rt.Frames(10);
         var ship = rt.TheShip();
-        var invulnerable = (float)Prop(rt.GetComponent("Ship", ship)!, "Invulnerable")!;
+        rt.SetComponentJson("Badges", ship, """{"Glow":2.5}""");
 
-        demo.Write("ShipInfo", "record struct ShipInfo(float Invulnerable, int Flashes = 0);\n");
+        demo.Write("Badge", "record struct Badge(float Glow, int Flashes = 0);\n");
         Assert.True(host.Reload().Success);
         rt.Frame();
 
-        var info = rt.GetComponent("Ship", ship)!;
-        Assert.Equal(rt.Program.FindType("ShipInfo"), info.GetType());
-        Assert.Equal(invulnerable - 1f / 60f, (float)Prop(info, "Invulnerable")!, 3);
-        Assert.Equal(0, (int)Prop(info, "Flashes")!);
+        var badge = rt.GetComponent("Badges", ship)!;
+        Assert.Equal(rt.Program.FindType("Badge"), badge.GetType());
+        Assert.Equal(2.5f, (float)Prop(badge, "Glow")!, 3);
+        Assert.Equal(0, (int)Prop(badge, "Flashes")!);
     }
 
     [Fact]
@@ -166,10 +169,9 @@ public class HotReloadTests
         rt.SetGlobal("Wave", 9);
 
         demo.Write("Bonus", "int Bonus = 7;\n");
-        demo.Write("BonusScore", "void BonusScore(bool KeyB)\n{\n    if (KeyB) Score += Bonus;\n}\n");
+        demo.Write("on KeyB", "void On(bool KeyB)\n{\n    if (KeyB) Score += Bonus;\n}\n");
         demo.Edit("Wave", "int Wave = 0;", "long Wave = 0;");
-        demo.Edit("BuildHud", "for (var i = 0; i < Lives; i++)", "for (var i = 0; i < Lives; i++) // unchanged");
-        demo.Edit("BuildHud", "int Wave,", "long Wave,"); // its trigger parameter follows the new type
+        demo.Edit("PlaceBlackHole", "void PlaceBlackHole(int Wave)", "void PlaceBlackHole(long Wave)"); // its trigger parameter follows the new type
         Assert.True(host.Reload().Success);
         rt.Frame();
 
@@ -182,7 +184,7 @@ public class HotReloadTests
         rt.Frame(Key.B);
         Assert.Equal(57, rt.GetGlobal<int>("Score"));
 
-        File.Delete(demo.Path("BonusScore"));
+        File.Delete(demo.Path("on KeyB"));
         File.Delete(demo.Path("Bonus"));
         Assert.True(host.Reload().Success);
         rt.Frame();
@@ -221,7 +223,7 @@ public class HotReloadTests
         host.Reloaded += r => reloaded.TrySetResult(r);
         host.StartWatching(debounceMs: 50);
 
-        demo.Edit("ShipControl", "const float Thrust = 250f;", "const float Thrust = 750f;");
+        demo.Edit(Demo.ShipControl, "const float Thrust = 250f;", "const float Thrust = 750f;");
         var finished = await Task.WhenAny(reloaded.Task, Task.Delay(TimeSpan.FromSeconds(10)));
         Assert.Same(reloaded.Task, finished);
         Assert.True((await reloaded.Task).Success);

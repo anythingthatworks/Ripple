@@ -37,52 +37,43 @@
       </svg>
       <div class="graph-tools">
         <span class="segmented" role="group" aria-label="Show">
-          <button data-show="variables" title="Show variables as nodes. When hidden, functions are joined by variable lines.">Variables</button>
-          <button data-show="functions" title="Show functions as nodes. When hidden, variables are joined by function lines.">Functions</button>
+          <button data-show="variables" title="Show variables as nodes. When hidden, reactions and definitions are joined by variable lines.">Variables</button>
+          <button data-show="functions" title="Show reactions as nodes. When hidden, variables are joined by reaction lines.">Reactions</button>
         </span>
-        <button id="group-hubs" class="group-hubs" title="Collapse DeltaTime, Time and Screen: functions that run every frame and functions that draw get a badge instead of a line to each">Group frame · draws</button>
+        <button id="group-hubs" class="group-hubs" title="Collapse DeltaTime, Time and Screen: reactions that run every frame get a badge instead of a line to each">Group frame · draws</button>
         <span class="degree" role="group" aria-label="Degrees of control flow in view">
           <span id="inspecting" class="inspecting"></span>
           <span id="degree-label" class="degree-label">1°</span>
         </span>
+        <span id="groups" class="groups" aria-label="Derived groups: click to fold or expand"></span>
         <span id="pins" class="pins" aria-label="Pinned nodes"></span>
         <button id="why-ask" class="why-ask" hidden title="Why is the inspected variable what it is at the frame on screen? (W)">Why?</button>
       </div>
       <div id="insert-menu" class="insert-menu" role="menu" aria-label="Insert" hidden></div>
+      <div id="node-menu" class="insert-menu" role="menu" aria-label="Node" hidden></div>
       <div id="graph-toast" class="toast" role="status" hidden></div>
-      <div class="hint">Click a node to inspect it · right-click pins it on screen · right-click empty space inserts code (hold for a menu) · arrows move · wheel or +/− shows more or fewer degrees · hover a line for its value</div>
+      <div class="hint">Click a node to inspect it · right-click pins a reaction or opens a variable's menu · right-click empty space inserts code (hold for a menu) · arrows move · wheel or +/− shows more or fewer degrees · hover a line for its value</div>
       <div id="tooltip" class="tooltip" hidden></div>
-      <details class="legend-box">
-      <summary>Legend</summary>
+      <details class="legend-box" id="legend-box">
+      <summary title="Legend">?</summary>
       <div class="legend" aria-label="Legend">
-        <div class="vars-only"><svg width="18" height="12"><ellipse cx="9" cy="6" rx="8" ry="5" class="lg-shape"></ellipse></svg>variable</div>
-        <div class="vars-only"><svg width="18" height="12"><path d="M1,1 H17 V11 H1 Z M5,1 V11" class="lg-shape"></path></svg>component</div>
-        <div class="vars-only"><svg width="18" height="12"><ellipse cx="9" cy="6" rx="8" ry="5" class="lg-shape dotted"></ellipse></svg>world input / output</div>
-        <div class="fns-only"><svg width="18" height="12"><rect x="1" y="1" width="16" height="10" rx="3" class="lg-shape"></rect></svg>function</div>
-        <div class="fns-only"><svg width="18" height="12"><rect x="3" y="0.5" width="14" height="8" rx="2" class="lg-shape faint"></rect><rect x="1" y="3" width="14" height="8" rx="2" class="lg-shape"></rect></svg>per-entity</div>
-        <div><svg width="18" height="12"><path d="M1,6 H17" class="lg-edge lg-onchange"></path></svg>runs when it changes</div>
-        <div><svg width="18" height="12"><path d="M2,6 H17" class="lg-edge lg-onset"></path></svg>runs on every write</div>
-        <div><svg width="18" height="12"><path d="M1,6 H17" class="lg-edge lg-read"></path></svg>reads (start of frame)</div>
-        <div><svg width="18" height="12"><path d="M1,6 H17" class="lg-edge lg-deferred"></path></svg>deferred to next frame</div>
-        <div><svg width="18" height="12"><text x="4" y="10" class="lg-mark">=</text><text x="11" y="10" class="lg-mark">+</text></svg>write: sets / adds</div>
-        <div class="fns-hidden"><svg width="18" height="12"><path d="M1,6 H6 V2 H17 M6,6 V10 H17" class="lg-edge"></path></svg>function: what it reads → what it writes</div>
-        <div class="vars-hidden"><svg width="18" height="12"><path d="M1,6 H6 V2 H17 M6,6 V10 H17" class="lg-edge"></path></svg>variable: writer → readers</div>
-        <div><svg width="18" height="12"><text x="1" y="10" class="lg-mark">⟳</text></svg>runs every frame (grouped)</div>
-        <div><span class="lg-heat"></span>node heat: rare → every frame</div>
+        <div><svg width="20" height="14"><ellipse cx="10" cy="7" rx="9" ry="5.5" class="lg-shape"></ellipse></svg>variable</div>
+        <div><svg width="20" height="14"><ellipse cx="12" cy="5" rx="7" ry="4" class="lg-shape"></ellipse><ellipse cx="10" cy="7" rx="7" ry="4" class="lg-shape"></ellipse><ellipse cx="8" cy="9" rx="7" ry="4" class="lg-shape"></ellipse></svg>per-entity variable</div>
+        <div><svg width="20" height="14"><rect x="1" y="2" width="18" height="10" rx="3" class="lg-shape"></rect></svg>reaction</div>
+        <div><svg width="20" height="14"><rect x="5" y="0.5" width="14" height="8" rx="2" class="lg-shape"></rect><rect x="3" y="2.5" width="14" height="8" rx="2" class="lg-shape"></rect><rect x="1" y="4.5" width="14" height="8" rx="2" class="lg-shape"></rect></svg>per-entity reaction</div>
+        <div><svg width="20" height="14"><path d="M1,7 H19" class="lg-edge lg-heavy"></path></svg>causes</div>
+        <div><svg width="20" height="14"><path d="M1,7 H19" class="lg-edge lg-thin"></path></svg>uses</div>
+        <div><svg width="20" height="14"><path d="M1,7 H19" class="lg-edge lg-heavy lg-dashed"></path></svg>next frame</div>
       </div>
       </details>
     </section>
 
     <section id="side">
-      <nav class="tabs" role="tablist">
-        <button role="tab" data-tab="code" aria-selected="true">Code</button>
-        <button role="tab" data-tab="references" aria-selected="false">References</button>
-        <button role="tab" data-tab="variables" aria-selected="false">Variables</button>
-        <button role="tab" data-tab="why" aria-selected="false">Why</button>
-      </nav>
-
-      <div id="tab-code" class="tab-panel">
+      <!-- No tabs (D107): the code shows when a reaction (or code) is selected, otherwise the list of variables and
+           reactions; references and why open on request and go back to the list. -->
+      <div id="tab-code" class="tab-panel" hidden>
         <div class="editor-head">
+          <button class="to-list" title="Back to the list of variables and reactions">☰ List</button>
           <span id="fragment-title" class="muted">No fragment open</span>
           <span id="save-status" class="save-status"></span>
           <span class="spacer"></span>
@@ -105,25 +96,33 @@
       </div>
 
       <div id="tab-references" class="tab-panel" hidden>
+        <div class="panel-bar"><button class="to-list" title="Back to the list of variables and reactions">☰ List</button> <span class="muted">References</span></div>
         <div id="references-head" class="panel-head muted">Left-click a variable or click an edge to see its source lines.</div>
         <div id="references" class="references"></div>
       </div>
 
-      <div id="tab-variables" class="tab-panel" hidden>
-        <div class="panel-head"><input id="variables-filter" type="search" placeholder="Filter variables…" spellcheck="false"></div>
+      <div id="tab-variables" class="tab-panel">
+        <div class="panel-head list-head">
+          <span class="segmented" role="group" aria-label="List">
+            <button data-list="variables" title="List the variables">Variables</button>
+            <button data-list="reactions" title="List the reactions">Reactions</button>
+          </span>
+          <input id="variables-filter" type="search" placeholder="Filter…" spellcheck="false">
+        </div>
         <div id="variables-at" class="panel-note" hidden></div>
+        <div id="variables-updated" class="panel-note muted"></div>
         <div class="table-wrap">
           <table id="variables">
             <thead>
               <tr>
                 <th aria-label="Why"></th>
                 <th data-sort="name">Name</th>
+                <th data-sort="rate" class="num" title="Changes per second (a reaction: runs per second)">Changes/s</th>
                 <th data-sort="kind">Kind</th>
-                <th data-sort="type">Type</th>
+                <th data-sort="type" title="A variable's type; a reaction's trigger">Type</th>
                 <th data-sort="value">Value</th>
-                <th data-sort="rate" class="num">Changes/s</th>
-                <th data-sort="writers" class="num">Writers</th>
-                <th data-sort="readers" class="num">Readers</th>
+                <th data-sort="writers" class="num" title="What writes a variable; what a reaction reads and is triggered by">In</th>
+                <th data-sort="readers" class="num" title="What reads a variable; what a reaction writes">Out</th>
               </tr>
             </thead>
             <tbody></tbody>
@@ -132,6 +131,7 @@
       </div>
 
       <div id="tab-why" class="tab-panel" hidden>
+        <div class="panel-bar"><button class="to-list" title="Back to the list of variables and reactions">☰ List</button> <span class="muted">Why</span></div>
         <div class="panel-head why-head">
           <span id="why-question" class="why-question"></span>
           <span class="spacer"></span>

@@ -24,7 +24,7 @@ public sealed partial class LanguageService
 
     /// <summary>The solution for the program on disk, with the fragment documents and the prelude.</summary>
     private sealed record Model(Solution Solution, ProjectId Project, IReadOnlyDictionary<string, DocumentId> Documents,
-        IReadOnlyDictionary<string, string> Texts, ProgramAnalysis Analysis, int Version);
+        IReadOnlyDictionary<string, string> Texts, ProgramAnalysis Analysis, int Version, DocumentId Declarations, string DeclarationsText);
 
     public LanguageService(IProgramContext context)
     {
@@ -61,11 +61,14 @@ public sealed partial class LanguageService
         foreach (var fragment in analysis.Source.Fragments)
         {
             var id = DocumentId.CreateNewId(projectId, fragment.Name);
-            solution = solution.AddDocument(id, fragment.Name + ".cs", SourceText.From(Wrap(fragment.Text), Encoding.UTF8), filePath: fragment.Name + ".cs");
+            solution = solution.AddDocument(id, fragment.Name + ".cs", SourceText.From(Wrap(analysis.Mangler.Apply(fragment.Name, fragment.Text)), Encoding.UTF8), filePath: fragment.Name + ".cs");
             documents[fragment.Name] = id;
             texts[fragment.Name] = fragment.Text;
         }
-        return new Model(solution, projectId, documents, texts, analysis, _context.Version);
+        var declarations = DocumentId.CreateNewId(projectId, "<definitions>");
+        var declarationsText = analysis.DeclarationsTree.ToString();
+        solution = solution.AddDocument(declarations, DefinitionsPath, SourceText.From(declarationsText, Encoding.UTF8), filePath: DefinitionsPath);
+        return new Model(solution, projectId, documents, texts, analysis, _context.Version, declarations, declarationsText);
     }
 
     /// <summary>Runs one completion and one hover in the background so Roslyn's first, slow request happens before the user's.</summary>
@@ -96,6 +99,9 @@ public sealed partial class LanguageService
 
     internal static int Prefix => Analyzer.WrapperPrefix.Length;
 
+    /// <summary>The document that declares defined variables (the analyzer's <c>&lt;definitions&gt;</c> tree).</summary>
+    internal const string DefinitionsPath = "<definitions>.cs";
+
     /// <summary>
     /// The solution with the open fragment's buffer applied, plus the mapping between fragment positions (1-based line and
     /// column, CRLF-aware through <see cref="SourceText.Lines"/>) and document offsets.
@@ -110,6 +116,9 @@ public sealed partial class LanguageService
         public required IReadOnlyDictionary<string, DocumentId> Documents { get; init; }
         public required ProgramAnalysis DiskAnalysis { get; init; }
         public required IReadOnlyDictionary<string, string> DiskTexts { get; init; }
+
+        /// <summary>The internal names in this snapshot's documents; anything shown to the user goes through <see cref="Mangler.Unmangle"/>.</summary>
+        public required Mangler Mangler { get; init; }
 
         /// <summary>Document offset of a 1-based fragment position (clamped to the fragment).</summary>
         public int ToDocument(int line, int column) => Prefix + ToFragmentOffset(FragmentText, line, column);
@@ -153,7 +162,10 @@ public sealed partial class LanguageService
         var model = _model;
         var solution = model.Solution;
         var documents = model.Documents;
-        var wrapped = SourceText.From(Wrap(request.Text), Encoding.UTF8);
+        // The documents mirror the analyzer's compilation: reactions and definitions under their internal names (the same
+        // length, so positions are unchanged) and the declarations of defined variables (REACTIONS_SPEC, D90).
+        var mangler = ManglerFor(model, request.Fragment, request.Text);
+        var wrapped = SourceText.From(Wrap(mangler.Apply(request.Fragment, request.Text)), Encoding.UTF8);
         DocumentId id;
         if (documents.TryGetValue(request.Fragment, out var existing))
         {
@@ -162,11 +174,16 @@ public sealed partial class LanguageService
         }
         else
         {
-            // A fragment created since the last rebuild: add it to this snapshot only.
+            // A fragment created since the last rebuild: add it to this snapshot only. It may renumber the others.
             id = DocumentId.CreateNewId(model.Project, request.Fragment);
             solution = solution.AddDocument(id, request.Fragment + ".cs", wrapped, filePath: request.Fragment + ".cs");
+            foreach (var (name, docId) in documents)
+                solution = solution.WithDocumentText(docId, SourceText.From(Wrap(mangler.Apply(name, model.Texts[name])), Encoding.UTF8));
             documents = new Dictionary<string, DocumentId>(documents, StringComparer.Ordinal) { [request.Fragment] = id };
         }
+        var declarations = mangler.DeclarationsTree(model.Analysis.Variables.Values.Where(v => !v.IsDefined).Select(v => v.Name));
+        if (declarations != model.DeclarationsText)
+            solution = solution.WithDocumentText(model.Declarations, SourceText.From(declarations, Encoding.UTF8));
         return new Snapshot
         {
             Solution = solution,
@@ -177,7 +194,22 @@ public sealed partial class LanguageService
             Documents = documents,
             DiskAnalysis = model.Analysis,
             DiskTexts = model.Texts,
+            Mangler = mangler,
         };
+    }
+
+    private (int Version, string Fragment, string Hash, Mangler Mangler)? _lastMangler;
+
+    /// <summary>The internal names with one fragment's buffer in place of its disk text (the disk plan when it is unchanged).</summary>
+    private Mangler ManglerFor(Model model, string fragment, string text)
+    {
+        if (model.Texts.TryGetValue(fragment, out var disk) && disk == text) return model.Analysis.Mangler;
+        var hash = Hash(text);
+        if (_lastMangler is { } last && last.Version == model.Version && last.Fragment == fragment && last.Hash == hash) return last.Mangler;
+        var texts = new Dictionary<string, string>(model.Texts, StringComparer.Ordinal) { [fragment] = text };
+        var mangler = Mangler.Plan(texts);
+        _lastMangler = (model.Version, fragment, hash, mangler);
+        return mangler;
     }
 
     // ------------------------------------------------------------------ Ripple analysis of a buffer (cached)

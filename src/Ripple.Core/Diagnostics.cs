@@ -42,13 +42,22 @@ public static class Codes
     public const string NoTrigger = "RP025";
     public const string InvalidTrigger = "RP026";
     public const string MixedTriggers = "RP027";
+    // RP027 now: more than one trigger (REACTIONS_SPEC 4.1).
     public const string SetConflict = "RP029";
-    public const string DeferredTrigger = "RP030";
+    public const string TriggerLoop = "RP030";
     public const string PreviousNotNeeded = "RP031";
     public const string EventRemoved = "RP032";
     public const string KeysRemoved = "RP033";
     public const string VariableByRef = "RP034";
     public const string InvalidFunction = "RP035";
+    // REACTIONS_SPEC: definitions and reactions.
+    public const string DuplicateKey = "RP036";
+    public const string DefinedVariableWritten = "RP037";
+    public const string ImpureDefinition = "RP038";
+    public const string DefinitionLoop = "RP039";
+    public const string InvalidDefinition = "RP040";
+    public const string DuplicatePart = "RP041";
+    public const string WrittenDefinition = "RP043";
     public const string RuntimeError = "RP100";
     public const string ReloadFailed = "RP101";
     public const string Nondeterminism = "RP102";

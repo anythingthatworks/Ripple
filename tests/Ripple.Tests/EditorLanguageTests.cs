@@ -11,6 +11,10 @@ namespace Ripple.Tests;
 /// <summary>The editor's code intelligence routes (CODE_EDITING_SPEC C3), against a running copy of the demo.</summary>
 public sealed class EditorLanguageTests : IAsyncLifetime
 {
+    /// <summary>The demo's reaction to hits (it adds to Score).</summary>
+    private const string Hits = "ScoreAndSplit";
+    private const string Move = "Move";
+
     private readonly DemoCopy _demo = new();
     private ProgramHost _host = null!;
     private EditorServer _server = null!;
@@ -59,20 +63,20 @@ public sealed class EditorLanguageTests : IAsyncLifetime
     [Fact]
     public async Task EveryRouteAnswersWithItsShapeAndEchoesTheVersion()
     {
-        var score = Text("ScoreOnHit");
+        var score = Text(Hits);
         var routes = new (string Route, object Body, string Key)[]
         {
-            ("completion", At("ScoreOnHit", score, "Score +=", 3), "items"),
-            ("signature", At("ScoreOnHit", score, "Points(", 7), "signatures"),
-            ("hover", At("ScoreOnHit", score, "Score +=", 2), "contents"),
-            ("check", At("ScoreOnHit", score, "Score"), "graphDelta"),
-            ("definition", At("ScoreOnHit", score, "Points(", 2), "locations"),
-            ("references", At("ScoreOnHit", score, "Score +=", 2), "references"),
-            ("tokens", At("ScoreOnHit", score, "Score"), "data"),
-            ("rename/prepare", At("ScoreOnHit", score, "Score +=", 2), "placeholder"),
-            ("rename", At("ScoreOnHit", score, "Score +=", 2, new { newName = "Tally" }), "edits"),
-            ("codeActions", At("ScoreOnHit", score, "Score", 0, new { range = new LangRangeDto(1, 1, 5, 1) }), "actions"),
-            ("format", At("ScoreOnHit", score, "Score"), "edits"),
+            ("completion", At(Hits, score, "Score +=", 3), "items"),
+            ("signature", At(Hits, score, "Points(", 7), "signatures"),
+            ("hover", At(Hits, score, "Score +=", 2), "contents"),
+            ("check", At(Hits, score, "Score"), "graphDelta"),
+            ("definition", At(Hits, score, "Points(", 2), "locations"),
+            ("references", At(Hits, score, "Score +=", 2), "references"),
+            ("tokens", At(Hits, score, "Score"), "data"),
+            ("rename/prepare", At(Hits, score, "Score +=", 2), "placeholder"),
+            ("rename", At(Hits, score, "Score +=", 2, new { newName = "Tally" }), "edits"),
+            ("codeActions", At(Hits, score, "Score", 0, new { range = new LangRangeDto(1, 1, 5, 1) }), "actions"),
+            ("format", At(Hits, score, "Score"), "edits"),
         };
         foreach (var (route, body, key) in routes)
         {
@@ -83,14 +87,14 @@ public sealed class EditorLanguageTests : IAsyncLifetime
             Assert.Equal(_host.Version, json["programVersion"]!.GetValue<int>());
         }
 
-        var (_, completion) = await Post("completion", At("ScoreOnHit", score, "Score +=", 3));
+        var (_, completion) = await Post("completion", At(Hits, score, "Score +=", 3));
         var item = completion["items"]!.AsArray().FirstOrDefault(i => i!["label"]!.GetValue<string>() == "Score")
             ?? throw new Xunit.Sdk.XunitException("no Score in: " + string.Join(",", completion["items"]!.AsArray().Select(i => i!["label"]!.GetValue<string>())));
         Assert.Equal("global", item["rippleKind"]!.GetValue<string>());
         var (_, resolved) = await Post("completion/resolve", new { id = item["id"]!.GetValue<string>() });
         Assert.Contains("Score", resolved["documentation"]!.GetValue<string>());
 
-        var (_, tokens) = await Post("tokens", At("ScoreOnHit", score, "Score"));
+        var (_, tokens) = await Post("tokens", At(Hits, score, "Score"));
         Assert.Contains("globalVariable", tokens["legend"]!["tokenTypes"]!.AsArray().Select(t => t!.GetValue<string>()));
     }
 
@@ -101,7 +105,7 @@ public sealed class EditorLanguageTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, bad);
         var (missing, _) = await Post("hover", new { fragment = "Nope", text = "", line = 1, column = 1 });
         Assert.Equal(HttpStatusCode.NotFound, missing);
-        var (route, _) = await Post("nonsense", new { fragment = "ScoreOnHit", text = "", line = 1, column = 1 });
+        var (route, _) = await Post("nonsense", new { fragment = Hits, text = "", line = 1, column = 1 });
         Assert.Equal(HttpStatusCode.NotFound, route);
     }
 
@@ -110,13 +114,13 @@ public sealed class EditorLanguageTests : IAsyncLifetime
     {
         var version = _host.Version;
         var files = Snapshot();
-        var cycle = Text("AsteroidBounce").Replace("Previous(Position)", "Position");
+        var cycle = Text("Collisions");
         foreach (var route in new[] { "completion", "signature", "hover", "check", "definition", "references", "tokens", "rename/prepare", "codeActions", "format" })
         {
-            var (status, _) = await Post(route, At("AsteroidBounce", cycle, "Position", 2, new { range = new LangRangeDto(1, 1, 30, 1) }));
+            var (status, _) = await Post(route, At("Collisions", cycle, "Position", 2, new { range = new LangRangeDto(1, 1, 30, 1) }));
             Assert.Equal(HttpStatusCode.OK, status);
         }
-        var (_, preview) = await Post("rename", At("AsteroidBounce", cycle, "rocks", 1, new { newName = "stones" }));
+        var (_, preview) = await Post("rename", At("Collisions", cycle, "rocks", 1, new { newName = "stones" }));
         Assert.NotEmpty(preview["edits"]!.AsArray());
         Assert.Equal(version, _host.Version);
         Assert.Equal(files, Snapshot());
@@ -125,24 +129,35 @@ public sealed class EditorLanguageTests : IAsyncLifetime
     [Fact]
     public async Task HoversCarryLiveStateAndExecutionOrder()
     {
-        var (_, score) = await Post("hover", At("ScoreOnHit", Text("ScoreOnHit"), "Score +=", 2));
+        var (_, score) = await Post("hover", At(Hits, Text(Hits), "Score +=", 2));
         var text = string.Join("\n", score["contents"]!.AsArray().Select(c => c!.GetValue<string>()));
         Assert.Contains("int", text);
         Assert.Contains("value `0`", text);
-        Assert.Contains("written by: [Restart](ripple:/Restart.cs) (set), [ScoreOnHit](ripple:/ScoreOnHit.cs) (add)", text);
-        Assert.Contains("runs when it changes: [BuildHud](ripple:/BuildHud.cs)", text);
+        // Reactions are listed by their names and link to their files.
+        Assert.Contains("written by: [Restart](ripple:/Restart.cs) (set), [ScoreAndSplit](ripple:/ScoreAndSplit.cs) (add)", text); // reactions by name (D101)
+        Assert.Contains("defines: [ScoreText](ripple:/ScoreText.cs)", text);
 
-        var (_, integrate) = await Post("hover", At("Integrate", Text("Integrate"), "Integrate", 2));
-        var description = string.Join("\n", integrate["contents"]!.AsArray().Select(c => c!.GetValue<string>()));
-        Assert.Contains("per-entity function", description);
-        Assert.Contains("Runs on every write to DeltaTime", description);
+        var (_, move) = await Post("hover", At(Move, Text(Move), "Move(", 1));
+        var description = string.Join("\n", move["contents"]!.AsArray().Select(c => c!.GetValue<string>()));
+        Assert.Contains("**reaction** · **Move** · each frame, per Position, Velocity", description);
+        Assert.Contains("Runs on every write to DeltaTime, for every entity with Position, Velocity", description);
         Assert.Matches(@"runs \d+(st|nd|rd|th) of \d+", description);
-        Assert.Contains("reads: [Position](ripple:/Position.cs), [ScreenHeight](ripple:/ScreenHeight.cs), [ScreenWidth](ripple:/ScreenWidth.cs), [Velocity](ripple:/Velocity.cs)", description);
-        Assert.Contains("writes: [Position](ripple:/Position.cs)", description);
+        Assert.Contains("[BlackHoles](ripple:/BlackHoles.cs)", description);
+        Assert.Contains("writes: [Position](ripple:/Position.cs), [Velocity](ripple:/Velocity.cs)", description);
         Assert.Contains("runs/s", description);
+        Assert.DoesNotContain(description, c => c >= '一' && c <= '鿿');           // no internal names
+
+        var (_, gameOver) = await Post("hover", At("CanFire", Text("CanFire"), "GameOver", 2));
+        var defined = string.Join("\n", gameOver["contents"]!.AsArray().Select(c => c!.GetValue<string>()));
+        Assert.Contains("**defined** `bool`", defined);
+        Assert.Contains("defined in: [GameOver](ripple:/GameOver.cs)", defined);
+        Assert.Contains("from: [Lives](ripple:/Lives.cs)", defined);
+
+        var (_, trigger) = await Post("hover", At("StartWave", Text("StartWave"), "FieldClear)", 2));
+        Assert.Contains("runs at the start of the next frame when FieldClear changes", string.Join("\n", trigger["contents"]!.AsArray().Select(c => c!.GetValue<string>())));
 
         _host.Runtime.Pause();
-        var (_, paused) = await Post("hover", At("ScoreOnHit", Text("ScoreOnHit"), "Score +=", 2));
+        var (_, paused) = await Post("hover", At(Hits, Text(Hits), "Score +=", 2));
         Assert.Contains("paused at frame", string.Join("\n", paused["contents"]!.AsArray().Select(c => c!.GetValue<string>())));
     }
 
@@ -151,11 +166,13 @@ public sealed class EditorLanguageTests : IAsyncLifetime
     {
         var version = _host.Version;
         var files = Snapshot();
-        var (_, check) = await Post("check", At("Restart", Text("Restart").Replace("bool KeyEnter)", "bool KeyEnter, bool GameOver)"), "Score"));
-        Assert.Contains(check["diagnostics"]!.AsArray(), d => d!["code"]!.GetValue<string>() == Codes.DeferredTrigger);
+        // Losing a life whenever a ship is missing: Lives → GameOver → ShipMissing → this reaction → Lives.
+        var looped = Text("SpawnShip").Replace("    var ship = Spawn();", "    Lives -= 1;\n    var ship = Spawn();");
+        var (_, check) = await Post("check", At("SpawnShip", looped, "Lives"));
+        Assert.Contains(check["diagnostics"]!.AsArray().Concat(check["otherDiagnostics"]?.AsArray() ?? []), d => d!["code"]!.GetValue<string>() == Codes.TriggerLoop);
         var cycles = check["graphDelta"]!["newCycles"]!.AsArray();
         var cycle = Assert.Single(cycles)!.AsArray().Select(n => n!.GetValue<string>()).ToList();
-        Assert.Equal(["Restart", "Lives", "UpdateGameOver", "GameOver"], cycle);
+        Assert.Equal(["GameOver", "Lives", "ShipMissing", "SpawnShip"], cycle.Distinct().Order(StringComparer.Ordinal)); // a definition is both a step and its variable
         Assert.Equal(version, _host.Version);
         Assert.Equal(files, Snapshot());
     }
@@ -164,7 +181,7 @@ public sealed class EditorLanguageTests : IAsyncLifetime
     public async Task RenamingScoreDuringARunKeepsItsValueAndRenamesTheFile()
     {
         _host.Runtime.SetGlobal("Score", 77);
-        var (status, result) = await Post("rename", At("ScoreOnHit", Text("ScoreOnHit"), "Score +=", 2, new { newName = "Tally", apply = true }));
+        var (status, result) = await Post("rename", At(Hits, Text(Hits), "Score +=", 2, new { newName = "Tally", apply = true }));
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Null(result["error"]);
         Assert.True(result["reload"]!["success"]!.GetValue<bool>(), result.ToJsonString());
@@ -174,9 +191,8 @@ public sealed class EditorLanguageTests : IAsyncLifetime
         Assert.True(File.Exists(_demo.Path("Tally")));
         Assert.False(File.Exists(_demo.Path("Score")));
         Assert.Equal("int Tally = 0;", Text("Tally").Trim());
-        Assert.Contains("Tally += Points(Hit.Value.Size);", Text("ScoreOnHit"));
-        Assert.Contains("void BuildHud(int Tally,", Text("BuildHud")); // its trigger parameter is renamed with it
-        Assert.Contains("{Tally}", Text("BuildHud"));
+        Assert.Contains("Tally += Points(hit.Size);", Text(Hits));
+        Assert.Contains("{Tally}", Text("ScoreText"));           // a definition reading it
         Assert.Empty(Directory.GetFiles(_demo.Directory, ".*"));  // no temporary files left behind
         Assert.False(_host.LatestAnalysis.HasErrors);
     }
@@ -187,8 +203,21 @@ public sealed class EditorLanguageTests : IAsyncLifetime
         var (_, result) = await Post("rename", At("Velocity", Text("Velocity"), "Velocity", 2, new { newName = "Speed", apply = true }));
         Assert.Null(result["error"]);
         Assert.True(result["reload"]!["success"]!.GetValue<bool>(), result.ToJsonString());
-        Assert.Contains("in Vector2 Speed", Text("Integrate"));
-        Assert.Contains("ref Vector2 Speed", Text("Gravity"));
+        // Files are named after reactions, not keys, so they stay; the parameters follow.
+        Assert.Contains("ref Vector2 Speed", Text("Move"));
+        Assert.Contains("ref Vector2 Speed", Text("ShipControl"));
+        Assert.False(_host.LatestAnalysis.HasErrors, string.Join("\n", _host.LatestAnalysis.Diagnostics));
+    }
+
+    [Fact]
+    public async Task RenamingADefinedVariableRenamesItsDefinitionAndItsReaders()
+    {
+        var (_, result) = await Post("rename", At("FireBullets", Text("FireBullets"), "CanFire)", 2, new { newName = "Firing", apply = true }));
+        Assert.Null(result["error"]);
+        Assert.True(result["reload"]!["success"]!.GetValue<bool>(), result.ToJsonString());
+        Assert.Contains("bool Firing => KeySpace && !GameOver;", Text("Firing"));
+        Assert.Contains("void FireBullets(bool Firing)", Text("FireBullets")); // the reaction keeps its name and file
+        Assert.False(File.Exists(_demo.Path("CanFire")));
         Assert.False(_host.LatestAnalysis.HasErrors, string.Join("\n", _host.LatestAnalysis.Diagnostics));
     }
 
@@ -200,7 +229,7 @@ public sealed class EditorLanguageTests : IAsyncLifetime
     {
         var version = _host.Version;
         var files = Snapshot();
-        var (status, result) = await Post("rename", At("ScoreOnHit", Text("ScoreOnHit"), "Score +=", 2, new { newName, apply = true }));
+        var (status, result) = await Post("rename", At(Hits, Text(Hits), "Score +=", 2, new { newName, apply = true }));
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Contains(reason, result["error"]!.GetValue<string>());
         Assert.Equal(version, _host.Version);
@@ -210,7 +239,7 @@ public sealed class EditorLanguageTests : IAsyncLifetime
     [Fact]
     public async Task BuiltinsCannotBeRenamed()
     {
-        var (_, prepare) = await Post("rename/prepare", At("Integrate", Text("Integrate"), "DeltaTime", 2));
+        var (_, prepare) = await Post("rename/prepare", At(Move, Text(Move), "DeltaTime", 2));
         Assert.Contains("built in", prepare["error"]!.GetValue<string>());
     }
 

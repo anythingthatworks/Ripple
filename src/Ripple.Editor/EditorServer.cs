@@ -68,7 +68,8 @@ public sealed partial class EditorServer : IAsyncDisposable
 
     // ------------------------------------------------------------------ routes
 
-    [GeneratedRegex("^[A-Za-z_][A-Za-z0-9_]*$")]
+    /// <summary>A fragment name: a declaration's name, or words separated by single spaces (a reaction's key, a definition part).</summary>
+    [GeneratedRegex("^[A-Za-z_][A-Za-z0-9_]*( [A-Za-z_][A-Za-z0-9_]*)*$")]
     private static partial Regex FragmentName();
 
     private static void Map(WebApplication app, ProgramHost host, LanguageService language)
@@ -92,7 +93,8 @@ public sealed partial class EditorServer : IAsyncDisposable
             var body = await ReadTextBody(request);
             if (body is null) return Results.BadRequest(new { error = "Expected a JSON body { \"text\": \"...\" }." });
             await File.WriteAllTextAsync(path, body);
-            return Results.Json(ReloadDto(host.Reload()));
+            var renamedTo = FollowKey(host, name);
+            return Results.Json(ReloadDto(host.Reload(), renamedTo));
         });
 
         app.MapPost("/api/fragments", async (HttpRequest request) =>
@@ -104,7 +106,8 @@ public sealed partial class EditorServer : IAsyncDisposable
             var path = FragmentPath(host, name);
             if (File.Exists(path)) return Results.Conflict(new { error = $"Fragment '{name}' already exists." });
             await File.WriteAllTextAsync(path, text ?? "");
-            return Results.Json(ReloadDto(host.Reload()), statusCode: StatusCodes.Status201Created);
+            var renamedTo = FollowKey(host, name);
+            return Results.Json(ReloadDto(host.Reload(), renamedTo), statusCode: StatusCodes.Status201Created);
         });
 
         app.MapDelete("/api/fragments/{name}", (string name) =>
@@ -198,17 +201,35 @@ public sealed partial class EditorServer : IAsyncDisposable
             nodes = graph.Nodes,
             edges = graph.Edges,
             order = graph.Order,
+            groups = graph.Groups,
+            loops = graph.Loops.Select(l => new { path = l.Path, links = l.Links.Select(k => new { variable = k.Variable, reaction = k.Reaction }) }),
             fragments = graph.Fragments,
             diagnostics = host.AllDiagnostics.Select(DiagnosticDto.From),
         };
     }
 
-    private static object ReloadDto(ReloadResult result) => new
+    private static object ReloadDto(ReloadResult result, string? renamedTo = null) => new
     {
         success = result.Success,
         version = result.Version,
         diagnostics = result.Diagnostics.Select(DiagnosticDto.From),
+        renamedTo,
     };
+
+    /// <summary>
+    /// A reaction's file is named after its key, and a definition part's after its variable and entity set (REACTIONS_SPEC
+    /// 10): after a write that changed one, the file moves to its new name. Returns the new name, or null if it stays.
+    /// </summary>
+    private static string? FollowKey(ProgramHost host, string name)
+    {
+        var analysis = Analyzer.Analyze(ProgramSource.FromDirectory(host.Directory));
+        if (!analysis.ExpectedFragmentNames.TryGetValue(name, out var expected) || expected == name || !FragmentName().IsMatch(expected)) return null;
+        var keyed = analysis.ReactionIn(name) is not null || analysis.Definitions.Values.Any(d => d.Parts.Any(p => p.Fragment == name));
+        var target = FragmentPath(host, expected);
+        if (!keyed || File.Exists(target)) return null;
+        File.Move(FragmentPath(host, name), target);
+        return expected;
+    }
 
     // ------------------------------------------------------------------ static files (embedded)
 

@@ -50,7 +50,7 @@ public sealed partial class LanguageService
             sb.Append(content);
         }
         // Roslyn writes Environment.NewLine where it changes lines; keep the fragment's own line endings.
-        var result = sb.ToString().Replace("\r\n", "\n");
+        var result = snap.Mangler.Unmangle(sb.ToString()).Replace("\r\n", "\n");
         if (request.Text.Contains("\r\n", StringComparison.Ordinal)) result = result.Replace("\n", "\r\n");
         // Keep the fragment's own ending: a trailing newline only if it had one.
         if (!request.Text.EndsWith('\n') && result.EndsWith('\n')) result = result.TrimEnd('\r', '\n');

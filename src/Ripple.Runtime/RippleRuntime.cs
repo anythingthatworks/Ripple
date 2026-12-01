@@ -51,9 +51,25 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
         public required int Order { get; init; }
     }
 
+    /// <summary>A definition in the schedule (REACTIONS_SPEC 3.2): recomputed when something it reads was written or changed.</summary>
+    private sealed class DefinitionStep
+    {
+        public required DefinitionDecl Decl { get; init; }
+        public required IVariable Target { get; init; }
+        public Func<object?>? Evaluate { get; init; }
+        public Func<Entity, object?>? EvaluateFor { get; init; }
+        public Func<IReadOnlyList<Entity>>? Domain { get; init; }
+        public required int Order { get; init; }
+    }
+
     private CompiledProgram _program;
     private ProgramBase _instance;
+
+    /// <summary>The reactions, in schedule order.</summary>
     private List<Scheduled> _schedule = [];
+
+    /// <summary>Reactions and definitions, in schedule order.</summary>
+    private List<object> _steps = [];
     private CompiledProgram? _pendingSwap;
     private IReadOnlyDictionary<string, string>? _pendingRenames;
     private int? _pendingCodeVersion;
@@ -151,23 +167,49 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
         diagnostics = State.EndBind();
         PrepareSchedule(program.Analysis);
 
-        var functions = program.Analysis.Listeners.Values.ToList();
-        var order = program.Analysis.Graph.Order.ToList();
+        var analysis = program.Analysis;
+        var order = analysis.Graph.Order.ToList();
         var schedule = Options.ReverseTiebreak
-            ? GraphOrdering.Order(functions, Comparer<string>.Create((a, b) => string.CompareOrdinal(b, a)))
+            ? Schedule.Order(Schedule.Items(analysis.Listeners.Values, analysis.Definitions.Values), Comparer<string>.Create((a, b) => string.CompareOrdinal(b, a)))
             : order;
-        _schedule = schedule.Select(name => program.Analysis.Listeners[name]).Select(f => new Scheduled
+        _steps = [];
+        _schedule = [];
+        foreach (var id in schedule)
         {
-            Decl = f,
-            Run = instance.__GetFunction(f.Name) ?? throw new InvalidOperationException($"Function '{f.Name}' was not generated."),
-            Order = order.IndexOf(f.Name),
-        }).ToList();
+            if (analysis.Listeners.TryGetValue(id, out var f))
+            {
+                var step = new Scheduled
+                {
+                    Decl = f,
+                    Run = instance.__GetFunction(f.Name) ?? throw new InvalidOperationException($"Reaction '{f.Name}' was not generated."),
+                    Order = order.IndexOf(f.Name),
+                };
+                _schedule.Add(step);
+                _steps.Add(step);
+            }
+            else if (analysis.Definitions.TryGetValue(id, out var d))
+            {
+                _steps.Add(new DefinitionStep
+                {
+                    Decl = d,
+                    Target = d.Variable == BuiltinNames.Screen ? Screen
+                        : d.PerEntity ? State.Tables[d.Variable].Table : State.Globals[d.Variable].Cell,
+                    Evaluate = d.PerEntity ? null : instance.__GetDefinition(d.Variable),
+                    EvaluateFor = d.PerEntity ? instance.__GetPerEntityDefinition(d.Variable) : null,
+                    Domain = d.PerEntity ? instance.__GetDefinitionDomain(d.Variable) : null,
+                    Order = order.IndexOf(d.Variable),
+                });
+            }
+        }
 
-        // Globals that came into existence count as written and changed in the next instant (TRIGGERS_SPEC 3.2). Before the
+        // Globals that came into existence count as written and changed in the next instant (REACTIONS_SPEC 3.4). Before the
         // first instant, every global does anyway.
         if (Started)
-            foreach (var name in State.Initialized)
+            foreach (var name in State.Initialized.Where(n => !analysis.Definitions.ContainsKey(n)))
                 _pending.Add(new PendingTrigger(name, null, null, State.Globals[name].Cell.Committed, "$init", Write: true, Change: true));
+        // Definitions are computed now, so reads see them from the first instant on; new or changed ones are delivered.
+        instance.__Runtime = this;
+        PrimeDefinitions(deliver: Started, State.Initialized.ToHashSet(StringComparer.Ordinal));
         return instance;
     }
 

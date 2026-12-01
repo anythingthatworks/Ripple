@@ -58,12 +58,20 @@ public sealed class ComponentTable : IVariable
     /// <summary>Values set on entities spawned this instant (empty between instants).</summary>
     public int PendingCount => _pending.Count;
 
-    public bool Has(Entity e) => _own.ContainsKey(e.Id) || _live.ContainsKey(e.Id) || _pending.ContainsKey(e.Id);
+    public bool Has(Entity e) => TryGet(e, out _);
 
     public bool HasLive(int id) => _live.ContainsKey(id);
 
-    public bool TryGet(Entity e, out object? value) =>
-        _own.TryGetValue(e.Id, out value) || _live.TryGetValue(e.Id, out value) || _pending.TryGetValue(e.Id, out value);
+    /// <summary>
+    /// The value the running code sees: its own write, else (while a definition is evaluated) the settled value, else the
+    /// start of the instant, else a just-spawned entity's initial value.
+    /// </summary>
+    public bool TryGet(Entity e, out object? value)
+    {
+        if (_own.TryGetValue(e.Id, out value)) return true;
+        if (Sink is { ReadsSettled: true } sink && sink.TrySettled(this, e.Id, out value)) return true;
+        return _live.TryGetValue(e.Id, out value) || _pending.TryGetValue(e.Id, out value);
+    }
 
     public object? Get(Entity e)
     {
@@ -114,6 +122,11 @@ public sealed class ComponentTable : IVariable
     public IEnumerable<KeyValuePair<int, object?>> Entries()
     {
         var live = _live;
+        if (Sink is { ReadsSettled: true } sink)
+        {
+            var settled = sink.SettledEntries(this).ToList();
+            if (settled.Count > 0) return live.SetItems(settled);
+        }
         if (_own.Count == 0) return live;
         return OverlaidEntries(live);
     }

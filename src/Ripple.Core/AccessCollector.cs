@@ -36,6 +36,7 @@ internal sealed class ProgramSymbols
     public required INamedTypeSymbol PreviousAttribute { get; init; }
     public required INamedTypeSymbol WrittenDefinition { get; init; }
     public required INamedTypeSymbol ChangedDefinition { get; init; }
+    public required INamedTypeSymbol NextDefinition { get; init; }
 
     public Dictionary<string, VariableDecl> Variables { get; } = new(StringComparer.Ordinal);
     public HashSet<string> Listeners { get; } = new(StringComparer.Ordinal);

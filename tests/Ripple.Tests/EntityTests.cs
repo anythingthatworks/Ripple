@@ -11,7 +11,7 @@ public class EntityTests
     private const string Velocity = "Component<Vector2> Velocity;";
 
     private const string SpawnOnSpace = """
-        void Spawner(bool KeySpace)
+        void On(bool KeySpace)
         {
             if (!KeySpace) return;
             var e = Spawn();
@@ -20,7 +20,7 @@ public class EntityTests
         }
         """;
 
-    private const string Integrate = "void Integrate(Written<float> DeltaTime, ref Vector2 Position, in Vector2 Velocity) { Position += Velocity * DeltaTime.Value; }";
+    private const string Integrate = "void On(Written<float> DeltaTime, ref Vector2 Position, in Vector2 Velocity) { Position += Velocity * DeltaTime.Value; }";
 
     private static Dictionary<string, string> Comps(params (string Name, string Json)[] values) =>
         values.ToDictionary(v => v.Name, v => v.Json);
@@ -45,7 +45,7 @@ public class EntityTests
     {
         using var rt = Run.Start(Position, Velocity, SpawnOnSpace, Integrate,
             "int Seen = 0;",
-            "void CountThem(Written<float> DeltaTime) { Seen = Position.Count; }");
+            "void On(Written<float> DeltaTime) { Seen = Position.Count; }");
         rt.Frame(Key.Space);
         Assert.Equal(0, rt.GetGlobal<int>("Seen"));                         // not visible in the spawning instant
         var e = Assert.Single(rt.EntitiesWith("Position"));                 // but live once it ends
@@ -60,7 +60,7 @@ public class EntityTests
     public void SpawningFunctionCanReadBackItsOwnPendingWrites()
     {
         using var rt = Run.Start(Position, "float Read = 0;",
-            "void Make(Written<bool> Started) { var e = Spawn(); Position[e] = new Vector2(4, 0); Read = Position[e].X + (Position.Has(e) ? 1 : 0); }");
+            "void On(Written<bool> Started) { var e = Spawn(); Position[e] = new Vector2(4, 0); Read = Position[e].X + (Position.Has(e) ? 1 : 0); }");
         rt.Frame();
         Assert.Equal(5f, rt.GetGlobal<float>("Read"));
     }
@@ -69,8 +69,8 @@ public class EntityTests
     public void DestroyedEntitiesDisappearAtTheEndOfTheInstant()
     {
         using var rt = Run.Start(Position, "Component<float> Lifetime;", "int SeenDuring = 0;",
-            "void Expire(Written<float> DeltaTime, Entity e, ref float Lifetime) { Lifetime -= 1; if (Lifetime <= 0) Destroy(e); }",
-            "void Watch(Written<float> DeltaTime) { SeenDuring = Lifetime.Count; }");
+            "void On(Written<float> DeltaTime, Entity e, ref float Lifetime) { Lifetime -= 1; if (Lifetime <= 0) Destroy(e); }",
+            "void On(Written<float> DeltaTime) { SeenDuring = Lifetime.Count; }");
         var e = rt.SpawnNow(Comps(("Lifetime", "2"), ("Position", V(1, 1))));
         rt.Frame();
         Assert.Contains(e, rt.EntitiesWith("Lifetime"));
@@ -84,7 +84,7 @@ public class EntityTests
     [Fact]
     public void SpawnAndDestroyInTheSameInstantNeverBecomesLive()
     {
-        using var rt = Run.Start(Position, "void Flash(Written<bool> Started) { var e = Spawn(); Position[e] = Vector2.One; Destroy(e); }");
+        using var rt = Run.Start(Position, "void On(Written<bool> Started) { var e = Spawn(); Position[e] = Vector2.One; Destroy(e); }");
         rt.Frames(2);
         Assert.Empty(rt.EntitiesWith("Position"));
         Assert.Empty(rt.Entities.Live);
@@ -94,7 +94,7 @@ public class EntityTests
     public void RemoveAppliesAtTheEndOfTheInstant()
     {
         using var rt = Run.Start(Position, Velocity, "bool HadAfter = false;",
-            "void Stop(Written<float> DeltaTime) { foreach (var (e, v) in Velocity) { Velocity.Remove(e); HadAfter = Velocity.Has(e); } }");
+            "void On(Written<float> DeltaTime) { foreach (var (e, v) in Velocity) { Velocity.Remove(e); HadAfter = Velocity.Has(e); } }");
         var e = rt.SpawnNow(Comps(("Position", V(0, 0)), ("Velocity", V(1, 0))));
         rt.Frame();
         Assert.True(rt.GetGlobal<bool>("HadAfter"));                        // reads see the start of the instant
@@ -106,7 +106,7 @@ public class EntityTests
     public void AddingAComponentToALiveEntityCommits()
     {
         using var rt = Run.Start(Position, "Component<bool> Tagged;",
-            "void Tag(Written<float> DeltaTime) { foreach (var (e, p) in Position) if (p.X > 0) Tagged[e] = true; }");
+            "void On(Written<float> DeltaTime) { foreach (var (e, p) in Position) if (p.X > 0) Tagged[e] = true; }");
         var e = rt.SpawnNow(Comps(("Position", V(1, 0))));
         rt.Frame();
         Assert.Contains(e, rt.EntitiesWith("Tagged"));
@@ -116,9 +116,9 @@ public class EntityTests
     public void ComponentWritesTriggerPerEntityAndEqualWritesDoNotChange()
     {
         using var rt = Run.Start(Position, "int Changes = 0;", "int Sets = 0;",
-            "void Pin(Written<float> DeltaTime, ref Vector2 Position) { Position = new Vector2(1, 1); }",
-            "void OnChange(Entity e, Vector2 Position) { Changes += 1; }",
-            "void OnSet(Entity e, Written<Vector2> Position) { Sets += 1; }");
+            "void On(Written<float> DeltaTime, ref Vector2 Position) { Position = new Vector2(1, 1); }",
+            "void On(Entity e, Vector2 Position) { Changes += 1; }",
+            "void On(Entity e, Written<Vector2> Position) { Sets += 1; }");
         rt.SpawnNow(Comps(("Position", V(0, 0))));
         rt.SpawnNow(Comps(("Position", V(1, 1))));
         rt.Frame();                     // host spawns count as written and changed; Pin writes both, changing the first
@@ -131,7 +131,7 @@ public class EntityTests
     [Fact]
     public void EntityParameterIsPassed()
     {
-        using var rt = Run.Start(Position, "int IdSum = 0;", "void Ids(Written<float> DeltaTime, Entity e, in Vector2 Position) { IdSum += e.Id; }");
+        using var rt = Run.Start(Position, "int IdSum = 0;", "void On(Written<float> DeltaTime, Entity e, in Vector2 Position) { IdSum += e.Id; }");
         rt.SpawnNow(Comps(("Position", V(0, 0))));
         rt.SpawnNow(Comps(("Position", V(0, 0))));
         rt.Frame();

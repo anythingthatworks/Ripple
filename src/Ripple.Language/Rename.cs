@@ -47,6 +47,7 @@ public sealed partial class LanguageService
             // parameter (ref Vector2 Position). Those are parameters, not references: rename them one at a time with it.
             if (symbol is IFieldSymbol && RippleSymbols.VariableKind(symbol) is "global" or "component")
                 renamed = await RenameVariableParameters(renamed, snap, symbol.Name, newName, ct);
+            if (IsDefinedVariable(symbol)) renamed = await RenameDefinitionParts(renamed, snap, symbol.Name, newName, ct);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -66,12 +67,12 @@ public sealed partial class LanguageService
             {
                 if (MapSpan(fragmentText, change.Span) is not { } range)
                     return Refuse($"Rename failed: it would change code outside fragment '{fragment}'.");
-                edits.Add(new FragmentEdit(fragment, range, change.NewText ?? ""));
+                edits.Add(new FragmentEdit(fragment, range, snap.Mangler.Unmangle(change.NewText ?? "")));
             }
             var newText = (await after.GetTextAsync(ct)).ToString();
             if (!newText.StartsWith(Analyzer.WrapperPrefix, StringComparison.Ordinal) || !newText.EndsWith(Analyzer.WrapperSuffix, StringComparison.Ordinal))
                 return Refuse($"Rename failed: it would change the wrapper around fragment '{fragment}'.");
-            texts[fragment] = newText[Prefix..^Analyzer.WrapperSuffix.Length];
+            texts[fragment] = snap.Mangler.Unmangle(newText[Prefix..^Analyzer.WrapperSuffix.Length]);
         }
 
         var fileRenames = new List<FileRename>();
@@ -84,6 +85,17 @@ public sealed partial class LanguageService
         // The renamed program must analyze no worse than the original (Roslyn resolves most conflicts, not all).
         var changes2 = texts.ToDictionary(t => t.Key, t => (string?)t.Value, StringComparer.Ordinal);
         if (!changes2.ContainsKey(snap.Fragment)) changes2[snap.Fragment] = snap.Text;
+
+        // Reactions and definition parts are named after their keys, which name variables: their files follow (REACTIONS_SPEC 10).
+        var renamedNames = AnalyzeWith(snap.DiskTexts, changes2).ExpectedFragmentNames;
+        var taken = new HashSet<string>(snap.Documents.Keys, StringComparer.OrdinalIgnoreCase);
+        foreach (var (fragment, expected) in renamedNames.OrderBy(n => n.Key, StringComparer.Ordinal))
+        {
+            if (expected == fragment || fileRenames.Any(r => r.From == fragment) || !FragmentNameMentions(fragment, symbol.Name)) continue;
+            if (taken.Contains(expected) && !string.Equals(expected, fragment, StringComparison.OrdinalIgnoreCase)) continue;
+            fileRenames.Add(new FileRename(fragment, expected));
+            taken.Add(expected);
+        }
         foreach (var r in fileRenames)
         {
             changes2[r.To] = changes2.GetValueOrDefault(r.From) ?? snap.TextOf(r.From);
@@ -107,6 +119,17 @@ public sealed partial class LanguageService
         var symbol = RippleSymbols.SymbolAt(model, token, ct);
         if (symbol is IMethodSymbol { ReducedFrom: { } reduced }) symbol = reduced;
         if (symbol is null) return (null, token, snap, $"'{token.Text}' is not a name Ripple knows.");
+        if (Mangler.IsMangled(symbol.Name))
+        {
+            // A reaction or a definition under its internal name: reactions have no name, a definition renames its variable.
+            if (symbol is IMethodSymbol { ReturnsVoid: true }) return (null, token, snap, "A reaction has no name to rename: it is known by its trigger (REACTIONS_SPEC 4.2).");
+            var original = snap.Mangler.Unmangle(symbol.Name);
+            if (original == BuiltinNames.Screen) return (null, token, snap, "'Screen' is built in to Ripple and cannot be renamed.");
+            if (symbol.ContainingType?.GetMembers(original).OfType<IFieldSymbol>().FirstOrDefault() is not { } declared)
+                return (null, token, snap, $"'{original}' cannot be renamed here.");
+            symbol = declared;
+        }
+        if (IsDefinedVariable(symbol)) return (symbol, token, snap, null);
         if (RippleSymbols.IsBuiltin(symbol)) return (null, token, snap, $"'{symbol.Name}' is built in to Ripple and cannot be renamed.");
         if (!RippleSymbols.IsInProgram(symbol) || symbol.Locations.Any(l => !l.IsInSource))
             return (null, token, snap, $"'{symbol.Name}' is not declared in this program (it comes from .NET), so it cannot be renamed.");
@@ -143,6 +166,28 @@ public sealed partial class LanguageService
                 if (parameter is null) break;
                 solution = await Renamer.RenameSymbolAsync(solution, parameter, new SymbolRenameOptions(), newName, ct);
             }
+        }
+        return solution;
+    }
+
+    /// <summary>A defined variable: declared by the analyzer's generated declarations, not by a fragment of its own.</summary>
+    private static bool IsDefinedVariable(ISymbol symbol) =>
+        symbol is IFieldSymbol field && RippleSymbols.IsProgramClass(field.ContainingType) &&
+        field.Locations.Any(l => l.SourceTree?.FilePath == DefinitionsPath);
+
+    /// <summary>Whether a fragment's name (a key, or a part's variable and entity set) mentions a variable.</summary>
+    private static bool FragmentNameMentions(string fragment, string variable) => fragment.Split(' ').Contains(variable);
+
+    /// <summary>A definition's parts are declared under internal names: give each the new name, as text.</summary>
+    private static async Task<Solution> RenameDefinitionParts(Solution solution, Snapshot snap, string oldName, string newName, CancellationToken ct)
+    {
+        foreach (var part in snap.Mangler.Declarations.Values.Where(d => d.Name == oldName && d.Mangled is not null))
+        {
+            if (!snap.Documents.TryGetValue(part.Fragment, out var id)) continue;
+            var text = (await solution.GetDocument(id)!.GetTextAsync(ct)).ToString();
+            var at = Prefix + part.IdentifierStart;
+            if (at + part.Mangled!.Length > text.Length || text.Substring(at, part.Mangled.Length) != part.Mangled) continue;
+            solution = solution.WithDocumentText(id, SourceText.From(string.Concat(text.AsSpan(0, at), newName, text.AsSpan(at + part.Mangled.Length))));
         }
         return solution;
     }

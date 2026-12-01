@@ -440,6 +440,7 @@ function stepTitle(step) {
     : `${shortValue(step.before)} → ${shortValue(step.after)}`;
   const who = {
     functions: `frame ${step.frame}`,
+    definition: `its definition · frame ${step.frame}`,
     input: `the ${step.by.name === 'keyboard' ? 'keyboard' : 'world'} · frame ${step.frame}`,
     hostEdit: `a host edit · before frame ${step.frame}`,
     spawn: `set when its entity was spawned · frame ${step.frame}`,
@@ -489,7 +490,7 @@ function stepElement(step, depth) {
   if (step.conflict) {
     const warn = document.createElement('div');
     warn.className = 'why-error';
-    warn.textContent = '⚠ more than one function set it this frame; the last in schedule order won';
+    warn.textContent = '⚠ more than one reaction set it this frame; the last in schedule order won';
     box.append(warn);
   }
   if (step.reads?.length) {
@@ -497,7 +498,7 @@ function stepElement(step, depth) {
     list.className = 'why-reads';
     const head = document.createElement('div');
     head.className = 'muted';
-    head.textContent = 'what they read (at the start of the frame):';
+    head.textContent = step.by.kind === 'definition' ? 'what it is defined from (settled, same frame):' : 'what they read (at the start of the frame):';
     list.append(head);
     for (const read of step.reads) list.append(questionElement(`${label(read.variable, read.entity)} = ${shortValue(read.value)}`, read.why, depth, 'Set by the world'));
     box.append(list);
@@ -511,8 +512,8 @@ function contributionElement(step, c, depth) {
   const head = document.createElement('div');
   head.className = 'why-contribution-row';
   const sign = c.kind === 'add' ? '+' : '=';
-  head.textContent = `${sign} ${shortValue(c.value)} from ${c.function}`;
-  head.title = `${c.function} ${c.kind === 'add' ? 'added' : 'set'} ${shortValue(c.value)} · click to open its code`;
+  head.textContent = `${sign} ${shortValue(c.value)} from ${c.label ?? c.function}`;
+  head.title = `${c.label ?? c.function} ${c.kind === 'add' ? 'added' : 'set'} ${shortValue(c.value)} · click to open its code`;
   head.onmouseenter = () => focusListener(c.function, true);
   head.onmouseleave = () => focusListener(c.function, false);
   head.onclick = () => {
@@ -607,7 +608,7 @@ function drawWhyPath() {
       const se = S.scene.edges.get(writeKey);
       if (se) edgeClass(se, true, 'why-path');
       for (const v of c.trigger.variables) {
-        const trigger = S.scene.edges.get(`${v}|${c.function}|onSet`) ?? S.scene.edges.get(`${v}|${c.function}|onChange`);
+        const trigger = S.scene.edges.get(`${v}|${c.function}|trigger`) ?? S.scene.edges.get(`${v}|${c.function}|next`);
         if (trigger) edgeClass(trigger, true, 'why-path');
       }
       whyLabel(writeKey, step.variable, `f${step.frame}`);

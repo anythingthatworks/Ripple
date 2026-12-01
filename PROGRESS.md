@@ -209,3 +209,26 @@ Current state: **all milestones done**, including the editor overhaul (N1–N5);
 - [x] Traces with happenings, invocations and depth, settled values and contributions, conflicts, deliveries; `GET /api/frames/{n}/trace`; Why from traces (D83)
 - [x] Tests: the trace records happenings, contributions and conflicts; Why on `Score` after two hits in one instant lists both contributions and the happenings that invoked them
 - [x] Verified in a browser: Score ← ScoreOnHit (+50) ← the `Hit` write by BulletHits ← the world's `DeltaTime` write
+
+## Variables, definitions, reactions (REACTIONS_SPEC.md)
+
+### M1 — Analyzer ✅
+- [x] Definitions (global, per-entity, additive parts), reactions with one trigger, keys and one block per key, `Next`, world variables, set/add, cause-edge schedule, loop errors with per-link fixes, definition loops, conflict warnings, graph JSON (variable/reaction; trigger/next/defines/read/write/spawnInit), derived groups (D88, D89, D94)
+- [x] Tests: a fixture per rule and error, including every case the spec lists
+
+### M2 — Runtime ✅
+- [x] Settled definitions, additive sums, `Next` delivery, coming into existence, `Screen` as a definition, definitions kept fresh after spawns and host edits (D91, D92)
+- [x] Tests: the spec's list (definition vs start-of-instant reads, same-instant triggering, two `+= 100`, `Next` one instant later and a self-toggling loop, reversed tiebreaks, first-instant and spawn rules, same seed and script)
+
+### M3 — Demo ✅
+- [x] Migrated: definitions for GameOver, CanFire, FieldClear, ShipMissing, Radius, Invulnerable, ScoreText, WaveText, BlackHoles; Screen in five parts; reactions by key; the black hole from wave 2 by a reaction to `Wave`; one commented `Next` (D91)
+- [x] No analyzer diagnostics; no set conflicts in the scripted run; demo tests updated (D98)
+
+### M4 — Graph and legend ✅
+- [x] Stacks, heavy/thin/dashed lines, defines edges, hidden spawn-init, labels, seven-entry legend behind "?", inputs leftmost and `Screen` rightmost, fold/expand groups (D95)
+- [x] Verified in a browser: legend entries; `Position` and the movement reaction as stacks; `GameOver` with a heavy edge from `Lives`; the `BlackHole` group folded into one node (18 lines) and expanded; inputs in column 0 and `Screen` in the last
+
+### M5 — Editor and history ✅
+- [x] Language workspace mirrors the analyzer (D88); hovers for trigger forms and defined variables; references tags; create code from the graph; quick fixes (D96); files follow keys (D90); Why through definitions and `Next` (D97); `Next` pulse; labels everywhere
+- [x] Verified in a browser: right-click `CanFire` → "React to changes" opened the existing `on CanFire`; the loop fix and the merge fix offered on edited buffers; Why on `GameOver` says "GameOver is false because Lives is 3"; the `Next` pulse waits halfway (D99)
+- [x] 294 tests pass

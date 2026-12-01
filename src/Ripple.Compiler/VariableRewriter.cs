@@ -11,8 +11,7 @@ namespace Ripple.Compiler;
 /// <list type="bullet">
 /// <item>a global <c>int Score = 0;</c> becomes <c>int Score { get => __g_Score.Value; set => __g_Score.Set(value); }</c>:
 /// reads see the start of the instant (or the function's own write), and every assignment is a set;</item>
-/// <item>in a function whose writes to a variable all add, <c>X += a</c>, <c>X -= a</c>, <c>X++</c> and <c>X--</c> (on a global,
-/// <c>Screen</c> or a component entry) become additions the runtime can merge with other functions';</item>
+/// <item>in a function whose writes to a variable all add, <c>X += a</c>, <c>X -= a</c>, <c>X++</c> and <c>X--</c> (on a global or a component entry) become additions the runtime can merge with other functions';</item>
 /// <item>assigning a member of a global struct or record (<c>Pos.X = 7</c>) sets the whole value through a <c>with</c>
 /// expression;</item>
 /// <item><c>Previous(X)</c> becomes <c>X</c> (reads already see the start of the instant).</item>
@@ -37,7 +36,7 @@ internal sealed class VariableRewriter(SemanticModel model, ProgramAnalysis anal
 
     public override SyntaxNode? VisitMethodDeclaration(MethodDeclarationSyntax node)
     {
-        _function = analysis.Listeners.GetValueOrDefault(node.Identifier.Text);
+        _function = analysis.Listeners.Values.FirstOrDefault(l => l.MethodName == node.Identifier.Text);
         try
         {
             return base.VisitMethodDeclaration(node);
@@ -94,7 +93,7 @@ internal sealed class VariableRewriter(SemanticModel model, ProgramAnalysis anal
 
     /// <summary>
     /// <c>X += a</c> as an addition the runtime merges, when the current function's writes to X all add: a global becomes
-    /// <c>__g_X.Add(a, op)</c>, <c>Screen</c> becomes <c>__Screen.Add(a, op)</c>, a component entry <c>C[e]</c> becomes
+    /// <c>__g_X.Add(a, op)</c>, a component entry <c>C[e]</c> becomes
     /// <c>C.Add(e, a, op)</c>. Null when the site stays an ordinary assignment (a set).
     /// </summary>
     private ExpressionSyntax? Addition(ExpressionSyntax target, ExpressionSyntax amount, string op)
@@ -109,8 +108,6 @@ internal sealed class VariableRewriter(SemanticModel model, ProgramAnalysis anal
                 if (type is null) return null;
                 if (symbol is IFieldSymbol field && analysis.Variables.TryGetValue(field.Name, out var v) && v.Kind == VariableKind.Global)
                     return SyntaxFactory.ParseExpression($"{GlueGenerator.GlobalCell(v.Name)}.Add({amount}, (__v, __d) => ({type})(__v {op} __d))");
-                if (symbol is IPropertySymbol { Name: BuiltinNames.Screen } property && property.ContainingType?.Name == nameof(ProgramBase))
-                    return SyntaxFactory.ParseExpression($"__Screen.Add({amount}, (__v, __d) => ({type})(__v {op} __d))");
                 return null;
             }
             case ElementAccessExpressionSyntax { Expression: IdentifierNameSyntax table } access

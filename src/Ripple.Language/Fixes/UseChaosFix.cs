@@ -114,7 +114,7 @@ internal sealed class UseChaosFix : ICodeFix
 
         // Wave-like globals: integer and enum globals the enclosing listener already reads.
         var method = call.Ancestors().OfType<MethodDeclarationSyntax>().LastOrDefault();
-        if (method is null || !c.Analysis.Listeners.TryGetValue(method.Identifier.Text, out var listener)) yield break;
+        if (method is null || c.Analysis.ReactionIn(c.Fragment) is not { } listener) yield break;
 
         // What triggered the run: the value written or changed, or the fields of that value.
         foreach (var trigger in listener.Triggers.Where(t => !Ripple.Builtins.BuiltinNames.Inputs.ContainsKey(t.Variable)))

@@ -193,7 +193,6 @@ main { display: flex; min-height: 0; }
 .node text { fill: var(--node-text); font: 11px var(--mono); pointer-events: none; }
 .node text.sub { fill: var(--muted); font-size: 10px; }
 .node text.badge-text { font-size: 10px; }
-.node.builtin .shape { stroke-dasharray: 1.5 2.5; }
 .node.helper .shape { stroke-dasharray: 3 2; }
 .node.helper text.name { fill: var(--muted); }
 .node.listener-kind .shape { stroke: var(--node-stroke-strong); }
@@ -208,7 +207,7 @@ main { display: flex; min-height: 0; }
 
 .edge { fill: none; stroke: var(--edge); stroke-width: 1; }
 .edge.write { stroke-width: 1.4; }
-.edge.spawn-init { opacity: .45; }
+
 .edge.dim { opacity: .2; }
 .edge-hit { fill: none; stroke: transparent; stroke-width: 10; cursor: pointer; }
 .edge.hover, .edge.selected { stroke: var(--focus); stroke-width: 2; }
@@ -229,9 +228,13 @@ main { display: flex; min-height: 0; }
   display: flex; flex-direction: column; min-height: 0;
   border-left: 1px solid var(--border); background: var(--panel);
 }
-.tabs { display: flex; gap: 2px; padding: 4px 6px 0; border-bottom: 1px solid var(--border); }
-.tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; padding: 5px 10px; color: var(--muted); }
-.tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--focus); }
+/* D107: no tabs. The list (variables and reactions) or the code fills the side; references and why open on request. */
+.panel-bar { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+.to-list { padding: 1px 8px; font-size: 11px; }
+.editor-head .to-list { margin-right: 6px; }
+.list-head { display: flex; align-items: center; gap: 8px; }
+.list-head input { flex: 1; }
+#variables tr.reaction-row td:nth-child(2) { font-weight: 600; }
 .tab-panel { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .tab-panel[hidden] { display: none; }
 .editor-head, .diag-head, .panel-head {
@@ -271,7 +274,8 @@ main { display: flex; min-height: 0; }
 .tag.read { color: var(--read); }
 .tag.write, .tag.set, .tag.add { color: var(--write); }
 .tag.add { border-style: dashed; }
-.tag.onSet, .tag.onChange { color: var(--read); font-weight: 600; }
+.tag.trigger, .tag.next, .tag.defines { color: var(--read); font-weight: 600; }
+.tag.next { border-style: dashed; }
 .tag.spawnInit { color: var(--muted); border-style: dotted; }
 .tag.call { color: var(--muted); }
 
@@ -354,15 +358,14 @@ body.mode-flow .graph-only, body.mode-graph .flow-only { display: none !importan
 .lg-dup { stroke: var(--dup-0); stroke-dasharray: 3 2; }
 .lg-dup-stripe { fill: var(--dup-0); }
 
-/* ------------------------------------------------------------------ inspection, glow, navigation */
+/* ------------------------------------------------------------------ inspection, current, navigation */
 :root {
   /* Cable colors: 16 hues evenly around the color wheel; cables take them in a stride so neighbors differ.
-     A steady glow runs a cable toward --glow-hot. */
+     Assignment lines carry dots of their own color that flow with the rate of assignment (D104). */
   --hue-0: hsl(0 85% 62%); --hue-1: hsl(22 85% 62%); --hue-2: hsl(45 85% 62%); --hue-3: hsl(67 85% 62%);
   --hue-4: hsl(90 85% 62%); --hue-5: hsl(112 85% 62%); --hue-6: hsl(135 85% 62%); --hue-7: hsl(157 85% 62%);
   --hue-8: hsl(180 85% 62%); --hue-9: hsl(202 85% 62%); --hue-10: hsl(225 85% 62%); --hue-11: hsl(247 85% 62%);
   --hue-12: hsl(270 85% 62%); --hue-13: hsl(292 85% 62%); --hue-14: hsl(315 85% 62%); --hue-15: hsl(337 85% 62%);
-  --glow-hot: #ffffff;
 }
 @media (prefers-color-scheme: light) {
   :root {
@@ -370,7 +373,6 @@ body.mode-flow .graph-only, body.mode-graph .flow-only { display: none !importan
     --hue-4: hsl(90 75% 38%); --hue-5: hsl(112 75% 38%); --hue-6: hsl(135 75% 38%); --hue-7: hsl(157 75% 38%);
     --hue-8: hsl(180 75% 38%); --hue-9: hsl(202 75% 38%); --hue-10: hsl(225 75% 38%); --hue-11: hsl(247 75% 38%);
     --hue-12: hsl(270 75% 38%); --hue-13: hsl(292 75% 38%); --hue-14: hsl(315 75% 38%); --hue-15: hsl(337 75% 38%);
-    --glow-hot: #111111;
   }
 }
 
@@ -413,16 +415,22 @@ body.show-variables .vars-hidden, body.show-functions .fns-hidden { display: non
 .spacer { flex: 1; }
 
 .link { stroke: var(--c, var(--edge-strong)); stroke-opacity: .45; stroke-width: 1.15; }
-/* TRIGGERS_SPEC 7.2: triggers are heavy (on change solid, on set beaded: a row of dots), reads are thin, a deferred
-   trigger is dashed. Writes carry a = or + glyph. */
-.link.onChange { stroke-width: 2.6; }
-.link.onSet { stroke-width: 3.4; stroke-dasharray: 0.1 6; stroke-linecap: round; }
+/* REACTIONS_SPEC 8.2: heavy means causes (a trigger, a definition reading a variable, a write), thin means uses (a read,
+   the value at the start of the instant), dashed means next frame. Writes carry a = or + glyph at the arrowhead. */
+.link.trigger, .link.defines, .link.write, .link.next { stroke-width: 2.6; }
 .link.read { stroke-width: 0.9; }
-.link.focus.onChange { stroke-width: 3; }
-.link.focus.onSet { stroke-width: 4; }
+.link.focus.trigger, .link.focus.defines, .link.focus.write, .link.focus.next { stroke-width: 3; }
 .link.focus.read { stroke-width: 1.1; }
-.link.deferred { stroke-dasharray: 7 5; stroke-linecap: butt; }
-.link.onSet.deferred { stroke-dasharray: 0.1 6 7 5; stroke-linecap: round; }
+.link.deferred, .link.next { stroke-dasharray: 7 5; stroke-linecap: butt; }
+/* D104, D105: lines along which a variable is written carry current, dots that flow as fast as it is written. Each
+   dot sits on a ring in the background color (the casing), so it stands out from its own line, which has the same hue. */
+.current, .current-casing { fill: none; stroke-linecap: round; stroke-dasharray: 0 13; pointer-events: none; }
+.current { stroke: var(--c, var(--edge-strong)); stroke-width: 5.5; filter: brightness(1.25); }
+.current-casing { stroke: var(--bg); stroke-width: 8.5; }
+.current.context { opacity: .7; stroke-width: 4.5; }
+.current-casing.context { opacity: .7; stroke-width: 7; }
+.next-pulse { fill: var(--c, var(--focus)); stroke: var(--bg); stroke-width: 1.5; pointer-events: none; }
+.next-pulse.waiting { r: 5; stroke: var(--focus); }
 .write-mark { font: 700 11px var(--mono); fill: var(--c, var(--edge-strong)); pointer-events: none; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
 .write-mark.context { opacity: .35; }
 .link.hl { stroke: var(--focus) !important; stroke-width: 2.2px !important; opacity: 1; }
@@ -591,3 +599,20 @@ button.primary { border-color: var(--focus); color: var(--focus); }
 .lg-mark { font: 700 10px var(--mono); fill: var(--text); }
 .group-hubs[aria-pressed="true"] { border-color: var(--focus); color: var(--focus); }
 .hub-badge { font: 9px var(--mono); fill: var(--muted); pointer-events: none; }
+
+/* REACTIONS_SPEC 8.3: the legend is one line of exactly seven entries, collapsed behind a "?". */
+.legend-box summary { list-style: none; font: 600 11px var(--mono); padding: 0 3px; }
+.legend-box summary::-webkit-details-marker { display: none; }
+.legend-box[open] { display: flex; align-items: center; gap: 6px; }
+.legend-box[open] summary { order: 2; }
+.legend-box .legend { display: flex; flex-wrap: nowrap; gap: 12px; margin: 0; padding: 2px 0; white-space: nowrap; }
+.legend-box .legend div:last-child { grid-column: auto; }
+.lg-heavy { stroke-width: 2.6; }
+.lg-thin { stroke-width: 0.9; }
+.lg-dashed { stroke-dasharray: 5 3; }
+.node.stacked .stack { fill: var(--node-fill); stroke: var(--node-stroke); }
+.groups { display: inline-flex; gap: 4px; margin-right: 6px; }
+.group-chip { font: 11px var(--mono); padding: 1px 6px; }
+.group-chip[aria-pressed="true"] { color: var(--focus); border-color: var(--focus); }
+#node-menu { display: flex; flex-direction: column; }
+#node-menu[hidden] { display: none; }

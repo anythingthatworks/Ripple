@@ -12,9 +12,18 @@ internal sealed class FileNameFix : ICodeFix
     private const string RenameDeclaration = "rp003-rename-declaration";
     private const string RenameFile = "rp003-rename-file";
 
+    private const string RenameToKey = "rp003-rename-to-key";
+
     public IEnumerable<CodeActionDto> Offer(FixContext c)
     {
-        if (!c.Diagnostics.Any(d => d.Code == Codes.FileNameMismatch) || Declared(c) is not { } declared) yield break;
+        if (!c.Diagnostics.Any(d => d.Code == Codes.FileNameMismatch)) yield break;
+        // Reactions and definition parts are named by the toolchain, after their key (REACTIONS_SPEC 10).
+        if (KeyName(c) is { } key)
+        {
+            if (!c.FragmentExists(key)) yield return new CodeActionDto(RenameToKey, $"Rename file to {key}.cs", "quickfix", Codes.FileNameMismatch, true);
+            yield break;
+        }
+        if (Declared(c) is not { } declared) yield break;
         yield return new CodeActionDto(RenameDeclaration, $"Rename declaration to {c.Fragment}", "quickfix", Codes.FileNameMismatch, true);
         if (!c.FragmentExists(declared.Identifier.Text))
             yield return new CodeActionDto(RenameFile, $"Rename file to {declared.Identifier.Text}.cs", "quickfix", Codes.FileNameMismatch, false);
@@ -22,6 +31,12 @@ internal sealed class FileNameFix : ICodeFix
 
     public async Task<CodeActionResult?> ApplyAsync(FixContext c, string id, string? argument, CancellationToken ct)
     {
+        if (id == RenameToKey)
+        {
+            if (KeyName(c) is not { } key) return CodeActionResult.Fail("The file is already named after its key.");
+            if (c.FragmentExists(key)) return CodeActionResult.Fail($"A fragment named {key} already exists.");
+            return FixContext.Files([new FileOp(FileOp.Write, key, c.Text), new FileOp(FileOp.Delete, c.Fragment)]);
+        }
         if (id is not (RenameDeclaration or RenameFile)) return null;
         if (Declared(c) is not { } declared) return CodeActionResult.Fail("The declaration's name already matches the file.");
         var name = declared.Identifier.Text;
@@ -39,6 +54,15 @@ internal sealed class FileNameFix : ICodeFix
         var ops = rename.NewTexts.Select(t => new FileOp(FileOp.Write, t.Key, t.Value)).ToList();
         if (!rename.NewTexts.ContainsKey(c.Fragment)) ops.Add(new FileOp(FileOp.Write, c.Fragment, c.Text));
         return FixContext.Files(ops, rename.StateRenames);
+    }
+
+    /// <summary>The name a reaction or definition part's file must have, when it is one and the file is named otherwise.</summary>
+    private static string? KeyName(FixContext c)
+    {
+        var member = RippleSymbols.TopMember(c.Root, LanguageService.Prefix);
+        var identifier = member switch { MethodDeclarationSyntax m => m.Identifier.Text, PropertyDeclarationSyntax p => p.Identifier.Text, _ => null };
+        if (identifier is null || !Mangler.IsMangled(identifier)) return null;
+        return c.Analysis.ExpectedFragmentNames.TryGetValue(c.Fragment, out var expected) && expected != c.Fragment ? expected : null;
     }
 
     /// <summary>The declaration's name token, when it differs from the fragment's name.</summary>

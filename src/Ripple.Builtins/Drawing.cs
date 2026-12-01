@@ -19,6 +19,9 @@ public abstract record DrawCommand
 {
     /// <summary>Draws the command on a surface.</summary>
     public abstract void Render(IDrawing surface);
+
+    /// <summary>Two commands drawn one after the other.</summary>
+    public static DrawList operator +(DrawCommand a, DrawCommand b) => DrawList.Empty + a + b;
 }
 
 public sealed record ClearCommand(Color Color) : DrawCommand
@@ -82,6 +85,9 @@ public sealed class DrawList : IEquatable<DrawList>, IReadOnlyList<DrawCommand>
 
     public static DrawList operator +(DrawList list, DrawCommand command) => new((list ?? Empty)._commands.Add(command));
     public static DrawList operator +(DrawList list, DrawList more) => new((list ?? Empty)._commands.AddRange(more ?? Empty));
+
+    /// <summary>A single command is a draw list of one.</summary>
+    public static implicit operator DrawList(DrawCommand command) => Empty + command;
 
     /// <summary>Draws every command in order.</summary>
     public void Render(IDrawing surface)

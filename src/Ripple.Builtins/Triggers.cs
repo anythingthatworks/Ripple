@@ -13,3 +13,13 @@ public readonly record struct Written<T>(T Value, T Old);
 /// <see cref="New"/> the settled one.
 /// </summary>
 public readonly record struct Changed<T>(T Old, T New);
+
+/// <summary>
+/// A trigger delivered at the start of the next instant (REACTIONS_SPEC 6): <c>Next&lt;T&gt; X</c>,
+/// <c>Next&lt;Changed&lt;T&gt;&gt; X</c> or <c>Next&lt;Written&lt;T&gt;&gt; X</c>. It is how a loop waits a frame.
+/// <see cref="Value"/> is what the trigger carries (the committed value, or the change or write).
+/// </summary>
+public readonly record struct Next<T>(T Value)
+{
+    public static implicit operator T(Next<T> next) => next.Value;
+}

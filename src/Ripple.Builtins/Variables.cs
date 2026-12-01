@@ -17,6 +17,18 @@ public interface IWriteSink
 
     /// <summary>A write that adds: <paramref name="apply"/> adds the same amount to any value.</summary>
     void Add(IVariable variable, int? entity, object? old, object? value, Func<object?, object?> apply);
+
+    /// <summary>
+    /// True while a definition is being evaluated (REACTIONS_SPEC 3.2): reads then see settled values, not the start of
+    /// the instant.
+    /// </summary>
+    bool ReadsSettled { get; }
+
+    /// <summary>The settled value of a variable (or entry) written this instant; false if it was not written.</summary>
+    bool TrySettled(IVariable variable, int? entity, out object? value);
+
+    /// <summary>The entries of a table written this instant, with their settled values (for enumerating in settled mode).</summary>
+    IEnumerable<KeyValuePair<int, object?>> SettledEntries(IVariable table);
 }
 
 /// <summary>The runtime's view of a global variable.</summary>
@@ -62,7 +74,12 @@ public sealed class GlobalVar<T> : IGlobal
     /// <summary>The value a function sees: its own write if it made one, otherwise the start of the instant.</summary>
     public T Value
     {
-        get => _hasOwn ? _own : _committed;
+        get
+        {
+            if (_hasOwn) return _own;
+            if (Sink is { ReadsSettled: true } sink && sink.TrySettled(this, null, out var settled)) return (T)settled!;
+            return _committed;
+        }
         set => Set(value);
     }
 

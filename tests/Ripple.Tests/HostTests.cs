@@ -39,24 +39,23 @@ public class HostTests
     public void TheWorldDrawsTheSettledScreenAfterCommit()
     {
         using var rt = Run.Start("int Score = 0;",
-            "void Tick(Written<float> DeltaTime) { Score += 1; }",
-            "void DrawHud(int Score) { }",
-            "void Hud(Written<float> DeltaTime) { Screen += Text($\"Score {Score}\", 10, 10, 20, Color.White); }",
-            "void ADrawFirst(Written<float> DeltaTime) { Screen += Circle(Vector2.Zero, Score, Color.Red); }");
+            "void On(Written<float> DeltaTime) { Score += 1; }",
+            "void On(int Score) { }",
+            "DrawList Screen => Circle(Vector2.Zero, Score, Color.Red) + Text($\"Score {Score}\", 10, 10, 20, Color.White);");
         var renderer = new RecordingRenderer();
         rt.RunFrame(InputState.Empty, renderer);
         renderer.Calls.Clear();
         rt.RunFrame(InputState.Empty, renderer);
-        // Draw order is schedule order; reads see the start of the instant (Score was 1).
-        Assert.Equal(["Begin", "Circle <0, 0> 1", "Text Score 1", "End"], renderer.Calls);
+        // The screen is defined from settled values: Score is already 2.
+        Assert.Equal(["Begin", "Circle <0, 0> 2", "Text Score 2", "End"], renderer.Calls);
     }
 
     [Fact]
     public void HeadlessRunsStillSettleTheScreen()
     {
-        using var rt = Run.Start("int Score = 0;", "void Hud(Written<float> DeltaTime) { Screen += Text($\"Score {Score}\", 10, 10, 20, Color.White); }");
+        using var rt = Run.Start("int Score = 0;", "DrawList Screen => Text($\"Score {Score}\", 10, 10, 20, Color.White);");
         var report = rt.RunFrame(InputState.Empty);
-        Assert.Equal(["Hud"], report.Ran);
+        Assert.Empty(report.Ran);                            // a definition, not a reaction
         Assert.Single(rt.Screen.Value);
     }
 
@@ -64,7 +63,7 @@ public class HostTests
     public void PerEntityDrawingDrawsEachEntity()
     {
         using var rt = Run.Start("Component<Vector2> Position;",
-            "void DrawDots(Written<float> DeltaTime, in Vector2 Position) { Screen += CircleLines(Position, 3, Color.White); }");
+            "DrawList Screen(in Vector2 Position) => CircleLines(Position, 3, Color.White);");
         rt.SpawnNow(new Dictionary<string, string> { ["Position"] = """{"X":1,"Y":2}""" });
         rt.SpawnNow(new Dictionary<string, string> { ["Position"] = """{"X":3,"Y":4}""" });
         var renderer = new RecordingRenderer();
@@ -79,8 +78,8 @@ public class HostTests
         try
         {
             File.WriteAllText(Path.Combine(dir, "Presses.cs"), "int Presses = 0;");
-            File.WriteAllText(Path.Combine(dir, "CountPresses.cs"), "void CountPresses(bool KeySpace)\n{\n    if (KeySpace) Presses++;\n}\n");
-            File.WriteAllText(Path.Combine(dir, "DrawHud.cs"), "void DrawHud(Written<float> DeltaTime)\n{\n    Screen += Text(Presses.ToString(), 1, 1, 10, Color.White);\n}\n");
+            File.WriteAllText(Path.Combine(dir, "on KeySpace.cs"), "void On(bool KeySpace)\n{\n    if (KeySpace) Presses++;\n}\n");
+            File.WriteAllText(Path.Combine(dir, "Screen.cs"), "DrawList Screen => Text(Presses.ToString(), 1, 1, 10, Color.White);\n");
             var script = Path.Combine(dir, "..", Path.GetFileName(dir) + "-input.json");
             File.WriteAllText(script, """[ {"frame": 3, "pressed": ["Space"]}, {"frame": 7, "pressed": ["Space"]}, {"frame": 50, "pressed": ["Space"]} ]""");
             var dump = Path.Combine(Path.GetTempPath(), Path.GetFileName(dir) + "-state.json");
@@ -104,7 +103,7 @@ public class HostTests
         try
         {
             File.WriteAllText(Path.Combine(dir, "Score.cs"), "int Score = 0;");
-            File.WriteAllText(Path.Combine(dir, "Bump.cs"), "void Bump(Written<float> DeltaTime) { Score += (int)Time; }");
+            File.WriteAllText(Path.Combine(dir, "on Written DeltaTime.cs"), "void On(Written<float> DeltaTime) { Score += (int)Time; }");
             var output = new StringWriter();
             Assert.Equal(0, await CliApp.RunAsync(["check", dir], output, output));
             Assert.Contains("0 error(s)", output.ToString());
@@ -112,12 +111,12 @@ public class HostTests
             output = new StringWriter();
             Assert.Equal(0, await CliApp.RunAsync(["graph", dir, "--json"], output, output));
             using var doc = JsonDocument.Parse(output.ToString());
-            Assert.Equal(4, doc.RootElement.GetProperty("nodes").GetArrayLength()); // Score, Time, DeltaTime, Bump
+            Assert.Equal(4, doc.RootElement.GetProperty("nodes").GetArrayLength()); // Score, Time, DeltaTime, the reaction
 
-            File.WriteAllText(Path.Combine(dir, "Bad.cs"), "void Bad(Written<float> DeltaTime) { Nope(); }");
+            File.WriteAllText(Path.Combine(dir, "on KeyB.cs"), "void On(bool KeyB) { Nope(); }");
             output = new StringWriter();
             Assert.Equal(1, await CliApp.RunAsync(["check", dir], output, output));
-            Assert.Contains("Bad.cs(1,38): error RP005", output.ToString());
+            Assert.Contains("on KeyB.cs(1,22): error RP005", output.ToString());
         }
         finally { Directory.Delete(dir, true); }
     }

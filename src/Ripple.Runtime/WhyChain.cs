@@ -6,7 +6,7 @@ namespace Ripple.Runtime;
 /// <summary>"Why is <see cref="Variable"/> (or Variable[<see cref="Entity"/>]) what it is at the end of <see cref="Frame"/>?"</summary>
 public sealed record WhyQuestion(string Variable, long Frame, int? Entity = null);
 
-/// <param name="Kind">"functions", "input", "spawn", "hostEdit", "initial" or "beforeHistory".</param>
+/// <param name="Kind">"functions", "definition", "input", "spawn", "hostEdit", "initial" or "beforeHistory".</param>
 public sealed record WhyBy(string Kind, string? Name);
 
 /// <summary>One variable a contributing function read (at the start of the instant), with the question that explains it.</summary>
@@ -19,7 +19,12 @@ public sealed record WhyTrigger(string Kind, IReadOnlyList<string> Variables, st
 /// <summary>One function invocation's part in a settled value (TRIGGERS_SPEC 7.5).</summary>
 /// <param name="Kind">"set" or "add".</param>
 /// <param name="Value">For a set, the value set; for an add, the amount added when it can be worked out, else the writer's value.</param>
-public sealed record WhyContribution(string Function, int Invocation, string Kind, object? Value, WhyTrigger Trigger, IReadOnlyList<SourceLocation> Lines);
+/// <param name="Label">The reaction's label ("each frame, per Position, Velocity"), shown instead of its id.</param>
+public sealed record WhyContribution(string Function, int Invocation, string Kind, object? Value, WhyTrigger Trigger, IReadOnlyList<SourceLocation> Lines,
+    string? Label = null)
+{
+    public string Shown => Label is { Length: > 0 } label ? label : Function;
+}
 
 /// <summary>One step of a why chain: how a value was decided in the instant it last changed, and from what.</summary>
 /// <param name="Frame">The instant the value last changed in (for "beforeHistory": the oldest recorded one).</param>
@@ -48,11 +53,20 @@ public sealed class WhyChain(RippleRuntime runtime)
         {
             if (runtime.FindTrace(w) is not { } trace) break;
             var settled = trace.Settled.FirstOrDefault(s => s.Variable == variable && s.Entity == question.Entity);
-            if (settled is { Changed: true }) return FunctionsStep(question with { Frame = w }, trace, settled);
+            if (settled is { Changed: true })
+                return settled.Contributions.Count > 0 && settled.Contributions.All(c => c.Kind == "define")
+                    ? DefinitionStep(question with { Frame = w }, settled.Start, settled.Settled)
+                    : FunctionsStep(question with { Frame = w }, trace, settled);
             if (settled is null && question.Entity is null && trace.Settled.Any(s => s.Variable == variable && s.Changed))
                 return TableStep(question with { Frame = w }, trace);
             if (trace.Delivered.LastOrDefault(p => p.OnlyFunction is null && p.Change && p.Variable == variable && (question.Entity is null || p.Entity == question.Entity)) is { } d)
                 return DeliveredStep(question with { Frame = w }, d);
+        }
+        // A definition explains itself whenever it last changed: by what it is defined from, as of now.
+        if (runtime.Analysis.Definitions.ContainsKey(variable))
+        {
+            var value = ValueAfter(question.Frame, variable, question.Entity);
+            return DefinitionStep(question, value, value);
         }
         return BeforeHistory(question, oldest);
     }
@@ -69,15 +83,53 @@ public sealed class WhyChain(RippleRuntime runtime)
         var lastSet = contributions.LastOrDefault(c => c.Kind == "set");
         var parts = new List<string>
         {
-            lastSet is null ? $"{Show(settled.Start)} at the start" : $"{Show(lastSet.Value)} set by {lastSet.Function} ({lastSet.Trigger.Description})",
+            lastSet is null ? $"{Show(settled.Start)} at the start" : $"{Show(lastSet.Value)} set by {lastSet.Shown} ({lastSet.Trigger.Description})",
         };
         foreach (var c in contributions.Where(c => c.Kind == "add"))
-            parts.Add($"+ {Show(c.Value)} from {c.Function} ({c.Trigger.Description})");
+            parts.Add($"+ {Show(c.Value)} from {c.Shown} ({c.Trigger.Description})");
         var summary = $"{label} = {Show(settled.Settled)} in frame {question.Frame}: " + string.Join(" ", parts);
         if (settled.Conflict)
-            summary += $". Conflict: {string.Join(", ", contributions.Where(c => c.Kind == "set").Select(c => c.Function).Distinct())} all set it; the last one won.";
+            summary += $". Conflict: {string.Join(", ", contributions.Where(c => c.Kind == "set").Select(c => c.Shown).Distinct())} all set it; the last one won.";
         return new WhyStep(Id(question), question.Variable, question.Entity, question.Frame, new WhyBy("functions", null),
             settled.Start, settled.Settled, contributions, reads, settled.Conflict, summary);
+    }
+
+    /// <summary>
+    /// A defined variable is what its definition computes from the settled values it reads (REACTIONS_SPEC 3.2): "GameOver is
+    /// true because Lives is 0". Each read is explained in the same frame, since definitions see settled values.
+    /// </summary>
+    private WhyStep DefinitionStep(WhyQuestion question, object? before, object? after)
+    {
+        var definition = runtime.Analysis.Definitions[question.Variable];
+        var entity = definition.PerEntity ? question.Entity : null;
+        var reads = new List<WhyRead>();
+        foreach (var name in definition.Reads.Where(r => r != question.Variable).Distinct().Order(StringComparer.Ordinal).Take(MaxReads))
+        {
+            var perEntity = entity is not null && runtime.Analysis.Variables.TryGetValue(name, out var v) && v.PerEntity;
+            var value = ValueAfter(question.Frame, name, perEntity ? entity : null);
+            var why = BuiltinNames.Inputs.ContainsKey(name) && !name.StartsWith("Key", StringComparison.Ordinal) ? null : new WhyQuestion(name, question.Frame, perEntity ? entity : null);
+            reads.Add(new WhyRead(name, perEntity ? entity : null, value, why));
+        }
+        var label = Label(question.Variable, question.Entity);
+        var because = reads.Count == 0 ? "" : " because " + string.Join(" and ", reads.Select(r => $"{Label(r.Variable, r.Entity)} is {Show(r.Value)}"));
+        var sum = definition.Additive ? $" (the sum of {definition.Parts.Count} parts)" : "";
+        var summary = $"{label} is {Show(after)}{sum}{because} (frame {question.Frame}).";
+        return new WhyStep(Id(question), question.Variable, question.Entity, question.Frame, new WhyBy("definition", definition.Parts.FirstOrDefault()?.Fragment),
+            before, after, [], reads, false, summary);
+    }
+
+    /// <summary>A variable's value at the end of a frame: the next frame's start snapshot, or the current state at the head.</summary>
+    private object? ValueAfter(long frame, string variable, int? entity)
+    {
+        object? value;
+        if (runtime.StateAt(frame) is { } next)
+            value = BuiltinNames.Inputs.ContainsKey(variable) ? InputIn(next, variable) : ValueIn(next, variable, entity);
+        else if (BuiltinNames.Inputs.ContainsKey(variable)) value = runtime.InputValue(variable);
+        else if (runtime.State.Globals.ContainsKey(variable)) value = runtime.GetGlobal(variable);
+        else if (runtime.State.Tables.ContainsKey(variable))
+            value = entity is { } e ? runtime.GetComponent(variable, new Entity(e)) : runtime.EntitiesWith(variable).Count;
+        else value = null;
+        return value is System.Collections.Immutable.ImmutableSortedDictionary<int, object?> table ? table.Count : value;
     }
 
     /// <summary>A component as a whole: which entries changed, and who wrote them.</summary>
@@ -86,7 +138,7 @@ public sealed class WhyChain(RippleRuntime runtime)
         var entries = trace.Settled.Where(s => s.Variable == question.Variable && s.Changed).ToList();
         var contributions = entries.SelectMany(s => s.Contributions).DistinctBy(c => c.Invocation)
             .Select(c => Contribution(question, trace, c)).ToList();
-        var writers = string.Join(", ", contributions.Select(c => c.Function).Distinct());
+        var writers = string.Join(", ", contributions.Select(c => c.Shown).Distinct());
         return new WhyStep(Id(question), question.Variable, null, question.Frame, new WhyBy("functions", null), null, entries.Count,
             contributions, Reads(question.Frame, contributions.Select(c => c.Function).Distinct()), entries.Any(e => e.Conflict),
             $"{entries.Count} {question.Variable} entr{(entries.Count == 1 ? "y" : "ies")} changed in frame {question.Frame}, written by {writers}.");
@@ -105,7 +157,7 @@ public sealed class WhyChain(RippleRuntime runtime)
             if (own.Count > 0 && Difference(own[^1].New, own[0].Old) is { } amount) value = amount;
         }
         var lines = runtime.Analysis.Listeners.TryGetValue(c.Function, out var l) ? SourceSites.Writes(l, question.Variable) : [];
-        return new WhyContribution(c.Function, c.Invocation, c.Kind, value, trigger, lines);
+        return new WhyContribution(c.Function, c.Invocation, c.Kind, value, trigger, lines, l is not null && l.Name.Contains(' ') ? l.Label : null); // a named reaction shows its name (D101)
     }
 
     private static WhyTrigger Trigger(long frame, FrameTrace trace, InvocationTrace invocation)
@@ -128,10 +180,12 @@ public sealed class WhyChain(RippleRuntime runtime)
         var variables = string.Join(", ", invocation.Variables);
         return invocation.Trigger switch
         {
-            "deferred set" => new WhyTrigger(invocation.Trigger, invocation.Variables, $"invoked by a {variables} write in the previous frame (deferred)",
+            "deferred set" => new WhyTrigger(invocation.Trigger, invocation.Variables, $"because {variables} was written last frame, frame {frame - 1} (Next)",
                 new WhyQuestion(invocation.Variables[0], frame - 1, invocation.Entity)),
             _ => new WhyTrigger(invocation.Trigger, invocation.Variables,
-                $"invoked by a change of {variables}{(invocation.Entity is { } e ? $" for #{e}" : "")}",
+                invocation.Trigger.StartsWith("deferred", StringComparison.Ordinal)
+                    ? $"because {variables} changed last frame, frame {frame - 1} (Next){(invocation.Entity is { } d ? $" for #{d}" : "")}"
+                    : $"invoked by a change of {variables}{(invocation.Entity is { } e ? $" for #{e}" : "")}",
                 invocation.Variables.Count == 1 && !BuiltinNames.Inputs.ContainsKey(invocation.Variables[0])
                     ? new WhyQuestion(invocation.Variables[0], invocation.Trigger.StartsWith("deferred") ? frame - 1 : frame, invocation.Entity)
                     : null),
@@ -140,6 +194,9 @@ public sealed class WhyChain(RippleRuntime runtime)
 
     private WhyStep DeliveredStep(WhyQuestion question, PendingTrigger delivered)
     {
+        // A definition that changed when entities came or went (at the end of the last frame), or after a host edit.
+        if (runtime.Analysis.Definitions.ContainsKey(question.Variable) && delivered.Writer is "$definition" or "$spawn" or "$init")
+            return DefinitionStep(question with { Frame = question.Frame - 1 }, delivered.Old, delivered.New);
         var (kind, text) = delivered.Writer switch
         {
             "$spawn" => ("spawn", $"{Label(question.Variable, delivered.Entity)} was initialized when its entity was spawned, at the end of frame {question.Frame - 1}."),
@@ -246,6 +303,7 @@ public sealed class WhyChain(RippleRuntime runtime)
     private static string Show(object? value) => value switch
     {
         null => "null",
+        bool b => b ? "true" : "false",
         float f => f.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
         double d => d.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
         DrawList list => $"{list.Count} draw commands",

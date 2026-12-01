@@ -24,26 +24,26 @@ public class TraceTests(ITestOutputHelper output)
             Assert.Equal(trace.Invocations.Select(i => i.Order).Order(), trace.Invocations.Select(i => i.Order));
         }
         // Every per-frame function runs in every instant.
-        Assert.All(rt.Traces, t => Assert.Contains(t.Listeners, r => r.Name == "Integrate"));
+        Assert.All(rt.Traces, t => Assert.Contains(t.Listeners, r => r.Name == "Move"));
     }
 
     [Fact]
     public void WritesAreAttributedToTheFunctionThatMadeThem()
     {
         using var rt = Run.Start("int A = 0;", "int B = 0;", "int Same = 5;", "Component<float> Heat;",
-            "void SetA(bool KeySpace) { if (KeySpace) A += 1; }",
-            "void CopyToB(int A) { B = A * 2; Same = 5; }",
-            "void Warm(Written<float> DeltaTime, ref float Heat) { Heat += 1; }");
+            "void On(bool KeySpace) { if (KeySpace) A += 1; }",
+            "void On(int A) { B = A * 2; Same = 5; }",
+            "void On(Written<float> DeltaTime, ref float Heat) { Heat += 1; }");
         for (var i = 0; i < 3; i++) rt.SpawnNow(new Dictionary<string, string> { ["Heat"] = "0" });
         rt.Frame();
         var report = rt.Frame(Key.Space);
         var runs = report.Trace!.Listeners.ToDictionary(r => r.Name);
 
-        Assert.Equal(new Dictionary<string, long> { ["A"] = 1 }, runs["SetA"].Changed);
-        Assert.Equal(new Dictionary<string, long> { ["B"] = 1, ["Same"] = 1 }, runs["CopyToB"].Changed); // every write counts
-        Assert.Equal(new Dictionary<string, long> { ["Heat"] = 3 }, runs["Warm"].Changed);               // one per entity
-        Assert.Equal(3, runs["Warm"].Entities);
-        Assert.Null(runs["SetA"].Entities);
+        Assert.Equal(new Dictionary<string, long> { ["A"] = 1 }, runs["on KeySpace"].Changed);
+        Assert.Equal(new Dictionary<string, long> { ["B"] = 1, ["Same"] = 1 }, runs["on A"].Changed); // every write counts
+        Assert.Equal(new Dictionary<string, long> { ["Heat"] = 3 }, runs["on Written DeltaTime per Heat"].Changed);               // one per entity
+        Assert.Equal(3, runs["on Written DeltaTime per Heat"].Entities);
+        Assert.Null(runs["on KeySpace"].Entities);
         Assert.All(runs.Values, r => Assert.True(r.DurationMs >= 0));
         Assert.Contains("B", report.Changed);
         Assert.DoesNotContain("Same", report.Changed);                                                    // written, not changed
@@ -54,7 +54,7 @@ public class TraceTests(ITestOutputHelper output)
     {
         using var rt = Demo.Start();
         rt.WithoutGravity();
-        rt.Frame();
+        rt.Frames(2);
         rt.ClearAsteroids();
         rt.PlaceAsteroid(Demo.AheadOfShip);
         rt.Frame(Key.Space);
@@ -62,19 +62,19 @@ public class TraceTests(ITestOutputHelper output)
         for (var i = 0; i < 60 && hit is null; i++)
         {
             var report = rt.Frame();
-            if (report.Trace!.Listeners.Any(r => r.Name == "ScoreOnHit")) hit = report.Trace;
+            if (report.Trace!.Listeners.Any(r => r.Name == "ScoreAndSplit")) hit = report.Trace;
         }
         Assert.NotNull(hit);
 
         // BulletHits wrote Hit on the asteroid: one happening; ScoreOnHit and SplitAsteroids ran once each for it.
         var write = Assert.Single(hit!.Happenings, h => h.Variable == "Hit");
-        Assert.Equal("BulletHits", write.Writer);
-        var score = Assert.Single(hit.Invocations, i => i.Function == "ScoreOnHit");
+        Assert.Equal("Collisions", write.Writer);
+        var score = Assert.Single(hit.Invocations, i => i.Function == "ScoreAndSplit");
         Assert.Equal("set", score.Trigger);
         Assert.Equal(write.Index, score.Happening);
         Assert.Equal(write.Entity, score.Entity);
-        Assert.Single(hit.Invocations, i => i.Function == "SplitAsteroids" && i.Happening == write.Index);
-        var bulletHits = hit.Invocations.Single(i => i.Function == "BulletHits");
+        Assert.Single(hit.Invocations, i => i.Function == "ScoreAndSplit" && i.Happening == write.Index);
+        var bulletHits = hit.Invocations.Single(i => i.Function == "Collisions");
         Assert.Equal(bulletHits.Depth + 1, score.Depth);
 
         // Score settled from one add.
@@ -94,9 +94,9 @@ public class TraceTests(ITestOutputHelper output)
     public void DeferredDeliveriesAreTraced()
     {
         using var rt = Run.Start("int X = 0;", "int Y = 0;",
-            "void Kick(bool KeySpace) { if (KeySpace) X += 1; }",
-            "void Follow(int X) { Y = X + 1; }",
-            "void Back(int Y) { if (Y < 5) X += 1; }");
+            "void On(bool KeySpace) { if (KeySpace) X += 1; }",
+            "void On(int X) { Y = X + 1; }",
+            "void On(Next<int> Y) { if (Y.Value < 5) X += 1; }");
         rt.Frames(8);
         Assert.Contains(rt.Traces, t => t.Delivered.Any(p => p.OnlyFunction is not null));
         Assert.Contains(rt.Traces, t => t.Invocations.Any(i => i.Trigger.StartsWith("deferred") || i.Trigger == "change"));
@@ -105,7 +105,7 @@ public class TraceTests(ITestOutputHelper output)
     [Fact]
     public void TheBufferKeepsTheLast600Frames()
     {
-        using var rt = Run.Start("int N = 0;", "void Tick(Written<float> DeltaTime) { N = (int)FrameCount; }");
+        using var rt = Run.Start("int N = 0;", "void On(Written<float> DeltaTime) { N = (int)FrameCount; }");
         rt.Frames(650);
         var traces = rt.Traces;
         Assert.Equal(TraceBuffer.DefaultCapacity, traces.Count);
@@ -118,8 +118,8 @@ public class TraceTests(ITestOutputHelper output)
     [Fact]
     public void PausedProgramsDoNotAdvance()
     {
-        using var rt = Run.Start("int N = 0;", "void Tick(Written<float> DeltaTime) { N = (int)FrameCount; }",
-            "void DrawN(Written<float> DeltaTime) { Screen += Text(N.ToString(), 0, 0, 10, Color.White); }");
+        using var rt = Run.Start("int N = 0;", "void On(Written<float> DeltaTime) { N = (int)FrameCount; }",
+            "DrawList Screen => Text(N.ToString(), 0, 0, 10, Color.White);");
         rt.Frames(3);
         rt.Pause();
         var inputsRead = 0;
@@ -129,7 +129,7 @@ public class TraceTests(ITestOutputHelper output)
         Assert.Equal(3, rt.FrameCount);
         Assert.Equal(2, rt.GetGlobal<int>("N"));
         Assert.Equal(0, inputsRead);                         // input is not applied while paused
-        Assert.Equal(10, renderer.Calls.Count(c => c == "Text 1")); // the window keeps showing the last frame (drawn from N at its start)
+        Assert.Equal(10, renderer.Calls.Count(c => c == "Text 2")); // the window keeps showing the last frame (Screen is defined from the settled N)
 
         Assert.False(new Func<bool>(() => { rt.Resume(); return rt.Step(); })()); // step needs a pause
         Assert.NotNull(rt.Advance(() => InputState.Empty));
@@ -169,7 +169,7 @@ public class TraceTests(ITestOutputHelper output)
         rt.Frames(5);
         rt.Pause();
         var oldProgram = rt.Program;
-        demo.Edit("ShipControl", "const float Thrust = 250f;", "const float Thrust = 1000f;");
+        demo.Edit(Demo.ShipControl, "const float Thrust = 250f;", "const float Thrust = 1000f;");
         Assert.True(host.Reload().Success);
 
         Assert.Null(rt.Advance(() => InputState.Empty));
@@ -204,7 +204,7 @@ public class TraceTests(ITestOutputHelper output)
     [Fact]
     public void WaitingForTheDisplayDoesNotCountAsFrameTime()
     {
-        using var rt = Run.Start("int N = 0;", "void Tick(Written<float> DeltaTime) { N++; }", "void DrawN(Written<float> DeltaTime) { Screen += Text(N.ToString(), 0, 0, 10, Color.White); }");
+        using var rt = Run.Start("int N = 0;", "void On(Written<float> DeltaTime) { N++; }", "DrawList Screen => Text(N.ToString(), 0, 0, 10, Color.White);");
         var trace = rt.RunFrame(InputState.Empty, new VsyncRenderer()).Trace!;
         Assert.True(trace.DurationMs < 10, $"frame {trace.DurationMs:F2} ms includes the 20 ms present wait");
         Assert.True(trace.SinkDurationMs < 10, $"drawing {trace.SinkDurationMs:F2} ms includes the 20 ms present wait");

@@ -15,10 +15,11 @@ namespace Ripple.Editor;
 /// receive full values for specific variables.
 /// </summary>
 /// <summary>
-/// What ran in one frame, for frame-accurate pulses in the editor: functions, (function, variable) writes, happenings per
-/// variable (an on-set edge pulses once per happening) and changed variables (an on-change edge pulses once).
+/// What ran in one frame, for frame-accurate activity in the editor: reactions, (reaction, variable) writes with how many
+/// there were (assignment lines flow at that rate, D104), happenings per variable and changed variables.
 /// </summary>
-internal sealed record FrameActivity(long Frame, string[] Ran, string[] Writes, Dictionary<string, int> Happenings, string[] Changed);
+internal sealed record FrameActivity(long Frame, string[] Ran, string[] Writes, Dictionary<string, int> Happenings, string[] Changed,
+    Dictionary<string, long> WriteCounts);
 
 internal sealed class LiveSession(ProgramHost host, WebSocket socket)
 {
@@ -88,7 +89,8 @@ internal sealed class LiveSession(ProgramHost host, WebSocket socket)
             w.Timeline.Add(new FrameActivity(trace.Frame,
                 trace.Listeners.Select(r => r.Name).ToArray(),
                 trace.Listeners.SelectMany(r => r.Changed.Keys.Select(v => $"{r.Name}|{v}")).ToArray(),
-                happenings, trace.ChangedVariables.ToArray()));
+                happenings, trace.ChangedVariables.ToArray(),
+                trace.Listeners.SelectMany(r => r.Changed.Select(c => KeyValuePair.Create($"{r.Name}|{c.Key}", c.Value))).ToDictionary(StringComparer.Ordinal)));
             foreach (var run in trace.Listeners)
             {
                 w.Runs[run.Name] = w.Runs.GetValueOrDefault(run.Name) + 1;

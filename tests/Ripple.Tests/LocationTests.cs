@@ -27,73 +27,73 @@ public class LocationTests
     [Fact]
     public void AssignmentAndRead()
     {
-        var a = Analyze(Score, Lives, "void L(Written<float> DeltaTime)\n{\n    var x = 1;\n    Lives = Score + x;\n}");
-        AssertAt(Locations(a, "L", "Lives", EdgeKinds.Write), "L", 4, "Lives = Score + x;");
-        var read = Assert.Single(Locations(a, "Score", "L", EdgeKinds.Read));
+        var a = Analyze(Score, Lives, "void On(Written<float> DeltaTime)\n{\n    var x = 1;\n    Lives = Score + x;\n}");
+        AssertAt(Locations(a, "on Written DeltaTime", "Lives", EdgeKinds.Write), "on Written DeltaTime", 4, "Lives = Score + x;");
+        var read = Assert.Single(Locations(a, "Score", "on Written DeltaTime", EdgeKinds.Read));
         Assert.Equal((4, 13), (read.Line, read.Column));
     }
 
     [Fact]
     public void TriggerParametersAreTheirEdgesLocation()
     {
-        var a = Analyze(Score, Lives, "void L(Written<int> Score)\n{\n    Lives = 1;\n}", "void M(int Lives) { }");
-        AssertAt(Locations(a, "Score", "L", EdgeKinds.OnSet), "L", 1, "void L(Written<int> Score)");
-        AssertAt(Locations(a, "Lives", "M", EdgeKinds.OnChange), "M", 1, "void M(int Lives) { }");
+        var a = Analyze(Score, Lives, "void On(Written<int> Score)\n{\n    Lives = 1;\n}", "void On(int Lives) { }");
+        AssertAt(Locations(a, "Score", "on Written Score", EdgeKinds.Trigger), "on Written Score", 1, "void On(Written<int> Score)");
+        AssertAt(Locations(a, "Lives", "on Lives", EdgeKinds.Trigger), "on Lives", 1, "void On(int Lives) { }");
     }
 
     [Fact]
     public void AnAddIsAWriteOnly()
     {
-        var a = Analyze(Score, "void L(Written<float> DeltaTime)\n{\n    Score += 100;\n}");
-        AssertAt(Locations(a, "L", "Score", EdgeKinds.Write), "L", 3, "Score += 100;");
+        var a = Analyze(Score, "void On(Written<float> DeltaTime)\n{\n    Score += 100;\n}");
+        AssertAt(Locations(a, "on Written DeltaTime", "Score", EdgeKinds.Write), "on Written DeltaTime", 3, "Score += 100;");
         Assert.DoesNotContain(a.Graph.Edges, e => e.Kind == EdgeKinds.Read && e.From == "Score");
     }
 
     [Fact]
     public void Increment()
     {
-        var a = Analyze(Score, "void L(Written<float> DeltaTime)\n{\n    if (Score < 10)\n        Score++;\n}");
-        AssertAt(Locations(a, "Score", "L", EdgeKinds.Read), "L", 3, "if (Score < 10)");
-        Assert.Equal(4, Assert.Single(Locations(a, "L", "Score", EdgeKinds.Write)).Line);
+        var a = Analyze(Score, "void On(Written<float> DeltaTime)\n{\n    if (Score < 10)\n        Score++;\n}");
+        AssertAt(Locations(a, "Score", "on Written DeltaTime", EdgeKinds.Read), "on Written DeltaTime", 3, "if (Score < 10)");
+        Assert.Equal(4, Assert.Single(Locations(a, "on Written DeltaTime", "Score", EdgeKinds.Write)).Line);
     }
 
     [Fact]
     public void StructMemberAssignment()
     {
-        var a = Analyze("Vector2 ShipPos = Vector2.Zero;", "void L(Written<float> DeltaTime)\n{\n    ShipPos.X = 3;\n}");
-        AssertAt(Locations(a, "L", "ShipPos", EdgeKinds.Write), "L", 3, "ShipPos.X = 3;");
+        var a = Analyze("Vector2 ShipPos = Vector2.Zero;", "void On(Written<float> DeltaTime)\n{\n    ShipPos.X = 3;\n}");
+        AssertAt(Locations(a, "on Written DeltaTime", "ShipPos", EdgeKinds.Write), "on Written DeltaTime", 3, "ShipPos.X = 3;");
     }
 
     [Fact]
     public void ComponentIndexer()
     {
         var a = Analyze(Position, Velocity, "Entity Target = default;",
-            "void L(Written<float> DeltaTime)\n{\n    var v = Velocity[Target];\n    Position[Target] = v;\n}");
-        AssertAt(Locations(a, "Velocity", "L", EdgeKinds.Read), "L", 3, "var v = Velocity[Target];");
-        AssertAt(Locations(a, "L", "Position", EdgeKinds.Write), "L", 4, "Position[Target] = v;");
+            "void On(Written<float> DeltaTime)\n{\n    var v = Velocity[Target];\n    Position[Target] = v;\n}");
+        AssertAt(Locations(a, "Velocity", "on Written DeltaTime", EdgeKinds.Read), "on Written DeltaTime", 3, "var v = Velocity[Target];");
+        AssertAt(Locations(a, "on Written DeltaTime", "Position", EdgeKinds.Write), "on Written DeltaTime", 4, "Position[Target] = v;");
     }
 
     [Fact]
     public void ForeachAndLinq()
     {
         var a = Analyze(Position, Score,
-            "void L(Written<float> DeltaTime)\n{\n    var n = 0;\n    foreach (var (e, p) in Position) n++;\n    Score = n + Position.Count(p => p.Value.X > 0);\n}");
-        var reads = Locations(a, "Position", "L", EdgeKinds.Read);
-        AssertAt(reads, "L", 4, "foreach (var (e, p) in Position) n++;");
-        AssertAt(reads, "L", 5, "Score = n + Position.Count(p => p.Value.X > 0);");
+            "void On(Written<float> DeltaTime)\n{\n    var n = 0;\n    foreach (var (e, p) in Position) n++;\n    Score = n + Position.Count(p => p.Value.X > 0);\n}");
+        var reads = Locations(a, "Position", "on Written DeltaTime", EdgeKinds.Read);
+        AssertAt(reads, "on Written DeltaTime", 4, "foreach (var (e, p) in Position) n++;");
+        AssertAt(reads, "on Written DeltaTime", 5, "Score = n + Position.Count(p => p.Value.X > 0);");
     }
 
     [Fact]
     public void SpawnInitializationHasItsOwnEdge()
     {
         var a = Analyze(Position, Velocity,
-            "void Make(bool KeySpace)\n{\n    var e = Spawn();\n    Position[e] = Vector2.One;\n}",
-            "void Mixed(bool KeyM)\n{\n    var e = Spawn();\n    Velocity[e] = Vector2.One;\n    foreach (var (old, v) in Velocity) Velocity[old] = v;\n}");
-        var init = Assert.Single(Locations(a, "Make", "Position", EdgeKinds.SpawnInit));
+            "void On(bool KeySpace)\n{\n    var e = Spawn();\n    Position[e] = Vector2.One;\n}",
+            "void On(bool KeyM)\n{\n    var e = Spawn();\n    Velocity[e] = Vector2.One;\n    foreach (var (old, v) in Velocity) Velocity[old] = v;\n}");
+        var init = Assert.Single(Locations(a, "on KeySpace", "Position", EdgeKinds.SpawnInit));
         Assert.Equal(4, init.Line);
 
         // A function that also writes existing entities: a real write: its write edge points at the line that writes an existing entity.
-        var mixed = Locations(a, "Mixed", "Velocity", EdgeKinds.Write);
+        var mixed = Locations(a, "on KeyM", "Velocity", EdgeKinds.Write);
         Assert.Contains(mixed, l => l.Line == 5 && l.SpawnInit is null);
     }
 
@@ -101,28 +101,28 @@ public class LocationTests
     public void LambdasAndLocalFunctions()
     {
         var a = Analyze(Score, Lives,
-            "void L(Written<float> DeltaTime)\n{\n    Func<int> get = () => Lives;\n    int Twice() => Lives * 2;\n    Score = get() + Twice();\n}");
-        var reads = Locations(a, "Lives", "L", EdgeKinds.Read);
-        AssertAt(reads, "L", 3, "Func<int> get = () => Lives;");
-        AssertAt(reads, "L", 4, "int Twice() => Lives * 2;");
+            "void On(Written<float> DeltaTime)\n{\n    Func<int> get = () => Lives;\n    int Twice() => Lives * 2;\n    Score = get() + Twice();\n}");
+        var reads = Locations(a, "Lives", "on Written DeltaTime", EdgeKinds.Read);
+        AssertAt(reads, "on Written DeltaTime", 3, "Func<int> get = () => Lives;");
+        AssertAt(reads, "on Written DeltaTime", 4, "int Twice() => Lives * 2;");
     }
 
     [Fact]
     public void IterationParameters()
     {
         var a = Analyze(Position, Velocity,
-            "void Bounce(Written<float> DeltaTime, in Vector2 Position,\n            ref Vector2 Velocity)\n{\n    if (Position.X < 0) Velocity = -Velocity;\n}");
-        AssertAt(Locations(a, "Position", "Bounce", EdgeKinds.Read), "Bounce", 1, "void Bounce(Written<float> DeltaTime, in Vector2 Position,");
-        AssertAt(Locations(a, "Velocity", "Bounce", EdgeKinds.Read), "Bounce", 2, "ref Vector2 Velocity)");
-        AssertAt(Locations(a, "Bounce", "Velocity", EdgeKinds.Write), "Bounce", 4, "if (Position.X < 0) Velocity = -Velocity;");
+            "void On(Written<float> DeltaTime, in Vector2 Position,\n            ref Vector2 Velocity)\n{\n    if (Position.X < 0) Velocity = -Velocity;\n}");
+        AssertAt(Locations(a, "Position", "on Written DeltaTime per Position Velocity", EdgeKinds.Read), "on Written DeltaTime per Position Velocity", 1, "void On(Written<float> DeltaTime, in Vector2 Position,");
+        AssertAt(Locations(a, "Velocity", "on Written DeltaTime per Position Velocity", EdgeKinds.Read), "on Written DeltaTime per Position Velocity", 2, "ref Vector2 Velocity)");
+        AssertAt(Locations(a, "on Written DeltaTime per Position Velocity", "Velocity", EdgeKinds.Write), "on Written DeltaTime per Position Velocity", 4, "if (Position.X < 0) Velocity = -Velocity;");
     }
 
     [Fact]
     public void InputsInFunctions()
     {
         var a = Analyze(Position, "float Half(float x) => x / 2;",
-            "void L(bool KeySpace, ref Vector2 Position)\n{\n    Position.X = Half(Time);\n}");
-        AssertAt(Locations(a, "Time", "L", EdgeKinds.Read), "L", 3, "Position.X = Half(Time);");
+            "void On(bool KeySpace, ref Vector2 Position)\n{\n    Position.X = Half(Time);\n}");
+        AssertAt(Locations(a, "Time", "on KeySpace per Position", EdgeKinds.Read), "on KeySpace per Position", 3, "Position.X = Half(Time);");
     }
 
     [Fact]

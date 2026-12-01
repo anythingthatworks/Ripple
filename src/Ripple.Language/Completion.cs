@@ -58,8 +58,10 @@ public sealed partial class LanguageService
             ct.ThrowIfCancellationRequested();
             var quality = MatchQuality(item.FilterText, typed);
             if (quality < 0) continue;
+            if (Mangler.IsMangled(item.DisplayText)) continue; // a reaction or a definition's internal name: code uses the variable
+            if (item.DisplayText.StartsWith("__", StringComparison.Ordinal)) continue; // the runtime's plumbing
             var isKeyword = item.Tags.Contains(WellKnownTags.Keyword);
-            if (isKeyword && ConstructRules.DisallowedKeywords.Contains(item.DisplayText)) continue;
+            if ((isKeyword || item.Tags.Contains(WellKnownTags.Snippet)) && ConstructRules.DisallowedKeywords.Contains(item.DisplayText)) continue; // a keyword or its snippet
 
             // Types from namespaces the prelude does not import: fragments cannot add usings, so they insert qualified.
             ISymbol? symbol = null;
@@ -77,7 +79,8 @@ public sealed partial class LanguageService
             var rippleKind = RippleSymbols.VariableKind(symbol);
             var detail = rippleKind is not null ? $"{rippleKind} {RippleSymbols.ValueType(symbol!)}" : DetailOf(item, symbol);
             if (verdict.Note is not null) detail = $"{detail} · {verdict.Note}".TrimStart(' ', '·');
-            var group = importedFrom is not null || symbol is null ? 2 : RippleSymbols.IsInProgram(symbol) ? 0 : RippleSymbols.IsBuiltin(symbol) ? 1 : 2;
+            // The program, then Ripple, then C# keywords, then .NET types (many, and rarely wanted unless typed).
+            var group = importedFrom is not null ? 4 : symbol is null ? 2 : RippleSymbols.IsInProgram(symbol) ? 0 : RippleSymbols.IsBuiltin(symbol) ? 1 : 3;
             // The one-per-key input variables are many and rarely wanted unless typed: after keywords.
             if (symbol is IPropertySymbol { Name: ['K', 'e', 'y', ..] } && RippleSymbols.IsBuiltin(symbol!) && !typed.StartsWith("Key", StringComparison.OrdinalIgnoreCase)) group = 3;
             var id = cache.Count.ToString();
@@ -271,8 +274,7 @@ public sealed partial class LanguageService
 
             // Whether this listener writes a variable: from the latest analysis of this buffer if one is cached, else the disk.
             var analysis = service.CachedAnalysis(snap.Fragment, snap.Text) ?? snap.DiskAnalysis;
-            var name = (member as MethodDeclarationSyntax)?.Identifier.Text;
-            var writes = name is not null && analysis.Listeners.TryGetValue(name, out var listener) && listener.Writes.Count > 0;
+            var writes = member is MethodDeclarationSyntax && analysis.ReactionIn(snap.Fragment) is { Writes.Count: > 0 };
 
             return new CompletionContext
             {

@@ -36,12 +36,15 @@ internal static class Markdown
     public static string Escape(string text) =>
         text.Replace("\\", "\\\\").Replace("*", "\\*").Replace("_", "\\_").Replace("<", "&lt;").Replace(">", "&gt;");
 
-    /// <summary>A link to a program declaration; the editor opens <c>ripple:/Name.cs</c> links in the code panel.</summary>
-    public static string Link(string name) => $"[{name}](ripple:/{name}.cs)";
+    /// <summary>
+    /// A link to a program declaration; the editor opens <c>ripple:/Name.cs</c> links in the code panel. A reaction's
+    /// fragment is named after its key (with spaces); <paramref name="text"/> shows its label instead.
+    /// </summary>
+    public static string Link(string name, string? text = null) => $"[{Escape(text ?? name)}](ripple:/{Uri.EscapeDataString(name)}.cs)";
 
-    public static string Links(IEnumerable<string> names)
+    public static string Links(IEnumerable<string> names, Func<string, string?>? label = null)
     {
-        var list = names.Distinct().OrderBy(n => n, StringComparer.Ordinal).Select(Link).ToList();
+        var list = names.Distinct().OrderBy(n => n, StringComparer.Ordinal).Select(n => Link(n, label?.Invoke(n))).ToList();
         return list.Count == 0 ? "none" : string.Join(", ", list);
     }
 

@@ -198,17 +198,11 @@ public abstract class ProgramBase
 
     // ---- World output ----
     /// <summary>
-    /// What the window shows. The world empties it at the start of every instant and draws its settled value: add to it,
-    /// e.g. <c>Screen += Circle(center, 10, Color.White)</c>. Draw order is the order functions run in.
+    /// What the window shows: a definition in parts (REACTIONS_SPEC 7). Each part is a definition of <c>Screen</c>, e.g.
+    /// <c>DrawList Screen => Text(...)</c>, or one per entity, <c>DrawList Screen(in Vector2 Position) => Circle(...)</c>;
+    /// the world draws their sum after every instant.
     /// </summary>
-    protected DrawList Screen
-    {
-        get => __Runtime.Screen.Value;
-        set => __Runtime.Screen.Set(value);
-    }
-
-    /// <summary>The cell behind <c>Screen</c>; the compiler routes additions through it.</summary>
-    protected GlobalVar<DrawList> __Screen => __Runtime.Screen;
+    protected DrawList Screen => __Runtime.Screen.Value;
 
     // ---- Entities ----
     /// <summary>Creates an entity. Writes to its components initialize it; it exists, and those writes trigger functions, from the next instant.</summary>
@@ -307,8 +301,17 @@ public abstract class ProgramBase
 
     public virtual void __Bind(IProgramState state) { }
 
-    /// <summary>The generated runner of a function: it unpacks an invocation into the function's parameters.</summary>
+    /// <summary>The generated runner of a reaction: it unpacks an invocation into the reaction's parameters.</summary>
     public virtual Action<Invocation>? __GetFunction(string name) => null;
+
+    /// <summary>The generated evaluator of a global definition (the sum of its parts, for an additive one).</summary>
+    public virtual Func<object?>? __GetDefinition(string name) => null;
+
+    /// <summary>The generated evaluator of a per-entity definition for one entity.</summary>
+    public virtual Func<Entity, object?>? __GetPerEntityDefinition(string name) => null;
+
+    /// <summary>The entities a per-entity definition applies to: those with every one of its <c>in</c> components.</summary>
+    public virtual Func<IReadOnlyList<Entity>>? __GetDefinitionDomain(string name) => null;
 }
 
 /// <summary>Names of built-in members, shared by the analyzer and compiler.</summary>

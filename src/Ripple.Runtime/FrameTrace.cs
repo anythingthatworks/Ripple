@@ -65,6 +65,9 @@ public sealed record FrameTrace(
 
     /// <summary>Triggers delivered at the start of this instant (spawns, host edits, new globals, deferred edges).</summary>
     [JsonIgnore] public IReadOnlyList<PendingTrigger> Delivered { get; init; } = [];
+
+    /// <summary>Definitions recomputed in this instant, in schedule order (REACTIONS_SPEC 9.3).</summary>
+    public IReadOnlyList<string> Definitions { get; init; } = [];
 }
 
 public sealed record FrameSummary(long Frame, double DurationMs);

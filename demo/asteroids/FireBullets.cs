@@ -1,7 +1,7 @@
-// Space fires a bullet from the ship's nose; firing pushes the ship back a little.
-void FireBullets(bool KeySpace)
+// Fire a bullet from the ship's nose; firing pushes the ship back a little.
+void FireBullets(bool CanFire)
 {
-    if (!KeySpace) return;
+    if (!CanFire) return;
 
     foreach (var (ship, _) in Ship)
     {
@@ -10,7 +10,6 @@ void FireBullets(bool KeySpace)
         Position[bullet] = Position[ship] + direction * 16;
         Velocity[bullet] = direction * 480;
         Lifetime[bullet] = 1.1f;
-        Radius[bullet] = 2;
         Bullet[bullet] = true;
         Velocity[ship] -= 10 * direction;
     }

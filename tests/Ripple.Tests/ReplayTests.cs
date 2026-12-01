@@ -32,7 +32,7 @@ public class ReplayTests
         var rt = host.Runtime;
         var oldVelocity = rt.Record(80)!.Hash!.Variables["Velocity"];
         Assert.True(rt.Seek(10));
-        demo.Edit("ShipControl", "const float Thrust = 250f;", "const float Thrust = 1000f;");
+        demo.Edit(Demo.ShipControl, "const float Thrust = 250f;", "const float Thrust = 1000f;");
         Assert.True(host.Reload().Success);
 
         // Swapped in at the cursor right away; everything after it is the old timeline now.
@@ -62,7 +62,7 @@ public class ReplayTests
         using var host = PlayCopy(demo, 90);
         var rt = host.Runtime;
         Assert.True(rt.Seek(30));
-        demo.Edit("DrawBullets", "Color.Yellow", "Color.Orange");
+        demo.Edit("Screen per Bullet Position", "Color.Yellow", "Color.Orange");
         Assert.True(host.Reload().Success);
         Assert.Equal(59, PlayToEnd(rt));
         Assert.Null(rt.Divergence);
@@ -76,7 +76,7 @@ public class ReplayTests
         using var host = PlayCopy(demo, 80);
         var rt = host.Runtime;
         Assert.True(rt.Seek(10));
-        demo.Edit("ShipControl", "const float Thrust = 250f;", "const float Thrust = 900f;");
+        demo.Edit(Demo.ShipControl, "const float Thrust = 250f;", "const float Thrust = 900f;");
         Assert.True(host.Reload().Success);
         Assert.True(rt.Seek(60));
         Assert.Equal(60, rt.Cursor);
@@ -129,7 +129,7 @@ public class ReplayTests
         Assert.True(rt.SetLoop(15, 45));
         while (rt.Loop!.Iteration < 2 || rt.Cursor < 30) rt.Advance(() => InputState.Empty);   // into the second pass
 
-        demo.Edit("ShipControl", "const float Thrust = 250f;", "const float Thrust = 1000f;");
+        demo.Edit(Demo.ShipControl, "const float Thrust = 250f;", "const float Thrust = 1000f;");
         Assert.True(host.Reload().Success);
         Assert.Equal(14, rt.Cursor);                                  // back at the loop's start
         Assert.Equal(PlaybackMode.Loop, rt.Mode);

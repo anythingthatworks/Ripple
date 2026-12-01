@@ -254,18 +254,24 @@ public sealed class StateStore : IProgramState
         LastSpawned = changes.Spawned.Count;
         LastDestroyed = changes.Destroyed.Count;
         var spawned = new List<Spawned>();
+        var lost = new List<string>();
         foreach (var (name, slot) in _tables)
         {
-            slot.Table.ApplyRemovals();
-            foreach (var id in changes.Destroyed) slot.Table.Purge(id);
+            var removed = slot.Table.ApplyRemovals();
+            foreach (var id in changes.Destroyed) removed |= slot.Table.Purge(id);
+            if (removed) lost.Add(name);
             foreach (var id in changes.Spawned)
             {
                 var pending = slot.Table.SnapshotPending().FirstOrDefault(p => p.Key == id);
                 if (slot.Table.Promote(id)) spawned.Add(new Spawned(name, id, pending.Value));
             }
         }
+        LastMembershipChanged = lost;
         return spawned;
     }
+
+    /// <summary>Tables that lost entries in the last <see cref="ApplyStructuralChanges"/> (destroyed entities, removed components).</summary>
+    public IReadOnlyList<string> LastMembershipChanged { get; private set; } = [];
 
     /// <summary>Entities spawned and destroyed by the last <see cref="ApplyStructuralChanges"/>.</summary>
     public int LastSpawned { get; private set; }

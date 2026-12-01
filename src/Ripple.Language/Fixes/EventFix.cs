@@ -30,13 +30,14 @@ internal sealed class EventFix : ICodeFix
         if (match.Name is null) return Task.FromResult<CodeActionResult?>(CodeActionResult.Fail($"{name} is not an event any more."));
         var type = match.Type;
 
-        var ops = new List<FileOp>();
+        var changes = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var fragment in c.Snap.Documents.Keys.Concat([c.Fragment]).Distinct())
         {
             var text = c.TextOf(fragment);
-            if (Rewrite(text, name, type) is { } rewritten && rewritten != text) ops.Add(new FileOp(FileOp.Write, fragment, rewritten));
+            if (Rewrite(text, name, type) is { } rewritten && rewritten != text) changes[fragment] = rewritten;
         }
-        if (!ops.Any(o => o.Fragment == c.Fragment)) ops.Add(new FileOp(FileOp.Write, c.Fragment, c.Text));
+        changes.TryAdd(c.Fragment, c.Text);
+        var ops = Reactions.Store(c, changes); // a new trigger is a new key: those reactions move to their new names
         return Task.FromResult<CodeActionResult?>(FixContext.Files(ops));
     }
 

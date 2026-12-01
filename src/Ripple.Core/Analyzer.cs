@@ -8,35 +8,55 @@ using Ripple.Builtins;
 
 namespace Ripple.Core;
 
-/// <summary>The result of analyzing a program: declarations, the graph of variables and functions, and diagnostics.</summary>
+/// <summary>The result of analyzing a program: declarations, the graph of variables and reactions, and diagnostics.</summary>
 public sealed class ProgramAnalysis
 {
     public required ProgramSource Source { get; init; }
     public required CSharpCompilation Compilation { get; init; }
     public required SyntaxTree PreludeTree { get; init; }
 
-    /// <summary>Fragment name → parsed tree (the fragment wrapped in <c>partial class RippleProgram</c>).</summary>
+    /// <summary>The generated tree that declares defined variables as members code can read (see <see cref="Mangler"/>).</summary>
+    public required SyntaxTree DeclarationsTree { get; init; }
+
+    /// <summary>The internal names given to reactions and definitions.</summary>
+    public required Mangler Mangler { get; init; }
+
+    /// <summary>Fragment name → parsed tree (the fragment, with internal names, wrapped in <c>partial class RippleProgram</c>).</summary>
     public required IReadOnlyDictionary<string, SyntaxTree> Trees { get; init; }
 
     public required IReadOnlyDictionary<string, VariableDecl> Variables { get; init; }
 
-    /// <summary>The functions (TRIGGERS_SPEC 1), by name.</summary>
+    /// <summary>The reactions (REACTIONS_SPEC 4), by id (their key).</summary>
     public required IReadOnlyDictionary<string, ListenerDecl> Listeners { get; init; }
+
+    /// <summary>The definitions (REACTIONS_SPEC 3.2), by the variable they define.</summary>
+    public required IReadOnlyDictionary<string, DefinitionDecl> Definitions { get; init; }
+
     public required IReadOnlyDictionary<string, HelperDecl> Helpers { get; init; }
     public required IReadOnlyList<DataTypeDecl> DataTypes { get; init; }
     public required ProgramGraph Graph { get; init; }
     public required IReadOnlyList<RippleDiagnostic> Diagnostics { get; init; }
 
+    /// <summary>The name each fragment should have (REACTIONS_SPEC 10): reactions after their key, parts after their entity set.</summary>
+    public required IReadOnlyDictionary<string, string> ExpectedFragmentNames { get; init; }
+
     public bool HasErrors => Diagnostics.Any(d => d.IsError);
 
-    public IEnumerable<ListenerDecl> OrderedListeners => Graph.Order.Select(n => Listeners[n]);
+    public IEnumerable<ListenerDecl> OrderedListeners => Graph.Order.Where(Listeners.ContainsKey).Select(n => Listeners[n]);
 
-    /// <summary>Whether anything cares about a variable's settled value: an on-change trigger or a read (TRIGGERS_SPEC 6).</summary>
+    /// <summary>The reaction or definition declared in a fragment, if any.</summary>
+    public ListenerDecl? ReactionIn(string fragment) => Listeners.Values.FirstOrDefault(l => l.Fragment == fragment);
+
+    /// <summary>
+    /// Whether anything cares about a variable's settled value (REACTIONS_SPEC 5.2): a change trigger, a definition that
+    /// reads it, or a reaction that reads it.
+    /// </summary>
     public bool IsSettledValueUsed(string variable) =>
-        Listeners.Values.Any(l => l.Reads.Contains(variable) || l.Triggers.Any(t => t.Variable == variable && t.Mode == TriggerMode.OnChange));
+        Listeners.Values.Any(l => l.Reads.Contains(variable) || l.Triggers.Any(t => t.Variable == variable && t.Mode == TriggerMode.OnChange)) ||
+        Definitions.Values.Any(d => d.Reads.Contains(variable));
 }
 
-/// <summary>Analyzes a Ripple program against the language rules and builds its graph (TRIGGERS_SPEC).</summary>
+/// <summary>Analyzes a Ripple program against the language rules and builds its graph (REACTIONS_SPEC).</summary>
 public static class Analyzer
 {
     public const string WrapperPrefix = "partial class RippleProgram\n{\n#line 1\n";
@@ -58,22 +78,30 @@ public static class Analyzer
         private readonly Dictionary<string, MemberDeclarationSyntax> _members = new(StringComparer.Ordinal);
         private readonly HashSet<string> _broken = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _fragmentKinds = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _expectedNames = new(StringComparer.Ordinal);
 
         private readonly Dictionary<string, ListenerDecl> _listeners = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, ListenerDecl> _reactionOfFragment = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, DefinitionDecl> _definitions = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, DefinitionPart> _partOfFragment = new(StringComparer.Ordinal);
         private readonly Dictionary<string, HelperDecl> _helpers = new(StringComparer.Ordinal);
         private readonly List<DataTypeDecl> _dataTypes = [];
         private readonly HashSet<string> _conflicts = new(StringComparer.Ordinal);
 
+        private Mangler _mangler = null!;
         private ProgramSymbols _symbols = null!;
         private CSharpCompilation _compilation = null!;
 
         public ProgramAnalysis Execute()
         {
+            _mangler = Mangler.Plan(source.Fragments.Select(f => KeyValuePair.Create(f.Name, f.Text)));
             foreach (var fragment in source.Fragments) Parse(fragment);
             CheckDuplicateNames();
 
             var prelude = CSharpSyntaxTree.ParseText(RoslynSetup.Prelude, RoslynSetup.ParseOptions, path: "<prelude>", encoding: Encoding.UTF8);
-            _compilation = CSharpCompilation.Create("RippleAnalysis", [prelude, .. _trees.Values], RoslynSetup.References, RoslynSetup.CompilationOptions);
+            var stateNames = _members.Values.OfType<FieldDeclarationSyntax>().Select(f => f.Declaration.Variables[0].Identifier.Text);
+            var declarations = CSharpSyntaxTree.ParseText(_mangler.DeclarationsTree(stateNames), RoslynSetup.ParseOptions, path: "<definitions>", encoding: Encoding.UTF8);
+            _compilation = CSharpCompilation.Create("RippleAnalysis", [prelude, declarations, .. _trees.Values], RoslynSetup.References, RoslynSetup.CompilationOptions);
             _symbols = new ProgramSymbols
             {
                 Program = _compilation.GetTypeByMetadataName("RippleProgram")!,
@@ -83,19 +111,24 @@ public static class Analyzer
                 PreviousAttribute = _compilation.GetTypeByMetadataName(typeof(PreviousAttribute).FullName!)!,
                 WrittenDefinition = _compilation.GetTypeByMetadataName("Ripple.Builtins.Written`1")!,
                 ChangedDefinition = _compilation.GetTypeByMetadataName("Ripple.Builtins.Changed`1")!,
+                NextDefinition = _compilation.GetTypeByMetadataName("Ripple.Builtins.Next`1")!,
             };
 
             ReportCompileErrors();
-            // Variables first, so functions can recognize trigger and iteration parameters by name.
-            foreach (var (name, member) in _members.Where(m => m.Value is not MethodDeclarationSyntax)) Declare(name, member);
-            foreach (var (name, member) in _members.Where(m => m.Value is MethodDeclarationSyntax)) Declare(name, member);
+            // State first, then definitions (so per-entity definitions are variables), then reactions and helpers.
+            foreach (var (name, member) in _members.Where(m => m.Value is FieldDeclarationSyntax or BaseTypeDeclarationSyntax)) Declare(name, member);
+            DeclareDefinitions();
+            foreach (var (name, member) in _members.Where(m => m.Value is MethodDeclarationSyntax && !_partOfFragment.ContainsKey(m.Key))) Declare(name, member);
             foreach (var (name, member) in _members) Validate(name, member);
             foreach (var (name, member) in _members) ScanApis(name, member);
             foreach (var (name, member) in _members) ScanIterationOrder(name, member);
+            CheckKeys();
             CheckSetConflicts();
+            CheckFragmentNames();
 
             var graph = BuildGraph();
             var diagnostics = _diags
+                .Select(d => d with { Message = _mangler.Unmangle(d.Message) })
                 .Distinct()
                 .OrderBy(d => d.Fragment ?? "", StringComparer.Ordinal)
                 .ThenBy(d => d.Line).ThenBy(d => d.Column).ThenBy(d => d.Code, StringComparer.Ordinal)
@@ -103,7 +136,7 @@ public static class Analyzer
             graph = new ProgramGraph
             {
                 Nodes = graph.Nodes, Edges = graph.Edges, Order = graph.Order, Fragments = graph.Fragments,
-                Diagnostics = diagnostics, Cycles = graph.Cycles,
+                Diagnostics = diagnostics, Loops = graph.Loops, Groups = graph.Groups,
             };
 
             return new ProgramAnalysis
@@ -111,13 +144,17 @@ public static class Analyzer
                 Source = source,
                 Compilation = _compilation,
                 PreludeTree = prelude,
+                DeclarationsTree = declarations,
+                Mangler = _mangler,
                 Trees = _trees,
                 Variables = _symbols.Variables,
                 Listeners = _listeners,
+                Definitions = _definitions,
                 Helpers = _helpers,
                 DataTypes = _dataTypes,
                 Graph = graph,
                 Diagnostics = diagnostics,
+                ExpectedFragmentNames = _expectedNames,
             };
         }
 
@@ -125,7 +162,8 @@ public static class Analyzer
 
         private void Parse(Fragment fragment)
         {
-            var tree = CSharpSyntaxTree.ParseText(WrapperPrefix + fragment.Text + WrapperSuffix, RoslynSetup.ParseOptions, path: fragment.Path, encoding: Encoding.UTF8);
+            var text = _mangler.Apply(fragment.Name, fragment.Text);
+            var tree = CSharpSyntaxTree.ParseText(WrapperPrefix + text + WrapperSuffix, RoslynSetup.ParseOptions, path: fragment.Path, encoding: Encoding.UTF8);
             _trees[fragment.Name] = tree;
             _fragmentOfTree[tree] = fragment.Name;
             _fragmentKinds[fragment.Name] = "invalid";
@@ -176,14 +214,19 @@ public static class Analyzer
             }
 
             var declared = DeclaredName(member);
-            if (declared != fragment.Name)
-                Error(Codes.FileNameMismatch, $"The fragment declares '{declared}' but the file is named '{fragment.Name}.cs'. Rename the file to '{declared}.cs' or the declaration to '{fragment.Name}'.", fragment.Name);
-            if (BuiltinNames.IsReserved(declared))
+            if (Shape(fragment.Name) is DeclarationShape.Other && BuiltinNames.IsReserved(declared))
                 Error(Codes.ReservedName, $"'{declared}' is reserved by Ripple (a built-in or internal name); choose another name.", fragment.Name);
 
             CheckSyntaxRules(fragment.Name, member);
             _members[fragment.Name] = member;
         }
+
+        private DeclarationShape Shape(string fragment) =>
+            _mangler.Declarations.TryGetValue(fragment, out var d) ? d.Shape : DeclarationShape.Other;
+
+        /// <summary>A declaration's name as users see it (a definition's variable; "On" for a reaction).</summary>
+        private string DeclaredName(string fragment, MemberDeclarationSyntax member) =>
+            _mangler.Declarations.TryGetValue(fragment, out var d) && d.Shape != DeclarationShape.Other ? d.Name : DeclaredName(member);
 
         private static string DeclaredName(MemberDeclarationSyntax member) => member switch
         {
@@ -196,13 +239,21 @@ public static class Analyzer
             _ => member.Kind().ToString(),
         };
 
+        /// <summary>Names must be unique, except a reaction's (it has none) and the parts of one additive definition.</summary>
         private void CheckDuplicateNames()
         {
-            foreach (var group in _members.GroupBy(m => DeclaredName(m.Value)).Where(g => g.Count() > 1))
+            var named = _members.Where(m => Shape(m.Key) is not (DeclarationShape.Reaction or DeclarationShape.GlobalDefinition or DeclarationShape.PerEntityDefinition or DeclarationShape.DefinitionPart))
+                .Select(m => (Fragment: m.Key, Name: DeclaredName(m.Value), Definition: false))
+                .Concat(_members.Where(m => Shape(m.Key) is DeclarationShape.GlobalDefinition or DeclarationShape.PerEntityDefinition or DeclarationShape.DefinitionPart)
+                    .GroupBy(m => DeclaredName(m.Key, m.Value)).Select(g => (Fragment: g.First().Key, Name: g.Key, Definition: true)));
+            foreach (var group in named.GroupBy(n => n.Name).Where(g => g.Count() > 1))
             {
-                var files = string.Join(", ", group.Select(g => g.Key + ".cs"));
-                foreach (var (fragment, _) in group)
-                    Error(Codes.DuplicateName, $"'{group.Key}' is declared in more than one fragment ({files}); names must be unique.", fragment);
+                var files = string.Join(", ", group.Select(g => g.Fragment + ".cs"));
+                var message = group.Any(g => g.Definition) && group.Any(g => !g.Definition)
+                    ? $"'{group.Key}' is declared both as state and with a definition ({files}). A variable is state (written by reactions) or defined, not both."
+                    : $"'{group.Key}' is declared in more than one fragment ({files}); names must be unique.";
+                foreach (var (fragment, _, _) in group)
+                    Error(Codes.DuplicateName, message, fragment);
             }
         }
 
@@ -215,13 +266,13 @@ public static class Analyzer
                         Error(Codes.DisallowedConstruct, "Variables change by assignment, so 'readonly' is not allowed. Use 'const' for a named constant.", field.GetLocation());
                     if (field.Declaration.Type is GenericNameSyntax { Identifier.Text: "Event", TypeArgumentList.Arguments.Count: 1 } evt)
                     {
-                        Error(Codes.EventRemoved, $"Event<T> was removed: an event is an ordinary variable that functions trigger on for every write. Declare '{evt.TypeArgumentList.Arguments[0]} {field.Declaration.Variables[0].Identifier.Text} = default;' (or a component, for one per entity) and listen with a 'Written<{evt.TypeArgumentList.Arguments[0]}> {field.Declaration.Variables[0].Identifier.Text}' parameter.", field.Declaration.Type.GetLocation());
+                        Error(Codes.EventRemoved, $"Event<T> was removed: an event is an ordinary variable that reactions trigger on for every write. Declare '{evt.TypeArgumentList.Arguments[0]} {field.Declaration.Variables[0].Identifier.Text} = default;' (or a component, for one per entity) and react with 'void On(Written<{evt.TypeArgumentList.Arguments[0]}> {field.Declaration.Variables[0].Identifier.Text})'.", field.Declaration.Type.GetLocation());
                         _broken.Add(fragment);
                     }
                     break;
                 case MethodDeclarationSyntax method:
                     if (method.Body is null && method.ExpressionBody is null)
-                        Error(Codes.DisallowedConstruct, $"Method '{method.Identifier.Text}' needs a body.", method.GetLocation());
+                        Error(Codes.DisallowedConstruct, $"Method '{DeclaredName(fragment, method)}' needs a body.", method.GetLocation());
                     break;
                 case RecordDeclarationSyntax record:
                     foreach (var m in record.Members.Where(m => m is not (PropertyDeclarationSyntax or ConstructorDeclarationSyntax)))
@@ -234,16 +285,18 @@ public static class Analyzer
                 case EnumDeclarationSyntax:
                     break;
                 case ClassDeclarationSyntax c:
-                    Error(Codes.DisallowedConstruct, $"Classes are not allowed ('{c.Identifier.Text}'). Declare data as a record, e.g. 'record {c.Identifier.Text}(int X);', and behavior as functions or helpers.", c.Identifier.GetLocation());
+                    Error(Codes.DisallowedConstruct, $"Classes are not allowed ('{c.Identifier.Text}'). Declare data as a record, e.g. 'record {c.Identifier.Text}(int X);', and behavior as reactions, definitions or helpers.", c.Identifier.GetLocation());
                     break;
                 case InterfaceDeclarationSyntax i:
                     Error(Codes.DisallowedConstruct, $"Interfaces are not allowed ('{i.Identifier.Text}').", i.Identifier.GetLocation());
                     break;
-                case PropertyDeclarationSyntax p:
-                    Error(Codes.DisallowedConstruct, $"Properties are not allowed at top level ('{p.Identifier.Text}'). Declare a variable instead, e.g. '{p.Type} {p.Identifier.Text} = default;'.", p.Identifier.GetLocation());
+                case PropertyDeclarationSyntax p when !Mangler.IsDefinitionProperty(p):
+                    Error(Codes.DisallowedConstruct, $"A property with a setter is not allowed ('{DeclaredName(fragment, p)}'). Declare a variable, e.g. '{p.Type} {DeclaredName(fragment, p)} = default;', or define one with a get-only property, e.g. '{p.Type} {DeclaredName(fragment, p)} => ...;'.", p.Identifier.GetLocation());
+                    break;
+                case PropertyDeclarationSyntax:
                     break;
                 case EventFieldDeclarationSyntax e:
-                    Error(Codes.DisallowedConstruct, "C# events are not allowed; declare a variable and trigger on it, e.g. 'ShipHit LastShipHit = default;' and 'void Shake(Written<ShipHit> LastShipHit)'.", e.GetLocation());
+                    Error(Codes.DisallowedConstruct, "C# events are not allowed; declare a variable and react to it, e.g. 'ShipHit LastShipHit = default;' and 'void On(Written<ShipHit> LastShipHit)'.", e.GetLocation());
                     break;
                 default:
                     Error(Codes.DisallowedConstruct, $"A {member.Kind()} is not allowed in a Ripple program.", member.GetLocation());
@@ -261,7 +314,7 @@ public static class Analyzer
             {
                 var what = node switch
                 {
-                    AwaitExpressionSyntax => "'await' is not allowed: functions run synchronously within an instant.",
+                    AwaitExpressionSyntax => "'await' is not allowed: reactions run synchronously within an instant.",
                     LockStatementSyntax => "'lock' is not allowed: Ripple programs are single-threaded.",
                     FixedStatementSyntax or PointerTypeSyntax or FunctionPointerTypeSyntax => "Pointers and 'fixed' are not allowed.",
                     ClassDeclarationSyntax c when c != member => $"Nested class '{c.Identifier.Text}' is not allowed; declare records in their own fragment.",
@@ -280,6 +333,8 @@ public static class Analyzer
                 var tree = d.Location.SourceTree;
                 if (tree is null || !_fragmentOfTree.TryGetValue(tree, out var fragment))
                 {
+                    // Errors in the generated declarations repeat ones in the fragments (an unknown type, a duplicate name).
+                    if (tree?.FilePath == "<definitions>") continue;
                     Error(Codes.CompileError, $"{d.Id}: {d.GetMessage()}", (string?)null);
                     continue;
                 }
@@ -288,12 +343,11 @@ public static class Analyzer
             }
         }
 
-
         // ------------------------------------------------------------------ declarations
 
         private SemanticModel Model(string fragment) => _compilation.GetSemanticModel(_trees[fragment]);
 
-        /// <summary>First pass: classify every declaration so later passes can recognize names.</summary>
+        /// <summary>First pass: state variables, types, reactions and helpers (definitions have their own pass).</summary>
         private void Declare(string fragment, MemberDeclarationSyntax member)
         {
             var model = Model(fragment);
@@ -308,9 +362,11 @@ public static class Analyzer
                     {
                         _dataTypes.Add(new(name, DataTypeKind.Constant, fragment));
                         _fragmentKinds[fragment] = "constant";
+                        _expectedNames[fragment] = name;
                         return;
                     }
                     if (_broken.Contains(fragment)) return; // e.g. a removed Event<T>
+                    _expectedNames[fragment] = name;
 
                     if (_symbols.IsComponent(symbol.Type))
                     {
@@ -330,7 +386,7 @@ public static class Analyzer
                     else
                     {
                         if (declarator.Initializer is null)
-                            Error(Codes.InvalidVariable, $"Global variable '{name}' needs an initial value, e.g. '{field.Declaration.Type} {name} = default;'.", declarator.GetLocation());
+                            Error(Codes.InvalidVariable, $"Global variable '{name}' needs an initial value, e.g. '{field.Declaration.Type} {name} = default;', or a definition, e.g. '{field.Declaration.Type} {name} => ...;'.", declarator.GetLocation());
                         if (TypeRules.WhyMutable(symbol.Type) is { } reason)
                             Error(Codes.MutableType, $"Global '{name}' has a mutable type: {reason}. State must be immutable so every change is an assignment.", field.Declaration.Type.GetLocation());
                         _symbols.Variables[name] = new VariableDecl
@@ -355,19 +411,136 @@ public static class Analyzer
                 case RecordDeclarationSyntax r:
                     _dataTypes.Add(new(r.Identifier.Text, DataTypeKind.Record, fragment));
                     _fragmentKinds[fragment] = "record";
+                    _expectedNames[fragment] = r.Identifier.Text;
                     return;
                 case StructDeclarationSyntax s:
                     _dataTypes.Add(new(s.Identifier.Text, DataTypeKind.Struct, fragment));
                     _fragmentKinds[fragment] = "struct";
+                    _expectedNames[fragment] = s.Identifier.Text;
                     return;
                 case EnumDeclarationSyntax e:
                     _dataTypes.Add(new(e.Identifier.Text, DataTypeKind.Enum, fragment));
                     _fragmentKinds[fragment] = "enum";
+                    _expectedNames[fragment] = e.Identifier.Text;
                     return;
             }
         }
 
-        /// <summary>The value type of a variable a parameter can name: a global's type, a component's element type, a built-in's type.</summary>
+        /// <summary>
+        /// The definitions (REACTIONS_SPEC 3.2, 3.3): get-only properties and methods over <c>in</c> per-entity variables,
+        /// grouped by the variable they define. A per-entity definition becomes a variable before reactions are declared,
+        /// so they can iterate over it.
+        /// </summary>
+        private void DeclareDefinitions()
+        {
+            var parts = _members.Where(m => Shape(m.Key) is DeclarationShape.GlobalDefinition or DeclarationShape.PerEntityDefinition or DeclarationShape.DefinitionPart)
+                .GroupBy(m => DeclaredName(m.Key, m.Value)).OrderBy(g => g.Key, StringComparer.Ordinal).ToList();
+            // A per-entity definition may take another per-entity definition: declare in dependency order (a few passes).
+            var pending = parts.ToList();
+            for (var pass = 0; pass < 8 && pending.Count > 0; pass++)
+            {
+                var next = new List<IGrouping<string, KeyValuePair<string, MemberDeclarationSyntax>>>();
+                foreach (var group in pending)
+                    if (!TryDeclareDefinition(group.Key, group.ToList(), final: pass == 7)) next.Add(group);
+                pending = next;
+            }
+            foreach (var group in pending) TryDeclareDefinition(group.Key, group.ToList(), final: true);
+        }
+
+        private bool TryDeclareDefinition(string name, List<KeyValuePair<string, MemberDeclarationSyntax>> members, bool final)
+        {
+            var isScreen = name == BuiltinNames.Screen;
+            var additive = isScreen || members.Count > 1;
+            var perEntity = !additive && members[0].Value is MethodDeclarationSyntax;
+
+            // Parameters must name per-entity variables already declared; otherwise wait for them (unless final).
+            var resolved = new List<(string Fragment, MemberDeclarationSyntax Member, ISymbol Symbol, List<ListenerParam> Params)>();
+            foreach (var (fragment, member) in members)
+            {
+                var model = Model(fragment);
+                ISymbol? symbol = member switch
+                {
+                    PropertyDeclarationSyntax p => model.GetDeclaredSymbol(p),
+                    MethodDeclarationSyntax m => model.GetDeclaredSymbol(m),
+                    _ => null,
+                };
+                if (symbol is null) return true;
+                var ps = new List<ListenerParam>();
+                if (symbol is IMethodSymbol method)
+                {
+                    foreach (var p in method.Parameters)
+                    {
+                        if (!_symbols.Variables.TryGetValue(p.Name, out var v) || !v.PerEntity)
+                        {
+                            if (!final) return false;
+                            Error(Codes.InvalidDefinition, $"The definition of '{name}' takes 'in {p.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)} {p.Name}', but '{p.Name}' is not a component or a per-entity definition.", p.Locations.FirstOrDefault());
+                            continue;
+                        }
+                        if (!SymbolEqualityComparer.Default.Equals(p.Type, v.ValueType))
+                            Error(Codes.InvalidDefinition, $"The definition of '{name}': parameter '{p.Name}' has type '{p.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}' but '{p.Name}' holds '{v.TypeName}'.", p.Locations.FirstOrDefault());
+                        ps.Add(new ListenerParam(p.Name, RefKind.In, p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
+                    }
+                }
+                resolved.Add((fragment, member, symbol, ps));
+            }
+
+            var type = resolved[0].Symbol switch { IPropertySymbol p => p.Type, IMethodSymbol m => m.ReturnType, _ => null };
+            if (type is null) return true;
+            foreach (var r in resolved.Skip(1))
+            {
+                var other = r.Symbol switch { IPropertySymbol p => p.Type, IMethodSymbol m => m.ReturnType, _ => null };
+                if (!SymbolEqualityComparer.Default.Equals(other, type))
+                    Error(Codes.InvalidDefinition, $"The parts of '{name}' must all have the same type ('{type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'), but one is '{other?.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'.", r.Member.GetLocation());
+            }
+            if (additive && !TypeRules.HasAddition(type))
+                Error(Codes.InvalidDefinition, $"'{name}' is defined in {members.Count} parts, so its type must have a + operator to sum them; '{type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}' has none.", resolved[0].Member.GetLocation());
+            if (TypeRules.WhyMutable(type) is { } reason)
+                Error(Codes.MutableType, $"Defined variable '{name}' has a mutable type: {reason}.", resolved[0].Member.GetLocation());
+
+            var definition = new DefinitionDecl
+            {
+                Variable = name, PerEntity = perEntity, Additive = additive, ValueType = type,
+                TypeName = type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+                FullTypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            };
+            foreach (var (fragment, member, symbol, ps) in resolved)
+            {
+                var part = new DefinitionPart { Fragment = fragment, MemberName = symbol.Name, Syntax = member, Symbol = symbol, Params = ps };
+                definition.Parts.Add(part);
+                _partOfFragment[fragment] = part;
+                _fragmentKinds[fragment] = "definition";
+                _expectedNames[fragment] = additive && ps.Count > 0 ? $"{name} per {part.Key}" : name;
+            }
+            definition.Parts.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
+            foreach (var group in definition.Parts.GroupBy(p => p.Key).Where(g => g.Count() > 1))
+                foreach (var p in group)
+                    Error(Codes.DuplicatePart, $"'{name}' has more than one part {(group.Key.Length == 0 ? "with no entity set" : $"per {group.Key}")} ({string.Join(", ", group.Select(x => x.Fragment + ".cs"))}). There is at most one part per entity set: merge them into one.", p.Fragment);
+
+            _definitions[name] = definition;
+            if (isScreen)
+            {
+                _symbols.Variables[name] = BuiltinVariable(name, WorldRole.Output);
+                _symbols.Variables[name].Definition = definition;
+            }
+            else
+            {
+                _symbols.Variables[name] = new VariableDecl
+                {
+                    Name = name, Kind = perEntity ? VariableKind.Component : VariableKind.Global, Fragment = definition.Fragment,
+                    ValueType = type, TypeName = definition.TypeName, FullTypeName = definition.FullTypeName, Definition = definition,
+                };
+            }
+            return true;
+        }
+
+        private VariableDecl BuiltinVariable(string name, WorldRole role) => new()
+        {
+            Name = name, Kind = VariableKind.Builtin, TypeName = BuiltinNames.Variables[name], World = role,
+            ValueType = _symbols.ProgramBase.GetMembers(name).OfType<IPropertySymbol>().FirstOrDefault()?.Type,
+            FullTypeName = _symbols.ProgramBase.GetMembers(name).OfType<IPropertySymbol>().FirstOrDefault()?.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+        };
+
+        /// <summary>The value type of a variable a parameter can name: a global's type, a per-entity variable's element type, a built-in's type.</summary>
         private ITypeSymbol? VariableType(string name, out bool isComponent, out bool exists)
         {
             isComponent = false;
@@ -384,15 +557,15 @@ public static class Analyzer
         }
 
         /// <summary>
-        /// A void method whose parameters are all triggers, an entity, or per-entity components is a function (TRIGGERS_SPEC 3.3).
+        /// A void method whose parameters are all a trigger, an entity, or per-entity variables is a reaction (REACTIONS_SPEC 4).
         /// Anything else is a pure helper.
         /// </summary>
         private void DeclareMethod(string fragment, MethodDeclarationSyntax method, IMethodSymbol symbol)
         {
-            var name = symbol.Name;
+            var shown = DeclaredName(fragment, method);
             if (!symbol.ReturnsVoid || symbol.IsGenericMethod)
             {
-                DeclareHelper(fragment, name, symbol);
+                DeclareHelper(fragment, symbol.Name, symbol);
                 return;
             }
 
@@ -406,7 +579,7 @@ public static class Analyzer
                 var location = p.Locations.FirstOrDefault();
                 if (p.RefKind == RefKind.None && SymbolEqualityComparer.Default.Equals(p.Type, _symbols.EntityType))
                 {
-                    if (hasEntity) problems.Add((Codes.InvalidFunction, $"Function '{name}' has more than one Entity parameter.", location));
+                    if (hasEntity) problems.Add((Codes.InvalidFunction, "A reaction takes at most one Entity parameter.", location));
                     hasEntity = true;
                     slots.Add(new ParameterSlot(ParameterRole.Entity, 0));
                     continue;
@@ -415,19 +588,21 @@ public static class Analyzer
                 var type = VariableType(p.Name, out var isComponent, out var exists);
                 if (p.RefKind is RefKind.Ref or RefKind.In or RefKind.RefReadOnlyParameter)
                 {
-                    // Per-entity iteration: ref/in parameters named after components.
+                    // Per-entity iteration: ref/in parameters named after per-entity variables.
                     if (!exists || !isComponent)
                     {
                         problems.Add((Codes.InvalidPerEntityListener, exists
-                            ? $"Function '{name}': '{p.Name}' is not a component table, so it cannot be a ref/in parameter."
-                            : $"Function '{name}': parameter '{p.Name}' does not name a component. Every ref/in parameter must be named after a component table, e.g. 'ref Vector2 Position'.", location));
+                            ? $"'{p.Name}' is not a component or a per-entity definition, so it cannot be a ref/in parameter."
+                            : $"Parameter '{p.Name}' does not name a component. Every ref/in parameter must be named after a component or a per-entity definition, e.g. 'ref Vector2 Position'.", location));
                         continue;
                     }
                     if (!SymbolEqualityComparer.Default.Equals(type, p.Type))
                     {
-                        problems.Add((Codes.InvalidPerEntityListener, $"Function '{name}': parameter '{p.Name}' has type '{p.Type.ToDisplayString()}' but component '{p.Name}' holds '{type!.ToDisplayString()}'.", location));
+                        problems.Add((Codes.InvalidPerEntityListener, $"Parameter '{p.Name}' has type '{p.Type.ToDisplayString()}' but '{p.Name}' holds '{type!.ToDisplayString()}'.", location));
                         continue;
                     }
+                    if (p.RefKind == RefKind.Ref && _symbols.Variables[p.Name].IsDefined)
+                        problems.Add((Codes.DefinedVariableWritten, $"'{p.Name}' is defined, so it cannot be a ref parameter: only state is written. Take it as 'in {p.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)} {p.Name}'.", location));
                     if (p.GetAttributes().Any(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, _symbols.PreviousAttribute)))
                         Warning(Codes.PreviousNotNeeded, $"[Previous] is no longer needed: '{p.Name}' already holds the value at the start of the instant. Remove it.", location);
                     var refKind = p.RefKind == RefKind.RefReadOnlyParameter ? RefKind.In : p.RefKind;
@@ -438,31 +613,40 @@ public static class Analyzer
 
                 if (p.RefKind != RefKind.None || !exists)
                 {
-                    // A parameter that is not a trigger, an entity or a component: the method is a helper.
-                    DeclareHelper(fragment, name, symbol);
+                    // A parameter that is not a trigger, an entity or a per-entity variable: the method is a helper.
+                    DeclareHelper(fragment, symbol.Name, symbol);
                     return;
                 }
 
-                // A trigger: T Name (on change), Changed<T> Name (on change), Written<T> Name (on set).
-                var (mode, form, carried) = p.Type is INamedTypeSymbol { IsGenericType: true } wrapper && wrapper.TypeArguments.Length == 1
+                // A trigger: T X / Changed<T> X (when it changes), Written<T> X (every write), each possibly in Next<…>.
+                var carried = p.Type;
+                var next = false;
+                if (carried is INamedTypeSymbol { IsGenericType: true, TypeArguments.Length: 1 } n && SymbolEqualityComparer.Default.Equals(n.OriginalDefinition, _symbols.NextDefinition))
+                {
+                    next = true;
+                    carried = n.TypeArguments[0];
+                }
+                var (mode, form, value) = carried is INamedTypeSymbol { IsGenericType: true } wrapper && wrapper.TypeArguments.Length == 1
                     ? SymbolEqualityComparer.Default.Equals(wrapper.OriginalDefinition, _symbols.WrittenDefinition)
                         ? (TriggerMode.OnSet, TriggerForm.Written, wrapper.TypeArguments[0])
                         : SymbolEqualityComparer.Default.Equals(wrapper.OriginalDefinition, _symbols.ChangedDefinition)
                             ? (TriggerMode.OnChange, TriggerForm.Changed, wrapper.TypeArguments[0])
-                            : (TriggerMode.OnChange, TriggerForm.Value, p.Type)
-                    : (TriggerMode.OnChange, TriggerForm.Value, p.Type);
-                if (type is null || !SymbolEqualityComparer.Default.Equals(carried, type))
+                            : (TriggerMode.OnChange, TriggerForm.Value, carried)
+                    : (TriggerMode.OnChange, TriggerForm.Value, carried);
+                if (type is null || !SymbolEqualityComparer.Default.Equals(value, type))
                 {
                     var want = type?.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat) ?? "?";
                     problems.Add((Codes.InvalidTrigger,
-                        $"Function '{name}': parameter '{p.Name}' names the variable {p.Name} ({want}) but has type '{p.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'. A trigger parameter is '{want} {p.Name}' or 'Changed<{want}> {p.Name}' (runs when it changes) or 'Written<{want}> {p.Name}' (runs on every write).",
+                        $"Parameter '{p.Name}' names the variable {p.Name} ({want}) but has type '{p.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'. A trigger is '{want} {p.Name}' or 'Changed<{want}> {p.Name}' (runs when it changes), 'Written<{want}> {p.Name}' (runs on every write), or any of these in Next<…> (runs the next frame).",
                         location));
                     continue;
                 }
+                if (mode == TriggerMode.OnSet && _symbols.Variables.TryGetValue(p.Name, out var defined) && defined.IsDefined)
+                    problems.Add((Codes.WrittenDefinition, $"'{p.Name}' is defined, not written, so 'Written<…>' never fires: react to its changes with '{type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)} {p.Name}' or 'Changed<…>'.", location));
                 slots.Add(new ParameterSlot(ParameterRole.Trigger, triggers.Count));
                 triggers.Add(new TriggerDecl
                 {
-                    Variable = p.Name, Mode = mode, Form = form, IsComponent = isComponent,
+                    Variable = p.Name, Mode = mode, Form = form, IsComponent = isComponent, Next = next,
                     FullTypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
                 });
             }
@@ -472,30 +656,37 @@ public static class Analyzer
             var where = method.Identifier.GetLocation();
             if (triggers.Count == 0 && problems.All(p => p.Code != Codes.InvalidTrigger))
                 Error(Codes.NoTrigger,
-                    $"Function '{name}' has no trigger, so it could never run. Add a parameter named after the variable it should run on, e.g. 'Written<float> DeltaTime' to run every frame, or 'int Score' to run when Score changes.",
+                    "This reaction has no trigger, so it could never run. Add a parameter named after the variable it should run on, e.g. 'Written<float> DeltaTime' to run every frame, or 'int Score' to run when Score changes.",
                     where);
-            var onSet = triggers.Count(t => t.Mode == TriggerMode.OnSet);
-            if (onSet > 1)
-                Error(Codes.MixedTriggers, $"Function '{name}' has {onSet} on-set triggers ({string.Join(", ", triggers.Where(t => t.Mode == TriggerMode.OnSet).Select(t => t.Variable))}); a function runs once per write of exactly one variable. Split it into one function per variable.", where);
-            else if (onSet == 1 && triggers.Count > 1)
-                Error(Codes.MixedTriggers, $"Function '{name}' mixes an on-set trigger (Written<…>) with on-change triggers; a function has either exactly one on-set trigger or one or more on-change triggers.", where);
+            if (triggers.Count > 1)
+                Error(Codes.MixedTriggers, $"A reaction has exactly one trigger, but this one has {triggers.Count} ({string.Join(", ", triggers.Select(t => t.Variable))}). Define a variable that combines them, e.g. 'bool Ready => {string.Join(" && ", triggers.Select(t => t.Variable))};', and react to that.", where);
             var componentTriggers = triggers.Count(t => t.IsComponent);
-            if (componentTriggers > 0 && componentTriggers < triggers.Count)
-                Error(Codes.InvalidFunction, $"Function '{name}' triggers on both components and globals; per-entity and global triggers cannot be combined.", where);
             if (componentTriggers > 0 && !hasEntity)
-                Error(Codes.InvalidFunction, $"Function '{name}' triggers on a component, so it runs once per entity: add an 'Entity e' parameter to know which one.", where);
+                Error(Codes.InvalidFunction, "This reaction triggers on a per-entity variable, so it runs once per entity: add an 'Entity e' parameter to know which one.", where);
             if (hasEntity && componentTriggers == 0 && iteration.Count == 0)
-                Error(Codes.InvalidFunction, $"Function '{name}' has an Entity parameter but no component to run per entity for: trigger on a component, or add ref/in component parameters.", where);
+                Error(Codes.InvalidFunction, "This reaction has an Entity parameter but nothing to run per entity for: trigger on a per-entity variable, or add ref/in component parameters.", where);
 
-            _listeners[name] = new ListenerDecl
+            ReactionKey? key = triggers.Count == 1
+                ? new ReactionKey(triggers[0].Variable, triggers[0].Mode, triggers[0].Next,
+                    iteration.Select(p => p.Component).Distinct().Order(StringComparer.Ordinal).ToList(), hasEntity)
+                : null;
+            // A reaction is named by what it does (D101); one declared 'void On(...)' has no name and goes by its key.
+            var named = !Mangler.IsMangled(symbol.Name);
+            var id = named ? symbol.Name : key?.Id ?? fragment;
+            if (_listeners.ContainsKey(id)) id = $"{id} ({fragment})"; // a duplicate key: reported by CheckKeys
+            var reaction = new ListenerDecl
             {
-                Name = name,
+                Name = id, MethodName = symbol.Name, Key = key,
                 Kind = iteration.Count > 0 || componentTriggers > 0 ? ListenerKind.PerEntity : ListenerKind.Global,
                 Fragment = fragment, Symbol = symbol, Syntax = method,
                 Triggers = triggers, Params = iteration, Slots = slots, HasEntityParam = hasEntity,
             };
-            _symbols.Listeners.Add(name);
-            _fragmentKinds[fragment] = NodeKinds.Function;
+            _listeners[id] = reaction;
+            _reactionOfFragment[fragment] = reaction;
+            _symbols.Listeners.Add(symbol.Name);
+            _fragmentKinds[fragment] = NodeKinds.Reaction;
+            if (named) _expectedNames[fragment] = symbol.Name;
+            else if (key is not null) _expectedNames[fragment] = key.Id;
         }
 
         private void DeclareHelper(string fragment, string name, IMethodSymbol symbol)
@@ -503,6 +694,7 @@ public static class Analyzer
             _helpers[name] = new HelperDecl { Name = name, Fragment = fragment, Symbol = symbol };
             _symbols.Helpers.Add(name);
             _fragmentKinds[fragment] = "helper";
+            _expectedNames[fragment] = name;
         }
 
         // ------------------------------------------------------------------ validation
@@ -511,6 +703,11 @@ public static class Analyzer
         private void Validate(string fragment, MemberDeclarationSyntax member)
         {
             var model = Model(fragment);
+            if (_partOfFragment.TryGetValue(fragment, out var part))
+            {
+                ValidateDefinitionPart(fragment, part, model);
+                return;
+            }
             switch (member)
             {
                 case FieldDeclarationSyntax field when field.Declaration.Variables[0].Initializer is { } init
@@ -521,33 +718,30 @@ public static class Analyzer
                     var facts = AccessCollector.Collect(op, _symbols);
                     ReportUseErrors(facts);
                     foreach (var a in facts.Accesses.DistinctBy(a => a.Variable))
-                        Error(Codes.InvalidInitializer, $"The initializer of '{name}' reads '{a.Variable}'. Initial values must not depend on other variables; compute it in a function instead.", a.Location);
-                    foreach (var l in facts.ListenerCalls)
-                        Error(Codes.ListenerCalled, $"The initializer of '{name}' calls function '{l.Name}'. Functions run when their triggers fire and cannot be called directly.", l.Location);
+                        Error(Codes.InvalidInitializer, $"The initializer of '{name}' reads '{a.Variable}'. Initial values must not depend on other variables; define the variable instead ('{field.Declaration.Type} {name} => ...;') or set it in a reaction.", a.Location);
                     return;
                 }
 
                 case MethodDeclarationSyntax method:
                 {
-                    var name = method.Identifier.Text;
                     if (model.GetOperation(method) is not { } op) return;
-                    _listeners.TryGetValue(name, out var function);
+                    _reactionOfFragment.TryGetValue(fragment, out var function);
                     var facts = AccessCollector.Collect(op, _symbols, function);
                     ReportUseErrors(facts);
                     foreach (var l in facts.ListenerCalls)
-                        Error(Codes.ListenerCalled, $"'{name}' calls function '{l.Name}'. Functions run when their triggers fire and cannot be called directly; move shared logic into a helper.", l.Location);
+                        Error(Codes.ListenerCalled, "A reaction cannot be called: it runs when its trigger fires. Move shared logic into a helper.", l.Location);
 
                     if (function is not null) ValidateFunction(function, facts);
-                    else if (_helpers.TryGetValue(name, out var helper))
+                    else if (_helpers.TryGetValue(method.Identifier.Text, out var helper))
                     {
                         foreach (var a in facts.Accesses.DistinctBy(a => a.Variable))
                         {
                             Error(Codes.ImpureHelper,
-                                $"Helper '{name}' {(a.Kind == AccessKind.Write ? "writes" : "reads")} '{a.Variable}'. Helpers must be pure so every read and write is visible on a function; pass the value in as a parameter{(a.Kind == AccessKind.Write ? " and return the result" : "")} instead.",
+                                $"Helper '{helper.Name}' {(a.Kind == AccessKind.Write ? "writes" : "reads")} '{a.Variable}'. Helpers must be pure so every read and write is visible on a reaction or definition; pass the value in as a parameter{(a.Kind == AccessKind.Write ? " and return the result" : "")} instead.",
                                 a.Location);
                         }
                         foreach (var call in facts.EntityCalls)
-                            Error(Codes.ImpureHelper, $"Helper '{name}' calls {call.Name}. Helpers must be pure; spawn and destroy entities in a function.", call.Location);
+                            Error(Codes.ImpureHelper, $"Helper '{helper.Name}' calls {call.Name}. Helpers must be pure; spawn and destroy entities in a reaction.", call.Location);
                         foreach (var h in facts.HelperCalls)
                         {
                             helper.Calls.Add(h.Name);
@@ -556,6 +750,56 @@ public static class Analyzer
                     }
                     return;
                 }
+            }
+        }
+
+        /// <summary>A definition part may only read (REACTIONS_SPEC 3.2): no writes, spawns or destroys.</summary>
+        private void ValidateDefinitionPart(string fragment, DefinitionPart part, SemanticModel model)
+        {
+            IOperation? op = part.Syntax switch
+            {
+                PropertyDeclarationSyntax { ExpressionBody: { } body } => model.GetOperation(body.Expression),
+                PropertyDeclarationSyntax p => p.AccessorList?.Accessors.FirstOrDefault() is { } get
+                    ? (IOperation?)(get.Body is not null ? model.GetOperation(get.Body) : get.ExpressionBody is not null ? model.GetOperation(get.ExpressionBody.Expression) : null)
+                    : null,
+                MethodDeclarationSyntax m => model.GetOperation(m),
+                _ => null,
+            };
+            var definition = _definitions[DeclaredName(fragment, part.Syntax)];
+            foreach (var p in part.Params)
+            {
+                part.Reads.Add(p.Component);
+                definition.Reads.Add(p.Component);
+                var parameter = ((IMethodSymbol)part.Symbol).Parameters.First(s => s.Name == p.Component);
+                if (Site(parameter.Locations.FirstOrDefault(), false) is { } site) part.Sites.Add(new(p.Component, EdgeKinds.Defines, site));
+            }
+            if (op is null) return;
+            var facts = AccessCollector.Collect(op, _symbols);
+            ReportUseErrors(facts);
+            foreach (var a in facts.Accesses)
+            {
+                if (a.Kind == AccessKind.Write)
+                {
+                    Error(Codes.ImpureDefinition, $"The definition of '{definition.Variable}' writes '{a.Variable}'. A definition only computes its value from what it reads; write variables in a reaction.", a.Location);
+                    continue;
+                }
+                if (a.Variable == definition.Variable)
+                {
+                    Error(Codes.DefinitionLoop, $"The definition of '{definition.Variable}' reads '{definition.Variable}' itself. A value that depends on its own past belongs in state, updated by a reaction.", a.Location);
+                    continue;
+                }
+                part.Reads.Add(a.Variable);
+                definition.Reads.Add(a.Variable);
+                if (Site(a.Location, false) is { } site) part.Sites.Add(new(a.Variable, EdgeKinds.Defines, site));
+            }
+            foreach (var call in facts.EntityCalls)
+                Error(Codes.ImpureDefinition, $"The definition of '{definition.Variable}' calls {call.Name}. A definition only computes a value; spawn and destroy entities in a reaction.", call.Location);
+            foreach (var l in facts.ListenerCalls)
+                Error(Codes.ListenerCalled, "A reaction cannot be called: it runs when its trigger fires.", l.Location);
+            foreach (var h in facts.HelperCalls)
+            {
+                part.Calls.Add(h.Name);
+                if (Site(h.Location, false) is { } site) part.Sites.Add(new(h.Name, EdgeKinds.Call, site));
             }
         }
 
@@ -570,36 +814,41 @@ public static class Analyzer
                     if (Site(a.Location, false) is { } read) function.Sites.Add(new(a.Variable, EdgeKinds.Read, read));
                     continue;
                 }
+                if (_symbols.Variables.TryGetValue(a.Variable, out var written) && written.IsDefined)
+                {
+                    Error(Codes.DefinedVariableWritten, $"'{a.Variable}' is defined{(written.Definition!.Additive ? " in parts" : "")}, so it cannot be written: its value always follows its definition. {(a.Variable == BuiltinNames.Screen ? "To draw, add a part: 'DrawList Screen => ...;' or 'DrawList Screen(in Vector2 Position) => ...;'." : "Write the variables it is defined from, or make it state.")}", a.Location);
+                    continue;
+                }
                 function.Writes.Add(a.Variable);
-                // Writes that only initialize a just-spawned entity trigger nothing and do not decide how the function merges.
+                // Writes that only initialize a just-spawned entity trigger nothing and do not decide how the reaction merges.
                 adds[a.Variable] = adds.GetValueOrDefault(a.Variable, true) && (a.Add || a.SpawnInit);
                 if (Site(a.Location, a.SpawnInit) is { } write)
                     function.Sites.Add(new(a.Variable, a.SpawnInit ? EdgeKinds.SpawnInit : EdgeKinds.Write, write, a.Add ? "add" : "set"));
             }
-            foreach (var group in facts.Accesses.Where(a => a.Kind == AccessKind.Write).GroupBy(a => a.Variable))
+            foreach (var group in facts.Accesses.Where(a => a.Kind == AccessKind.Write && function.Writes.Contains(a.Variable)).GroupBy(a => a.Variable))
                 if (group.All(a => a.SpawnInit)) function.SpawnInitWrites.Add(group.Key);
-            // In a function that sets the variable, `X += a` is `X = X + a`: it reads X too.
-            foreach (var a in facts.Accesses.Where(a => a.Kind == AccessKind.Write && a.Add && !adds[a.Variable]))
+            // In a reaction that sets the variable, `X += a` is `X = X + a`: it reads X too.
+            foreach (var a in facts.Accesses.Where(a => a.Kind == AccessKind.Write && a.Add && adds.TryGetValue(a.Variable, out var add) && !add))
             {
                 function.Reads.Add(a.Variable);
                 if (Site(a.Location, false) is { } read) function.Sites.Add(new(a.Variable, EdgeKinds.Read, read));
             }
 
-            // Triggers, and per-entity parameters: the component is read (and for ref, written) where the parameter is declared.
+            // Triggers, and per-entity parameters: the variable is read (and for ref, written) where the parameter is declared.
             var symbol = function.Symbol;
             foreach (var t in function.Triggers)
                 if (Site(symbol.Parameters.First(s => s.Name == t.Variable).Locations.FirstOrDefault(), false) is { } trigger)
-                    function.Sites.Add(new(t.Variable, t.Mode == TriggerMode.OnSet ? EdgeKinds.OnSet : EdgeKinds.OnChange, trigger));
+                    function.Sites.Add(new(t.Variable, t.Next ? EdgeKinds.Next : EdgeKinds.Trigger, trigger, t.Mode == TriggerMode.OnSet ? "write" : "change"));
             foreach (var p in function.Params)
             {
                 function.Reads.Add(p.Component);
                 var parameter = symbol.Parameters.First(s => s.Name == p.Component);
                 var declared = Site(parameter.Locations.FirstOrDefault(), false);
                 if (declared is not null) function.Sites.Add(new(p.Component, EdgeKinds.Read, declared));
-                if (!p.IsRef) continue;
+                if (!p.IsRef || _symbols.Variables[p.Component].IsDefined) continue;
                 function.Writes.Add(p.Component);
                 // A ref parameter is written back for every entity; its writes add only if every assignment adds and the
-                // type can subtract (the runtime adds the difference the function made).
+                // type can subtract (the runtime adds the difference the reaction made).
                 if (!adds.ContainsKey(p.Component)) adds[p.Component] = false;
                 if (adds[p.Component] && !CanSubtract(parameter.Type)) adds[p.Component] = false;
                 if (declared is not null && !function.Sites.Any(s => s.Target == p.Component && s.Kind == EdgeKinds.Write))
@@ -625,12 +874,24 @@ public static class Analyzer
             foreach (var e in facts.Errors) _diags.Add(At(e.Severity, e.Code, e.Message, e.Location));
         }
 
-        // ------------------------------------------------------------------ set conflicts (TRIGGERS_SPEC 6)
+        // ------------------------------------------------------------------ keys, conflicts, file names
+
+        /// <summary>One block per key (REACTIONS_SPEC 4.2).</summary>
+        private void CheckKeys()
+        {
+            foreach (var group in _reactionOfFragment.Values.Where(r => r.Key is not null).GroupBy(r => r.Key!.Id).Where(g => g.Count() > 1))
+            {
+                var files = string.Join(", ", group.Select(r => r.Fragment + ".cs").Order(StringComparer.Ordinal));
+                foreach (var r in group)
+                    Error(Codes.DuplicateKey,
+                        $"More than one reaction runs {r.Key!.Label()} ({files}). All the code that runs under the same circumstances lives in one block: merge them.",
+                        r.Syntax.Identifier.GetLocation());
+            }
+        }
 
         /// <summary>
-        /// Two or more functions setting a variable is a conflict only if something cares about its settled value (an on-change
-        /// trigger or a read). It is an error when two setters run on the same world input written every instant (one would
-        /// always lose), and a warning otherwise.
+        /// Two reactions setting a variable whose settled value matters (a change trigger, a definition or a read) is a
+        /// warning (REACTIONS_SPEC 5.2): if both run in one instant, the last in schedule order wins.
         /// </summary>
         private void CheckSetConflicts()
         {
@@ -641,21 +902,28 @@ public static class Analyzer
                 var setters = functions.Where(f => f.OrdersWrite(variable) && f.KindOfWrite(variable) == WriteKind.Set)
                     .OrderBy(f => f.Name, StringComparer.Ordinal).ToList();
                 if (setters.Count < 2) continue;
-                var cared = functions.Any(f => f.Reads.Contains(variable) || f.Triggers.Any(t => t.Variable == variable && t.Mode == TriggerMode.OnChange));
+                var cared = functions.Any(f => f.Reads.Contains(variable) || f.Triggers.Any(t => t.Variable == variable && t.Mode == TriggerMode.OnChange)) ||
+                            _definitions.Values.Any(d => d.Reads.Contains(variable));
                 if (!cared) continue;
                 _conflicts.Add(variable);
                 var fragment = _symbols.Variables.TryGetValue(variable, out var decl) ? decl.Fragment : null;
-                var names = string.Join(", ", setters.Select(s => s.Name));
-                var shared = setters.SelectMany(s => s.Triggers.Where(t => t.Mode == TriggerMode.OnSet && BuiltinNames.Inputs.ContainsKey(t.Variable)).Select(t => t.Variable))
-                    .GroupBy(v => v).FirstOrDefault(g => g.Count() > 1)?.Key;
-                if (shared is not null)
-                    Error(Codes.SetConflict,
-                        $"'{variable}' is set by {names}, which run on every write to {shared} (every instant), so all but the last in schedule order would always lose. Merge them into one function, or make the writes additions (+=, -=) so they combine.",
-                        fragment);
-                else
-                    _diags.Add(new RippleDiagnostic(Severity.Warning, Codes.SetConflict,
-                        $"'{variable}' is set by {names}. If more than one runs in the same instant, the last in schedule order wins and the others are lost (a set conflict). Use += or -= if the writes should combine.",
-                        fragment));
+                var names = string.Join(", ", setters.Select(s => s.Key?.Label() ?? s.Name));
+                _diags.Add(new RippleDiagnostic(Severity.Warning, Codes.SetConflict,
+                    $"'{variable}' is set by more than one reaction ({names}). If they run in the same instant, the last in schedule order wins and the others are lost (a set conflict). Use += or -= if the writes should combine.",
+                    fragment));
+            }
+        }
+
+        /// <summary>Each fragment is named after what it declares (REACTIONS_SPEC 10).</summary>
+        private void CheckFragmentNames()
+        {
+            foreach (var (fragment, expected) in _expectedNames)
+            {
+                if (expected == fragment) continue;
+                var what = _reactionOfFragment.ContainsKey(fragment) ? "A reaction's file is named after its key"
+                    : _partOfFragment.ContainsKey(fragment) ? "A definition's file is named after the variable it defines (and a part's, its entity set)"
+                    : "A file is named after its declaration";
+                Error(Codes.FileNameMismatch, $"{what}: '{fragment}.cs' should be '{expected}.cs'.", fragment);
             }
         }
 
@@ -663,40 +931,46 @@ public static class Analyzer
 
         private ProgramGraph BuildGraph()
         {
-            var functions = _listeners.Values.ToList();
-            var ordering = GraphOrdering.Compute(functions); // sets Deferred on the trigger edges it defers
-            _diags.AddRange(ordering.Diagnostics);
+            var reactions = _listeners.Values.ToList();
+            var definitions = _definitions.Values.ToList();
+            var schedule = Schedule.Compute(Schedule.Items(reactions, definitions));
+            ReportLoops(schedule.Loops);
 
             // Built-in variables appear when used.
-            var used = functions.SelectMany(f => f.Reads.Concat(f.Writes).Concat(f.Triggers.Select(t => t.Variable))).ToHashSet(StringComparer.Ordinal);
-            foreach (var (name, type) in BuiltinNames.Variables)
+            var used = reactions.SelectMany(f => f.Reads.Concat(f.Writes).Concat(f.Triggers.Select(t => t.Variable)))
+                .Concat(definitions.SelectMany(d => d.Reads)).ToHashSet(StringComparer.Ordinal);
+            foreach (var (name, _) in BuiltinNames.Variables)
             {
                 if (!used.Contains(name)) continue;
-                _symbols.Variables.TryAdd(name, new VariableDecl
-                {
-                    Name = name, Kind = VariableKind.Builtin, TypeName = type,
-                    World = BuiltinNames.Inputs.ContainsKey(name) ? WorldRole.Input : WorldRole.Output,
-                    ValueType = _symbols.ProgramBase.GetMembers(name).OfType<IPropertySymbol>().FirstOrDefault()?.Type,
-                    FullTypeName = _symbols.ProgramBase.GetMembers(name).OfType<IPropertySymbol>().FirstOrDefault()?.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                });
+                _symbols.Variables.TryAdd(name, BuiltinVariable(name, BuiltinNames.Inputs.ContainsKey(name) ? WorldRole.Input : WorldRole.Output));
             }
+
+            var tags = TagComponents();
+            foreach (var r in reactions) r.Label = r.Key?.Label(tags.Contains) ?? r.Name;
 
             var nodes = new List<GraphNode>();
             foreach (var v in _symbols.Variables.Values.OrderBy(v => v.Name, StringComparer.Ordinal))
             {
                 var world = v.World switch { WorldRole.Input => "input", WorldRole.Output => "output", _ => null };
-                nodes.Add(new GraphNode(v.Name, NodeKinds.Variable, v.TypeName, v.Fragment,
-                    Component: v.Kind == VariableKind.Component ? true : null, World: world, Conflict: _conflicts.Contains(v.Name) ? true : null));
+                nodes.Add(new GraphNode(v.Name, NodeKinds.Variable, v.TypeName, v.Fragment ?? v.Definition?.Fragment,
+                    PerEntity: v.PerEntity ? true : null, World: world, Defined: v.IsDefined ? true : null,
+                    Conflict: _conflicts.Contains(v.Name) ? true : null));
             }
 
             var edges = new List<GraphEdge>();
-            foreach (var f in functions.OrderBy(f => f.Name, StringComparer.Ordinal))
+            foreach (var d in definitions.OrderBy(d => d.Variable, StringComparer.Ordinal))
             {
-                nodes.Add(new GraphNode(f.Name, NodeKinds.Function, Fragment: f.Fragment, PerEntity: f.Kind == ListenerKind.PerEntity ? true : null));
+                var sites = d.Parts.SelectMany(p => p.Sites).ToList();
+                foreach (var r in d.Reads.Where(_symbols.Variables.ContainsKey))
+                    edges.Add(new(r, d.Variable, EdgeKinds.Defines, Locations: Locations(sites, r, EdgeKinds.Defines)));
+            }
+            foreach (var f in reactions.OrderBy(f => f.Name, StringComparer.Ordinal))
+            {
+                nodes.Add(new GraphNode(f.Name, NodeKinds.Reaction, Fragment: f.Fragment, PerEntity: f.Kind == ListenerKind.PerEntity ? true : null, Label: f.Label, Key: f.Key?.Id));
                 foreach (var t in f.Triggers.Where(t => _symbols.Variables.ContainsKey(t.Variable)))
                 {
-                    var kind = t.Mode == TriggerMode.OnSet ? EdgeKinds.OnSet : EdgeKinds.OnChange;
-                    edges.Add(new(t.Variable, f.Name, kind, Deferred: t.Deferred ? true : null, Locations: Locations(f.Sites, t.Variable, kind)));
+                    var kind = t.Next ? EdgeKinds.Next : EdgeKinds.Trigger;
+                    edges.Add(new(t.Variable, f.Name, kind, t.Mode == TriggerMode.OnSet ? "write" : "change", Locations(f.Sites, t.Variable, kind)));
                 }
                 foreach (var r in f.Reads.Where(r => _symbols.Variables.ContainsKey(r)))
                     edges.Add(new(r, f.Name, EdgeKinds.Read, Locations: Locations(f.Sites, r, EdgeKinds.Read)));
@@ -714,11 +988,70 @@ public static class Analyzer
             {
                 Nodes = nodes,
                 Edges = edges,
-                Order = ordering.Order,
-                Cycles = ordering.Cycles,
+                Order = schedule.Order,
+                Loops = schedule.Loops,
+                Groups = Groups(tags),
                 Diagnostics = [],
                 Fragments = _fragmentKinds.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => new FragmentInfo(k.Key, k.Value)).ToList(),
             };
+        }
+
+        /// <summary>Loops are errors (REACTIONS_SPEC 6.3): through a reaction, break one link with Next; through definitions only, restructure.</summary>
+        private void ReportLoops(IReadOnlyList<GraphLoop> loops)
+        {
+            foreach (var loop in loops)
+            {
+                var description = Schedule.Describe(loop, id => _listeners.TryGetValue(id, out var r) ? $"'{r.Key?.Label() ?? id}'" : id, _definitions.ContainsKey);
+                var items = loop.Path.Where((_, i) => i % 2 == 0).ToList();
+                var fragment = items.Select(id => _listeners.TryGetValue(id, out var r) ? r.Fragment : _definitions.TryGetValue(id, out var d) ? d.Fragment : null).OfType<string>().Order(StringComparer.Ordinal).FirstOrDefault();
+                if (loop.Links.Count == 0)
+                    Error(Codes.DefinitionLoop, $"Definitions loop: {description}. A value cannot be defined from itself; a loop through time must go through state and a reaction.", fragment);
+                else
+                    Error(Codes.TriggerLoop,
+                        $"Trigger loop: {description}. Choose which link waits a frame by writing Next<…> on its trigger: {string.Join(", or ", loop.Links.Select(l => $"'{_listeners[l.Reaction].Key?.Label() ?? l.Reaction}' on {l.Variable}"))}.",
+                        fragment);
+            }
+        }
+
+        /// <summary>
+        /// Components used as a tag or kind (REACTIONS_SPEC 8.4): a <c>bool</c> component, or one of an enum type that is
+        /// only ever given to entities when they are spawned.
+        /// </summary>
+        private HashSet<string> TagComponents()
+        {
+            var tags = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var v in _symbols.Variables.Values.Where(v => v.Kind == VariableKind.Component && !v.IsDefined))
+            {
+                var spawnOnly = !_listeners.Values.Any(r => r.Writes.Contains(v.Name) && !r.SpawnInitWrites.Contains(v.Name));
+                if (v.ValueType?.SpecialType == SpecialType.System_Boolean || (v.ValueType?.TypeKind == TypeKind.Enum && spawnOnly))
+                    tags.Add(v.Name);
+            }
+            return tags;
+        }
+
+        private List<GraphGroup> Groups(HashSet<string> tags)
+        {
+            var groups = new List<GraphGroup>();
+            foreach (var tag in tags.Order(StringComparer.Ordinal))
+            {
+                // What derives from the tag: the tag, and definitions that read it (directly or through other definitions).
+                var derived = new HashSet<string>([tag], StringComparer.Ordinal);
+                for (var grew = true; grew;)
+                {
+                    grew = false;
+                    foreach (var d in _definitions.Values)
+                        if (d.Variable != BuiltinNames.Screen && !derived.Contains(d.Variable) && d.Reads.Overlaps(derived))
+                            grew = derived.Add(d.Variable);
+                }
+                var members = new SortedSet<string>(StringComparer.Ordinal);
+                foreach (var r in _listeners.Values)
+                    if (r.Params.Any(p => derived.Contains(p.Component)) || r.Triggers.Any(t => derived.Contains(t.Variable)) ||
+                        r.SpawnInitWrites.Contains(tag) || r.Reads.Overlaps(derived))
+                        members.Add(r.Name);
+                foreach (var d in derived.Where(v => v != tag)) members.Add(d);
+                if (members.Count > 0) groups.Add(new GraphGroup(tag, members.ToList()));
+            }
+            return groups;
         }
 
         private static IReadOnlyList<SourceLocation> Locations(List<EdgeSite> sites, string target, string kind) =>
@@ -781,7 +1114,7 @@ public static class Analyzer
             if (location?.SourceTree is not { } tree || !_fragmentOfTree.TryGetValue(tree, out var fragment)) return null;
             var mapped = location.GetMappedLineSpan().StartLinePosition;
             var raw = location.GetLineSpan().StartLinePosition.Line;
-            var text = tree.GetText().Lines[raw].ToString().Trim();
+            var text = _mangler.Unmangle(tree.GetText().Lines[raw].ToString().Trim());
             return new SourceLocation(fragment, mapped.Line + 1, mapped.Character + 1, text, spawnInit ? true : null);
         }
 

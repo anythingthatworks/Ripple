@@ -18,11 +18,16 @@ players fight in it as Blue infantry with a Bradley-type IFV.
 Another PC joins with `.\games\play.ps1 -Join <server ip>` (UDP port 7777 must be reachable).
 
 Controls:
-- WASD move, mouse look, Shift sprint, Space jump, left mouse button fires.
+- WASD move, mouse look, Shift sprint, Space jump, left mouse button fires, right mouse button zooms (sights).
 - **E** mounts the IFV when you are within 8 m: the first player in drives and the second takes the turret. E again gets out.
 - Driving: W/S throttle, A/D steer, Space brakes.
 - Gunner: the mouse aims, and the left button fires the 25 mm cannon, which hurts armour and splashes infantry.
-- Tab toggles an overview camera; Esc frees the mouse, and a click captures it again.
+- Tab toggles the overview: the whole battlefield with every platoon labelled. Esc frees the mouse, and a click captures it again.
+- Rifles do nothing to armour (tanks, SPGs, the IFV); use the IFV's cannon. Players inside the IFV can only be hurt through it.
+
+Playtesting with bots: add `--bot driver|gunner|rifle` after `--` on a client's command line (plus `--log file.txt`,
+`--shot-every 30 --shot-prefix path/name`, `--quit-after 420`). The driver takes the IFV toward the nearest enemy and holds at
+gun range, the gunner shoots, and the rifleman walks to the front; they use the same controls a person does.
 
 ## How the server works
 

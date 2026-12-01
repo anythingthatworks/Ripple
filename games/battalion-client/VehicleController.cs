@@ -23,6 +23,8 @@ public partial class VehicleController : CharacterBody3D
     private StandardMaterial3D _paint;
     private static readonly Color Olive = new(0.36f, 0.42f, 0.3f), Burnt = new(0.08f, 0.07f, 0.06f);
     public bool Down;
+    public bool BotDrive;
+    public float BotThrottle, BotSteer;
     private const float MaxFwd = 18f, MaxBack = 6f, Accel = 6f, Brake = 14f, TurnRate = 0.9f, Gravity = 9.8f, Sens = 0.0025f;
 
     public void Init(Terrain terrain)
@@ -44,7 +46,7 @@ public partial class VehicleController : CharacterBody3D
         Gun.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.14f, 0.14f, 2.6f) }, Position = new Vector3(0, 0, -1.3f), MaterialOverride = dark });
         ChaseCam = new Camera3D { Position = new Vector3(0, 6.5f, 13f), Rotation = new Vector3(-0.32f, 0, 0), Fov = 75, Far = 6000 };
         AddChild(ChaseCam);
-        GunnerCam = new Camera3D { Position = new Vector3(0.45f, 0.35f, -0.2f), Fov = 55, Far = 6000 };
+        GunnerCam = new Camera3D { Position = new Vector3(0, 0.3f, -2.7f), Fov = 55, Near = 0.05f, Far = 6000 };
         Gun.AddChild(GunnerCam);
         FloorMaxAngle = Mathf.DegToRad(40);
     }
@@ -83,8 +85,9 @@ public partial class VehicleController : CharacterBody3D
         }
         if (LocalDriver)
         {
-            var throttle = (Input.IsKeyPressed(Key.W) ? 1 : 0) - (Input.IsKeyPressed(Key.S) ? 1 : 0);
-            var steer = (Input.IsKeyPressed(Key.A) ? 1 : 0) - (Input.IsKeyPressed(Key.D) ? 1 : 0);
+            float throttle = (Input.IsKeyPressed(Key.W) ? 1 : 0) - (Input.IsKeyPressed(Key.S) ? 1 : 0);
+            float steer = (Input.IsKeyPressed(Key.A) ? 1 : 0) - (Input.IsKeyPressed(Key.D) ? 1 : 0);
+            if (BotDrive) { throttle = BotThrottle; steer = BotSteer; }
             if (throttle > 0) Speed = Mathf.MoveToward(Speed, MaxFwd, (Speed < 0 ? Brake : Accel) * dt);
             else if (throttle < 0) Speed = Mathf.MoveToward(Speed, -MaxBack, (Speed > 0 ? Brake : Accel) * dt);
             else Speed = Mathf.MoveToward(Speed, 0, 3f * dt);
@@ -94,7 +97,10 @@ public partial class VehicleController : CharacterBody3D
             var fwd = -Transform.Basis.Z;
             var v = Velocity;
             var next = GlobalPosition + fwd * Speed * dt * 4;
-            if (!_terrain.Drivable(next.X, next.Z)) Speed = 0;
+            // rivers stop the vehicle at the bank; one that ended up in the water anyway can wade out slowly
+            var dry = _terrain.Drivable(GlobalPosition.X, GlobalPosition.Z);
+            if (dry && !_terrain.Drivable(next.X, next.Z)) Speed = 0;
+            if (!dry) Speed = Mathf.Clamp(Speed, -4, 4);
             v.X = fwd.X * Speed;
             v.Z = fwd.Z * Speed;
             v.Y = IsOnFloor() ? -1 : v.Y - Gravity * dt;

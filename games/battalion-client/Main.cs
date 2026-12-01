@@ -49,6 +49,7 @@ public partial class Main : Node3D
         }
         if (_name == "player") _name = "player" + (int)(Time.GetTicksMsec() % 1000);
         _net = new NetClient(host, port);
+        BotArgs(args);
 
         var env = _env = new Godot.Environment
         {
@@ -135,6 +136,14 @@ public partial class Main : Node3D
         else Note("get closer to the vehicle to mount (E)");
     }
 
+    /// <summary>Right mouse button: aim down the sights (rifle) or the gunner's magnified sight.</summary>
+    private void Zoom(float dt)
+    {
+        var on = _botZoom || (Input.MouseMode == Input.MouseModeEnum.Captured && Input.IsMouseButtonPressed(MouseButton.Right));
+        if (_player != null) _player.Camera.Fov = Mathf.Lerp(_player.Camera.Fov, on && _seat == 0 ? 30 : 75, Math.Min(1, dt * 14));
+        if (_vehicle != null) _vehicle.GunnerCam.Fov = Mathf.Lerp(_vehicle.GunnerCam.Fov, on && _seat == 2 ? 18 : 55, Math.Min(1, dt * 14));
+    }
+
     private void Note(string s) { _note = s; _noteT = 2.5f; }
 
     public override void _Process(double delta)
@@ -177,10 +186,12 @@ public partial class Main : Node3D
         }
         _flash.Color = _flash.Color with { A = Math.Max(0, _flash.Color.A - dt) };
 
+        Zoom(dt);
         Fire(dt);
         SendState(dt);
         UpdateCameras();
         UpdateHud(me, veh, down);
+        BotTick(dt);
         if (_shotPath != null && _clock > _shotAfter + _shots * 4 && _shots < 3)
         {
             var img = GetViewport().GetTexture().GetImage();
@@ -277,8 +288,10 @@ public partial class Main : Node3D
     {
         _fireCool -= dt;
         _hitMarkT -= dt;
-        if (_player == null || _overviewOn || Input.MouseMode != Input.MouseModeEnum.Captured || _wasDown) return;
-        if (!Input.IsMouseButtonPressed(MouseButton.Left) || _fireCool > 0 || _seat == 1) return;
+        if (_player == null || _overviewOn || _wasDown) return;
+        var pull = _botFire || (Input.MouseMode == Input.MouseModeEnum.Captured && Input.IsMouseButtonPressed(MouseButton.Left));
+        if (!pull || _fireCool > 0 || _seat == 1) return;
+        _botShots++;
         var cannon = _seat == 2;
         _fireCool = cannon ? 0.35f : 0.13f;
         Vector3 origin, dir;
@@ -299,6 +312,12 @@ public partial class Main : Node3D
         var end = origin + dir * (body >= 0 ? dist : wallDist);
         _units.LocalTracer(origin + dir * 1.5f, end, cannon);
         var targets = new HashSet<int>();
+        if (body >= 0 && !cannon && _net.Bodies.TryGetValue(body, out var hb) && hb.Kind is "Tank" or "Art" or "Ifv")
+        {
+            // a rifle bullet does nothing to armour: no hit marker, a hint instead
+            if (_noteT <= 0) Note("rifle rounds bounce off armour");
+            body = -1;
+        }
         if (body >= 0) targets.Add(body);
         if (cannon)
         {
@@ -307,7 +326,7 @@ public partial class Main : Node3D
                 if (b.Alive && b.Side != 0 && b.Kind == "Inf" && new Vector2(b.X - end.X, b.Z - end.Z).Length() < 4) targets.Add(b.Id);
         }
         foreach (var t in targets) _net.SendAction(cannon ? "cannon" : "hit", t);
-        if (targets.Count > 0) _hitMarkT = 0.25f;
+        if (targets.Count > 0) { _hitMarkT = 0.25f; _botHits++; }
     }
 
     private void UpdateHud(PlayerView me, VehicleView veh, bool down)

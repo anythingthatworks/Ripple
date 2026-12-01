@@ -8,6 +8,8 @@ public partial class PlayerController : CharacterBody3D
     public Camera3D Camera;
     public float Pitch;
     public bool Controlled = true;
+    public Vector2 BotMove;
+    public bool BotSprint;
     private const float Walk = 5f, Sprint = 8.5f, JumpSpeed = 4.8f, Gravity = 9.8f, Sens = 0.0025f;
 
     public override void _Ready()
@@ -35,6 +37,13 @@ public partial class PlayerController : CharacterBody3D
         Camera.Rotation = new Vector3(Pitch, 0, 0);
     }
 
+    public void Face(float rotY, float pitch)
+    {
+        Rotation = new Vector3(0, rotY, 0);
+        Pitch = Mathf.Clamp(pitch, -1.45f, 1.45f);
+        Camera.Rotation = new Vector3(Pitch, 0, 0);
+    }
+
     public override void _PhysicsProcess(double delta)
     {
         if (!Visible) return;
@@ -49,9 +58,10 @@ public partial class PlayerController : CharacterBody3D
             if (Input.IsKeyPressed(Key.A)) dir.X -= 1;
             if (Input.IsKeyPressed(Key.D)) dir.X += 1;
             if (Input.IsKeyPressed(Key.Space) && IsOnFloor()) v.Y = JumpSpeed;
+            if (BotMove != Vector2.Zero) dir = new Vector3(BotMove.X, 0, -BotMove.Y);
         }
         dir = (Transform.Basis * dir.Normalized()) with { Y = 0 };
-        var speed = Input.IsKeyPressed(Key.Shift) ? Sprint : Walk;
+        var speed = Input.IsKeyPressed(Key.Shift) || (BotSprint && BotMove != Vector2.Zero) ? Sprint : Walk;
         var target = dir.Normalized() * speed;
         var accel = IsOnFloor() ? 12f : 2f;
         v.X = Mathf.MoveToward(v.X, target.X, accel * speed * dt);

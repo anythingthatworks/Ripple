@@ -1,8 +1,8 @@
 // Phase 8: captures, the winner, and finished plans. After a win, the battlefield waits 30 s and then a new battle starts
 // on the next map seed.
-void CaptureTick(bool CaptureNow)
+void CaptureTick(Rising CaptureNow)
 {
-    if (!CaptureNow || Map.N == 0 || Economy.Length < 2) return;
+    if (Map.N == 0 || Economy.Length < 2) return;
     if (Winner >= 0)
     {
         WonFor += Settings.TickDt;

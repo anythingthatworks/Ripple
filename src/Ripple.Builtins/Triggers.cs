@@ -23,3 +23,10 @@ public readonly record struct Next<T>(T Value)
 {
     public static implicit operator T(Next<T> next) => next.Value;
 }
+
+/// <summary>
+/// A trigger on the rising edge of a <c>bool</c> variable: <c>Rising X</c> runs the function once when X becomes true, and
+/// not when it becomes false. Reactions that rise on definitions such as <c>Phase == 1</c> and <c>Phase == 2</c> can never run
+/// in the same instant, so writing the same variables is not a set conflict.
+/// </summary>
+public readonly record struct Rising(bool Value);

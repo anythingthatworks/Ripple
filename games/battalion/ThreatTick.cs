@@ -1,7 +1,7 @@
 // Phase 2, every other tick: both sides' threat maps.
-void ThreatTick(bool ThreatNow)
+void ThreatTick(Rising ThreatNow)
 {
-    if (!ThreatNow || Winner >= 0 || Map.N == 0 || Tick % 2 != 0) return;
+    if (Winner >= 0 || Map.N == 0 || Tick % 2 != 0) return;
     var w = MakeWorld(Map, Settings, Battle, AllUnits);
     UpdateThreat(w, 0);
     UpdateThreat(w, 1);

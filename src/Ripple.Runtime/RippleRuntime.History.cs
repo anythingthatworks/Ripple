@@ -336,6 +336,7 @@ public sealed partial class RippleRuntime
     /// <summary>Marks every frame after <paramref name="frame"/> stale, keeping their hashes as the old timeline.</summary>
     private void InvalidateAfter(long frame)
     {
+        Changes.TruncateAfter(frame);
         for (var f = frame + 1; f <= _head; f++)
         {
             if (Record(f) is not { } r) continue;

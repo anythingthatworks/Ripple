@@ -1740,16 +1740,31 @@ function setShow(kind, on) {
 
 // ------------------------------------------------------------------ labels and tooltips
 
-function formatValue(v) {
+/**
+ * A value as a short label (at most `max` characters): numbers rounded, vectors as (x, y, z), records as compact JSON,
+ * arrays of plain values as their first few items with a count, arrays of records as "n × {Field, Field, …}".
+ */
+function formatValue(v, max = 40) {
+  const cut = (s) => (s.length > max ? s.slice(0, max - 1) + '…' : s);
   if (v === undefined) return '';
   if (v === null) return 'null';
   if (typeof v === 'number') return Number.isInteger(v) ? String(v) : v.toFixed(2);
-  if (typeof v === 'boolean' || typeof v === 'string') return String(v);
-  if (Array.isArray(v)) return v.length === 0 ? '—' : v.join(' ');
+  if (typeof v === 'boolean') return String(v);
+  if (typeof v === 'string') return cut(v);
+  if (Array.isArray(v)) {
+    if (v.length === 0) return '—';
+    if (v.every((x) => x === null || typeof x !== 'object')) {
+      const shown = v.slice(0, 8).map((x) => formatValue(x, 12)).join(' ');
+      return cut(v.length > 8 ? `${v.length} items: ${shown} …` : shown);
+    }
+    const first = v.find((x) => x && typeof x === 'object');
+    const fields = first && !Array.isArray(first) ? Object.keys(first) : [];
+    return cut(`${v.length} × ${fields.length ? `{${fields.slice(0, 3).join(', ')}${fields.length > 3 ? ', …' : ''}}` : '[…]'}`);
+  }
   const keys = Object.keys(v);
-  if ('X' in v && 'Y' in v && keys.length === 2) return `(${formatValue(v.X)}, ${formatValue(v.Y)})`;
-  const s = JSON.stringify(v);
-  return s.length > 28 ? s.slice(0, 26) + '…' : s;
+  if ('X' in v && 'Y' in v && (keys.length === 2 || (keys.length === 3 && 'Z' in v)))
+    return `(${[v.X, v.Y, v.Z].filter((x) => x !== undefined).map((x) => formatValue(x)).join(', ')})`;
+  return cut(JSON.stringify(v));
 }
 
 function formatRate(rate) {
@@ -2328,6 +2343,7 @@ function initSearch() {
     const results = searchResults(input.value);
     if (e.key === 'ArrowDown') { searchActive = Math.min(searchActive + 1, results.length - 1); showSearch(); e.preventDefault(); }
     else if (e.key === 'ArrowUp') { searchActive = Math.max(searchActive - 1, 0); showSearch(); e.preventDefault(); }
+    else if (e.key === 'Enter' && searchEntity(input.value)) { input.value = ''; showSearch(); }
     else if (e.key === 'Enter' && results[searchActive]) chooseResult(results[searchActive]);
     else if (e.key === 'Escape') { input.value = ''; showSearch(); }
   });
@@ -2350,7 +2366,7 @@ function onNodeClick(id) {
  */
 function switchTab(name) {
   S.panel = name;
-  for (const panel of ['code', 'references', 'variables', 'why']) $(`tab-${panel}`).hidden = panel !== name;
+  for (const panel of ['code', 'references', 'variables', 'why', 'entities']) $(`tab-${panel}`).hidden = panel !== name;
   if (name === 'variables') renderVariables();
   if (name === 'code') ed?.layout?.();
 }
@@ -2478,10 +2494,18 @@ function renderVariables() {
         readers: S.edges.filter((e) => e.from === n.id && (e.kind === 'write' || e.kind === 'spawnInit')).length,
       });
   const { key, dir } = S.varSort;
-  rows.sort((a, b) => {
-    const x = key === 'name' ? a.label : a[key], y = key === 'name' ? b.label : b[key];
-    return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * dir || a.label.localeCompare(b.label);
-  });
+  // Rows keep the order they had until the sort, filter or shown kinds change, so a click never lands on a row that moved
+  // (selecting a row rebuilds the list, and the rates it ranks by change all the time).
+  const orderKey = `${key}|${dir}|${filter}|${S.listShow.variables}|${S.listShow.reactions}|${S.graph.nodes.length}`;
+  const kept = S.listOrder?.key === orderKey ? S.listOrder.rank : null;
+  if (kept && rows.every((r) => kept.has(r.name))) rows.sort((a, b) => kept.get(a.name) - kept.get(b.name));
+  else {
+    rows.sort((a, b) => {
+      const x = key === 'name' ? a.label : a[key], y = key === 'name' ? b.label : b[key];
+      return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * dir || a.label.localeCompare(b.label);
+    });
+    S.listOrder = { key: orderKey, rank: new Map(rows.map((r, i) => [r.name, i])) };
+  }
   for (const th of document.querySelectorAll('#variables th'))
     th.setAttribute('aria-sort', th.dataset.sort === key ? (dir > 0 ? 'ascending' : 'descending') : 'none');
   for (const b of document.querySelectorAll('[data-list]')) b.setAttribute('aria-pressed', String(S.listShow[b.dataset.list]));
@@ -2496,6 +2520,11 @@ function renderVariables() {
       const td = document.createElement('td');
       td.textContent = value;
       if (cls) td.className = cls;
+      if (value === r.value && !r.reaction && S.nodes.get(r.name)?.kind === 'component') {
+        td.classList.add('link');
+        td.title = `The entities with : click to inspect them`;
+        td.onclick = (e) => { e.stopPropagation(); openEntities(r.name); };
+      }
       tr.append(td);
     }
     const why = document.createElement('td');
@@ -3088,6 +3117,7 @@ async function main() {
   initPanZoom();
   initSearch();
   initSidePanel();
+  initEntities();
   initControls();
   initViewHistory();
   initStrip();

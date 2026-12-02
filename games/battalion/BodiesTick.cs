@@ -1,8 +1,8 @@
 // Phase 9: every body takes its place in its platoon's formation. A platoon fields ceil(strength × bodies) of them; the most
 // damaged bodies (players' hits) fall first.
-void BodiesTick(bool BodiesNow)
+void BodiesTick(Rising BodiesNow)
 {
-    if (!BodiesNow || Map.N == 0 || Economy.Length < 2) return;
+    if (Map.N == 0 || Economy.Length < 2) return;
     var c = Settings;
     var hm = c.HexMeters;
     var byPlatoon = ImmutableSortedDictionary.CreateBuilder<int, ImmutableArray<(Entity B, BodyInfo I)>>();

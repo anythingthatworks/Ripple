@@ -312,6 +312,9 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
     /// <summary>Record a <see cref="FrameTrace"/> for every instant (on by default; see DECISIONS.md for its cost).</summary>
     public bool Tracing { get; set; } = true;
 
+    /// <summary>Every committed change, the last few thousand per variable: the long history (see <see cref="ChangeLog"/>).</summary>
+    public ChangeLog Changes { get; } = new();
+
     /// <summary>Recent traces, oldest first (from the history: the last 600 instants up to the head).</summary>
     public IReadOnlyList<FrameTrace> Traces
     {

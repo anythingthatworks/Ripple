@@ -1,8 +1,8 @@
 // Phase 6: trucks overrun, player hits land, every AI unit fires. The destroyed are removed (players and the vehicle are
 // only downed).
-void FireTick(bool FireNow)
+void FireTick(Rising FireNow)
 {
-    if (!FireNow || Winner >= 0 || Map.N == 0 || Economy.Length < 2) return;
+    if (Winner >= 0 || Map.N == 0 || Economy.Length < 2) return;
     var w = MakeWorld(Map, Settings, Battle, AllUnits);
     FirePhase(w, Shots, ShotsDone);
     foreach (var s in Shots)

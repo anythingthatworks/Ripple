@@ -180,6 +180,7 @@ public sealed partial class RippleRuntime : IWriteSink
         {
             next.Add(new PendingTrigger(s.Component, s.Entity, null, s.Value, Spawned, Write: true, Change: true));
             changed.Add(s.Component);
+            if (FrameCount > Changes.Head) Changes.Add(s.Component, new Change(FrameCount, s.Entity, s.Value, "spawn"));
         }
         UpdateDefinitionDomains(next, changed, spawned.Select(s => s.Component).Concat(State.LastMembershipChanged));
         // Tables that lost entries: what reads them (a count, a loop) is recomputed next instant.
@@ -222,6 +223,7 @@ public sealed partial class RippleRuntime : IWriteSink
             };
         }
 
+        Changes.EndFrame(FrameCount);
         var report = new FrameReport(FrameCount, ran, changed, trace);
         FrameCount++;
         LastFrame = report;
@@ -376,6 +378,7 @@ public sealed partial class RippleRuntime : IWriteSink
             old[i] = start;
             @new[i] = settled;
             if (!isChanged) continue;
+            if (t.Form == TriggerForm.Rising && settled is not true) continue; // only the edge to true
             changed.Add(t.Variable);
             depth = Math.Max(depth, d);
         }
@@ -412,6 +415,7 @@ public sealed partial class RippleRuntime : IWriteSink
                 old[i] = start;
                 @new[i] = settled;
                 if (!isChanged) continue;
+                if (t.Form == TriggerForm.Rising && settled is not true) continue;
                 changed.Add(t.Variable);
                 depth = Math.Max(depth, d);
             }
@@ -623,6 +627,8 @@ public sealed partial class RippleRuntime : IWriteSink
                 }
             }
             if (isChanged) changed.Add(key.Variable);
+            if (isChanged && FrameCount > Changes.Head)
+                Changes.Add(key.Variable, new Change(FrameCount, key.Entity, value, string.Join(", ", w.Contributions.Select(c => c.Function).Distinct())));
             settled?.Add(new SettledValue(key.Variable, key.Entity, w.Start, value,
                 w.Contributions.Select(c => new Contribution(c.Function, c.Invocation, c.Add ? "add" : c.Function == DefinitionWriter ? "define" : "set", c.Value)).ToList(), isChanged, conflict));
             switch (w.Target)

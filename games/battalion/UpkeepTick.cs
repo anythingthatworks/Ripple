@@ -1,7 +1,7 @@
 // Phase 7: cooldowns, suppression, recovery, supply, digging in, trucks loading and delivering; downed players come back.
-void UpkeepTick(bool UpkeepNow)
+void UpkeepTick(Rising UpkeepNow)
 {
-    if (!UpkeepNow || Winner >= 0 || Map.N == 0 || Economy.Length < 2) return;
+    if (Winner >= 0 || Map.N == 0 || Economy.Length < 2) return;
     var w = MakeWorld(Map, Settings, Battle, AllUnits);
     UpkeepPhase(w);
     foreach (var u in w.U)

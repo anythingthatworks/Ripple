@@ -1,7 +1,7 @@
 // Phase 1: who sees what; each side's contacts.
-void VisionTick(bool VisionNow)
+void VisionTick(Rising VisionNow)
 {
-    if (!VisionNow || Winner >= 0 || Map.N == 0 || Economy.Length < 2) return;
+    if (Winner >= 0 || Map.N == 0 || Economy.Length < 2) return;
     var w = MakeWorld(Map, Settings, Battle, AllUnits);
     UpdateVision(w);
     foreach (var u in w.U) Senses[new Entity(u.Id)] = SensesOf(u);

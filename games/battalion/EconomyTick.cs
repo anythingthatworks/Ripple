@@ -1,7 +1,7 @@
 // Phase 0: the tick starts (battle time advances); income, production, and new units with their bodies and trucks.
-void EconomyTick(bool EconomyNow)
+void EconomyTick(Rising EconomyNow)
 {
-    if (!EconomyNow || Winner >= 0 || Map.N == 0 || Economy.Length < 2) return;
+    if (Winner >= 0 || Map.N == 0 || Economy.Length < 2) return;
     var c = Settings;
     var w = MakeWorld(Map, c, Battle, AllUnits);
     w.T = SimTime + c.TickDt;

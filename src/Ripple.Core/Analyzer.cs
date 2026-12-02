@@ -642,7 +642,10 @@ public static class Analyzer
                     next = true;
                     carried = n.TypeArguments[0];
                 }
-                var (mode, form, value) = carried is INamedTypeSymbol { IsGenericType: true } wrapper && wrapper.TypeArguments.Length == 1
+                var rising = carried is INamedTypeSymbol { IsGenericType: false, Name: "Rising" } r && r.ContainingNamespace?.ToDisplayString() == "Ripple.Builtins";
+                var (mode, form, value) = rising
+                    ? (TriggerMode.OnChange, TriggerForm.Rising, (ITypeSymbol)_compilation.GetSpecialType(SpecialType.System_Boolean))
+                    : carried is INamedTypeSymbol { IsGenericType: true } wrapper && wrapper.TypeArguments.Length == 1
                     ? SymbolEqualityComparer.Default.Equals(wrapper.OriginalDefinition, _symbols.WrittenDefinition)
                         ? (TriggerMode.OnSet, TriggerForm.Written, wrapper.TypeArguments[0])
                         : SymbolEqualityComparer.Default.Equals(wrapper.OriginalDefinition, _symbols.ChangedDefinition)
@@ -653,7 +656,7 @@ public static class Analyzer
                 {
                     var want = type?.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat) ?? "?";
                     problems.Add((Codes.InvalidTrigger,
-                        $"Parameter '{p.Name}' names the variable {p.Name} ({want}) but has type '{p.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'. A trigger is '{want} {p.Name}' or 'Changed<{want}> {p.Name}' (runs when it changes), 'Written<{want}> {p.Name}' (runs on every write), or any of these in Next<…> (runs the next frame).",
+                        $"Parameter '{p.Name}' names the variable {p.Name} ({want}) but has type '{p.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'. A trigger is '{want} {p.Name}' or 'Changed<{want}> {p.Name}' (runs when it changes), 'Written<{want}> {p.Name}' (runs on every write), 'Rising {p.Name}' (a bool: runs when it becomes true), or any of these in Next<…> (runs the next frame).",
                         location));
                     continue;
                 }
@@ -684,7 +687,7 @@ public static class Analyzer
 
             ReactionKey? key = triggers.Count == 1
                 ? new ReactionKey(triggers[0].Variable, triggers[0].Mode, triggers[0].Next,
-                    iteration.Select(p => p.Component).Distinct().Order(StringComparer.Ordinal).ToList(), hasEntity)
+                    iteration.Select(p => p.Component).Distinct().Order(StringComparer.Ordinal).ToList(), hasEntity, triggers[0].Form == TriggerForm.Rising)
                 : null;
             // A reaction is named by what it does (D101); one declared 'void On(...)' has no name and goes by its key.
             var named = !Mangler.IsMangled(symbol.Name);
@@ -920,23 +923,65 @@ public static class Analyzer
                 Error(Codes.InputWritten, $"'{v.Name}' is defined, so it cannot be an [Input]: an input is state the host writes.", v.Fragment);
         }
 
+        /// <summary>
+        /// Two reactions that each rise (and only rise) on a definition of the form <c>V == constant</c>, for the same V and different
+        /// constants: they can never run in the same instant.
+        /// </summary>
+        private bool Exclusive(ListenerDecl f, ListenerDecl g)
+        {
+            if (f.Triggers is not [{ Form: TriggerForm.Rising, Next: false } tf] || g.Triggers is not [{ Form: TriggerForm.Rising, Next: false } tg]) return false;
+            return EqualityOf(tf.Variable) is { } a && EqualityOf(tg.Variable) is { } b && a.Variable == b.Variable && a.Constant != b.Constant;
+        }
+
+        /// <summary>A global definition whose whole body is <c>V == constant</c> (either way round): (V, the constant's text).</summary>
+        private (string Variable, string Constant)? EqualityOf(string defined)
+        {
+            if (!_definitions.TryGetValue(defined, out var d) || d.PerEntity || d.Parts is not [var part]) return null;
+            var body = part.Syntax switch
+            {
+                PropertyDeclarationSyntax { ExpressionBody: { } e } => e.Expression,
+                _ => null,
+            };
+            if (body is not BinaryExpressionSyntax { RawKind: (int)SyntaxKind.EqualsExpression } eq) return null;
+            var (name, constant) = (eq.Left, eq.Right) switch
+            {
+                (IdentifierNameSyntax n, LiteralExpressionSyntax c) => (n.Identifier.Text, c.Token.ValueText),
+                (LiteralExpressionSyntax c, IdentifierNameSyntax n) => (n.Identifier.Text, c.Token.ValueText),
+                _ => (null, null),
+            };
+            return name is null ? null : (name, constant!);
+        }
+
         private void CheckSetConflicts()
         {
             var functions = _listeners.Values.ToList();
             var written = functions.SelectMany(f => f.Writes).Distinct(StringComparer.Ordinal).OrderBy(v => v, StringComparer.Ordinal);
+            // One warning per set of reactions that can clash, naming every variable they all set (not one per variable).
+            var groups = new SortedDictionary<string, (List<ListenerDecl> Setters, List<string> Variables)>(StringComparer.Ordinal);
             foreach (var variable in written)
             {
                 var setters = functions.Where(f => f.OrdersWrite(variable) && f.KindOfWrite(variable) == WriteKind.Set)
                     .OrderBy(f => f.Name, StringComparer.Ordinal).ToList();
                 if (setters.Count < 2) continue;
+                // Reactions that rise on different values of one variable (Rising A, A => Phase == 1; Rising B, B => Phase == 2) never
+                // run in the same instant: only the setters that can meet another are a conflict.
+                setters = setters.Where(f => setters.Any(g => g != f && !Exclusive(f, g))).ToList();
+                if (setters.Count < 2) continue;
                 var cared = functions.Any(f => f.Reads.Contains(variable) || f.Triggers.Any(t => t.Variable == variable && t.Mode == TriggerMode.OnChange)) ||
                             _definitions.Values.Any(d => d.Reads.Contains(variable));
                 if (!cared) continue;
                 _conflicts.Add(variable);
-                var fragment = _symbols.Variables.TryGetValue(variable, out var decl) ? decl.Fragment : null;
+                var signature = string.Join("|", setters.Select(s => s.Name));
+                if (!groups.TryGetValue(signature, out var group)) groups[signature] = group = (setters, []);
+                group.Variables.Add(variable);
+            }
+            foreach (var (setters, variables) in groups.Values)
+            {
+                var fragment = _symbols.Variables.TryGetValue(variables[0], out var decl) ? decl.Fragment : null;
                 var names = string.Join(", ", setters.Select(s => s.Key?.Label() ?? s.Name));
+                var what = variables.Count == 1 ? $"'{variables[0]}' is" : $"{string.Join(", ", variables.Take(variables.Count - 1).Select(v => $"'{v}'"))} and '{variables[^1]}' are each";
                 _diags.Add(new RippleDiagnostic(Severity.Warning, Codes.SetConflict,
-                    $"'{variable}' is set by more than one reaction ({names}). If they run in the same instant, the last in schedule order wins and the others are lost (a set conflict). Use += or -= if the writes should combine.",
+                    $"{what} set by more than one reaction ({names}). If they run in the same instant, the last in schedule order wins and the others are lost (a set conflict). Use += or -= if the writes should combine.",
                     fragment));
             }
         }

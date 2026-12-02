@@ -19,7 +19,7 @@ public enum ListenerKind { Global, PerEntity }
 public enum TriggerMode { OnSet, OnChange }
 
 /// <summary>The trigger parameter's form: <c>T Name</c>, <c>Changed&lt;T&gt; Name</c> or <c>Written&lt;T&gt; Name</c> (each possibly in <c>Next&lt;…&gt;</c>).</summary>
-public enum TriggerForm { Value, Changed, Written }
+public enum TriggerForm { Value, Changed, Written, Rising }
 
 /// <summary>How a reaction's writes to a variable combine with other reactions' (REACTIONS_SPEC 5.2).</summary>
 public enum WriteKind { Set, Add }
@@ -132,11 +132,11 @@ public sealed record ParameterSlot(ParameterRole Role, int Index);
 /// A reaction's key (REACTIONS_SPEC 4.2): its trigger (variable, kind, and whether it is <c>Next</c>) and its iteration set.
 /// At most one reaction per key. <see cref="Id"/> is also its file name (10).
 /// </summary>
-public sealed record ReactionKey(string Variable, TriggerMode Mode, bool Next, IReadOnlyList<string> Iteration, bool Entity)
+public sealed record ReactionKey(string Variable, TriggerMode Mode, bool Next, IReadOnlyList<string> Iteration, bool Entity, bool Rising = false)
 {
     /// <summary>"on Written DeltaTime per Position Velocity", "on Next Blink", "on Written Hit with Entity".</summary>
     public string Id =>
-        "on " + (Next ? "Next " : "") + (Mode == TriggerMode.OnSet ? "Written " : "") + Variable +
+        "on " + (Next ? "Next " : "") + (Mode == TriggerMode.OnSet ? "Written " : "") + (Rising ? "Rising " : "") + Variable +
         (Iteration.Count > 0 ? " per " + string.Join(" ", Iteration) : "") + (Entity ? " with Entity" : "");
 
     /// <summary>"each frame, per Position, Velocity", "when CanFire changes", "next frame, on every Blink write".</summary>
@@ -146,6 +146,7 @@ public sealed record ReactionKey(string Variable, TriggerMode Mode, bool Next, I
         {
             (TriggerMode.OnSet, "DeltaTime") => "each frame",
             (TriggerMode.OnSet, _) => $"on every {Variable} write",
+            _ when Rising => $"when {Variable} becomes true",
             _ => $"when {Variable} changes",
         };
         if (Next) when = "next frame, " + when;

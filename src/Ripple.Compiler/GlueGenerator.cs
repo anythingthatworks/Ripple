@@ -151,6 +151,7 @@ internal static class GlueGenerator
             {
                 TriggerForm.Written => ($"{B}Written<{t.FullTypeName}>", $"new {B}Written<{t.FullTypeName}>({B}Invocation.As<{t.FullTypeName}>(__inv.New[{i}]), {B}Invocation.As<{t.FullTypeName}>(__inv.Old[{i}]))"),
                 TriggerForm.Changed => ($"{B}Changed<{t.FullTypeName}>", $"new {B}Changed<{t.FullTypeName}>({B}Invocation.As<{t.FullTypeName}>(__inv.Old[{i}]), {B}Invocation.As<{t.FullTypeName}>(__inv.New[{i}]))"),
+                TriggerForm.Rising => ($"{B}Rising", $"new {B}Rising({B}Invocation.As<bool>(__inv.New[{i}]))"),
                 _ => (t.FullTypeName, $"{B}Invocation.As<{t.FullTypeName}>(__inv.New[{i}])"),
             };
             if (t.Next) value = $"new {B}Next<{type}>({value})";

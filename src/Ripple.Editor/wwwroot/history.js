@@ -373,6 +373,7 @@ async function seekTo(frame) {
   } finally {
     H.seeking = false;
   }
+  if (!$('tab-entities').hidden) refreshEntity();
   await fetchHistory(true);
   followCursor();
 }
@@ -404,6 +405,7 @@ function initStrip() {
 
 /** A value from the why API as a short text. */
 function shortValue(v) {
+  if (v && typeof v === 'object' && 'of' in v && 'item' in v) return `#${v.entity}'s item of ${v.of}: ${formatValue(v.item, 120)}`;
   if (v && typeof v === 'object' && 'table' in v) return `{${v.count} entit${v.count === 1 ? 'y' : 'ies'}}`;
   if (v && typeof v === 'object' && 'items' in v) return v.count === 0 ? '[]' : `[${v.count} item${v.count === 1 ? '' : 's'}]`;
   if (v && typeof v === 'object' && 'entities' in v) return `${v.entities} entities`;

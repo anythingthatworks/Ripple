@@ -104,6 +104,92 @@ internal static class HistoryRoutes
                 values[name] = SnapshotJson.Value(snapshot, name);
             return Results.Text(new JsonObject { ["frame"] = n, ["values"] = values }.ToJsonString(), "application/json");
         });
+
+        // The long history: a variable's changes (one entity's, with entity), oldest first, up to frame `before`.
+        app.MapGet("/api/changes", (string name, int? entity, int? limit, long? before) =>
+        {
+            IReadOnlyList<Change> changes;
+            long oldest;
+            lock (runtime.Sync)
+            {
+                changes = runtime.Changes.Of(name, entity, Math.Clamp(limit ?? 200, 1, 2000), before);
+                oldest = runtime.Changes.OldestFrame(name);
+            }
+            var list = new JsonArray(changes.Select(c => (JsonNode)new JsonObject
+            {
+                ["frame"] = c.Frame, ["entity"] = c.Entity, ["value"] = Values.Short(c.Value, entity), ["by"] = c.By,
+            }).ToArray());
+            return Results.Text(new JsonObject { ["name"] = name, ["entity"] = entity, ["oldest"] = oldest, ["changes"] = list }.ToJsonString(), "application/json");
+        });
+
+        // One entity: every per-entity variable it has, at the end of `frame` (default: now).
+        app.MapGet("/api/entities/{id:int}", (int id, long? frame) =>
+        {
+            var components = new JsonArray();
+            lock (runtime.Sync)
+            {
+                var snapshot = frame is long f ? runtime.StateAt(f) : null;
+                foreach (var v in runtime.Analysis.Variables.Values.Where(v => v.PerEntity).OrderBy(v => v.Name, StringComparer.Ordinal))
+                {
+                    object? value;
+                    bool has;
+                    if (snapshot is not null)
+                    {
+                        var table = snapshot.Table(v.Name);
+                        has = table is not null && table.Live.TryGetValue(id, out value);
+                        value = has ? table!.Live[id] : null;
+                    }
+                    else
+                    {
+                        has = runtime.State.Tables.TryGetValue(v.Name, out var slot) && slot.Table.Live.ContainsKey(id);
+                        value = has ? slot!.Table.Live[id] : null;
+                    }
+                    if (!has) continue;
+                    components.Add(new JsonObject
+                    {
+                        ["name"] = v.Name, ["type"] = v.TypeName, ["defined"] = v.IsDefined,
+                        ["world"] = v.World switch { Ripple.Core.WorldRole.Input => "input", Ripple.Core.WorldRole.Output => "output", _ => null },
+                        ["value"] = Values.Short(value, id),
+                    });
+                }
+            }
+            return Results.Text(new JsonObject { ["id"] = id, ["frame"] = frame, ["live"] = runtime.Entities.IsLive(id), ["components"] = components }.ToJsonString(), "application/json");
+        });
+
+        // Live entities (those with `component`, if given), each with a short label from its name-like values.
+        app.MapGet("/api/entities", (string? component, int? limit) =>
+        {
+            var items = new JsonArray();
+            lock (runtime.Sync)
+            {
+                var ids = component is not null && runtime.State.Tables.TryGetValue(component, out var only)
+                    ? only.Table.Live.Keys.ToList()
+                    : runtime.State.Tables.Values.SelectMany(t => t.Table.Live.Keys).Distinct().Order().ToList();
+                foreach (var id in ids.Take(Math.Clamp(limit ?? 500, 1, 5000)))
+                    items.Add(new JsonObject { ["id"] = id, ["label"] = EntityLabel(runtime, id) });
+            }
+            return Results.Text(new JsonObject { ["component"] = component, ["entities"] = items }.ToJsonString(), "application/json");
+        });
+    }
+
+    private static readonly string[] NameLike = ["Name", "Kind", "Type", "Unit", "Role", "Side", "Team", "Label"];
+
+    /// <summary>
+    /// A few words that tell entities apart: the values of components named like Name, Kind, Type, Unit, Side (or else the
+    /// first scalar components), e.g. "Unit Inf · Side 1".
+    /// </summary>
+    private static string EntityLabel(RippleRuntime runtime, int id)
+    {
+        var scalars = new List<(string Name, string Value)>();
+        foreach (var (name, slot) in runtime.State.Tables.OrderBy(t => t.Key, StringComparer.Ordinal))
+        {
+            if (!slot.Table.Live.TryGetValue(id, out var v) || v is null) continue;
+            if (v is string or bool or Enum || v.GetType().IsPrimitive) scalars.Add((name, Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) ?? ""));
+        }
+        var picked = scalars.Where(s => NameLike.Any(n => s.Name.Equals(n, StringComparison.OrdinalIgnoreCase) || s.Name.EndsWith(n, StringComparison.Ordinal)))
+            .OrderBy(s => Array.FindIndex(NameLike, n => s.Name.EndsWith(n, StringComparison.OrdinalIgnoreCase))).Take(3).ToList();
+        if (picked.Count == 0) picked = scalars.Take(2).ToList();
+        return string.Join(" · ", picked.Select(s => $"{s.Name} {s.Value}"));
     }
 
     // ------------------------------------------------------------------ instant detail and why steps as JSON
@@ -188,15 +274,15 @@ internal static class HistoryRoutes
         ["entity"] = step.Entity,
         ["frame"] = step.Frame,
         ["by"] = new JsonObject { ["kind"] = step.By.Kind, ["name"] = step.By.Name },
-        ["before"] = Values.Json(step.Before),
-        ["after"] = Values.Json(step.After),
+        ["before"] = Values.Short(step.Before, step.Entity),
+        ["after"] = Values.Short(step.After, step.Entity),
         ["conflict"] = step.Conflict,
         ["contributions"] = new JsonArray(step.Contributions.Select(c => (JsonNode)new JsonObject
         {
             ["function"] = c.Function,
             ["invocation"] = c.Invocation,
             ["kind"] = c.Kind,
-            ["value"] = Values.Json(c.Value),
+            ["value"] = Values.Short(c.Value, step.Entity),
             ["trigger"] = new JsonObject
             {
                 ["kind"] = c.Trigger.Kind,
@@ -213,7 +299,7 @@ internal static class HistoryRoutes
         {
             ["variable"] = r.Variable,
             ["entity"] = r.Entity,
-            ["value"] = Values.Json(r.Value),
+            ["value"] = Values.Short(r.Value, step.Entity),
             ["why"] = QuestionJson(r.Why),
         }).ToArray()),
         ["summary"] = step.Summary,
@@ -325,6 +411,46 @@ public static class SnapshotJson
 public static class Values
 {
     public const int MaxEntries = 16;
+
+    /// <summary>
+    /// A value for the why view, small enough to read: when the question is about one entity, a collection of records keeps only
+    /// the record whose Id (or Entity) is that entity; other arrays keep their first items and say how many there were; nesting
+    /// stops after a few levels.
+    /// </summary>
+    public static JsonNode? Short(object? value, int? entity) => Trim(Json(value), entity, 0);
+
+    private static JsonNode? Trim(JsonNode? node, int? entity, int depth)
+    {
+        switch (node)
+        {
+            case JsonArray a:
+            {
+                if (entity is int e && a.Count > 1 && a.All(x => x is JsonObject))
+                {
+                    var mine = a.Where(x => IdOf((JsonObject)x!) == e).ToList();
+                    if (mine.Count > 0)
+                        return new JsonObject { ["of"] = a.Count, ["entity"] = e, ["item"] = Trim(mine[0]!.DeepClone(), entity, depth + 1) };
+                }
+                if (depth >= 3) return $"[{a.Count} items]";
+                var keep = depth == 0 ? 12 : 6;
+                var r = new JsonArray(a.Take(keep).Select(x => Trim(x?.DeepClone(), entity, depth + 1)).ToArray());
+                if (a.Count > keep) r.Add($"… {a.Count - keep} more ({a.Count} items)");
+                return r;
+            }
+            case JsonObject o:
+            {
+                if (depth >= 4) return "{…}";
+                var r = new JsonObject();
+                foreach (var (k, v) in o) r[k] = Trim(v?.DeepClone(), entity, depth + 1);
+                return r;
+            }
+            default:
+                return node;
+        }
+    }
+
+    private static int? IdOf(JsonObject o) =>
+        (o.TryGetPropertyValue("Id", out var id) || o.TryGetPropertyValue("Entity", out id)) && id is JsonValue v && v.TryGetValue<int>(out var n) ? n : null;
 
     public static JsonNode? Json(object? value)
     {

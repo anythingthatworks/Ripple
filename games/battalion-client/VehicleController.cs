@@ -1,12 +1,12 @@
-using System;
 using Godot;
+using Battalion.Logic;
 
 namespace Battalion;
 
 /// <summary>
-/// The players' IFV (a Bradley-type programmer-art box): its driver's client drives it (W/S throttle, A/D steer, arcade
-/// handling, rivers impassable), its gunner's client aims the turret with the mouse and fires the 25 mm cannon. Everyone
-/// else sees it where the server says.
+/// The players' IFV (a Bradley-type programmer-art box): Godot physics and visuals only. When this client drives, the
+/// client's Ripple program gives the speed and heading (<see cref="VehicleCmd"/>) and this moves the body with collisions;
+/// when it is the gunner, the program gives the turret angles. Otherwise the vehicle follows the server.
 /// </summary>
 public partial class VehicleController : CharacterBody3D
 {
@@ -15,17 +15,15 @@ public partial class VehicleController : CharacterBody3D
     public Camera3D ChaseCam, GunnerCam;
     public bool LocalDriver, LocalGunner;
     public float Speed, TurretYaw, TurretPitch;
+    private float _driveYaw, _chaseYaw;
     private Terrain _terrain;
     private Vector3 _netTarget;
     private float _netYaw;
     private bool _placed;
-    private float _chaseYaw;
     private StandardMaterial3D _paint;
     private static readonly Color Olive = new(0.36f, 0.42f, 0.3f), Burnt = new(0.08f, 0.07f, 0.06f);
     public bool Down;
-    public bool BotDrive;
-    public float BotThrottle, BotSteer;
-    private const float MaxFwd = 18f, MaxBack = 6f, Accel = 6f, Brake = 14f, TurnRate = 0.9f, Gravity = 9.8f, Sens = 0.0025f;
+    private const float Gravity = 9.8f;
 
     public void Init(Terrain terrain)
     {
@@ -46,20 +44,25 @@ public partial class VehicleController : CharacterBody3D
         Gun.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.14f, 0.14f, 2.6f) }, Position = new Vector3(0, 0, -1.3f), MaterialOverride = dark });
         ChaseCam = new Camera3D { Position = new Vector3(0, 6.5f, 13f), Rotation = new Vector3(-0.32f, 0, 0), Fov = 75, Far = 6000 };
         AddChild(ChaseCam);
+        // the gunner's sight sits just past the muzzle, so the barrel does not fill the view
         GunnerCam = new Camera3D { Position = new Vector3(0, 0.3f, -2.7f), Fov = 55, Near = 0.05f, Far = 6000 };
         Gun.AddChild(GunnerCam);
         FloorMaxAngle = Mathf.DegToRad(40);
     }
 
-    public float Yaw => -Rotation.Y;
+    /// <summary>Godot's rotation about Y.</summary>
+    public float Yaw => Rotation.Y;
 
-    public void Aim(Vector2 rel)
+    /// <summary>This frame's command from the program.</summary>
+    public void Command(VehicleCmd cmd, float chaseYaw)
     {
-        TurretYaw -= rel.X * Sens;
-        TurretPitch = Mathf.Clamp(TurretPitch - rel.Y * Sens, -0.15f, 0.9f);
+        LocalDriver = cmd.Drive;
+        LocalGunner = cmd.Gun;
+        Speed = cmd.Speed;
+        _driveYaw = cmd.Yaw;
+        _chaseYaw = chaseYaw;
+        if (cmd.Gun) { TurretYaw = cmd.TurretYaw; TurretPitch = cmd.TurretPitch; }
     }
-
-    public void ChaseLook(Vector2 rel) => _chaseYaw -= rel.X * Sens;
 
     /// <summary>The server's view (used unless this client drives / aims).</summary>
     public void SetNet(VehicleView v)
@@ -69,7 +72,6 @@ public partial class VehicleController : CharacterBody3D
         Down = v.Down;
         _paint.AlbedoColor = v.Down ? Burnt : Olive;
         if (!LocalGunner) { TurretYaw = v.TurretYaw; TurretPitch = v.TurretPitch; }
-        if (!_placed || LocalDriver) return;
     }
 
     public override void _PhysicsProcess(double delta)
@@ -85,22 +87,9 @@ public partial class VehicleController : CharacterBody3D
         }
         if (LocalDriver)
         {
-            float throttle = (Input.IsKeyPressed(Key.W) ? 1 : 0) - (Input.IsKeyPressed(Key.S) ? 1 : 0);
-            float steer = (Input.IsKeyPressed(Key.A) ? 1 : 0) - (Input.IsKeyPressed(Key.D) ? 1 : 0);
-            if (BotDrive) { throttle = BotThrottle; steer = BotSteer; }
-            if (throttle > 0) Speed = Mathf.MoveToward(Speed, MaxFwd, (Speed < 0 ? Brake : Accel) * dt);
-            else if (throttle < 0) Speed = Mathf.MoveToward(Speed, -MaxBack, (Speed > 0 ? Brake : Accel) * dt);
-            else Speed = Mathf.MoveToward(Speed, 0, 3f * dt);
-            if (Input.IsKeyPressed(Key.Space)) Speed = Mathf.MoveToward(Speed, 0, Brake * 2 * dt);
-            var turn = steer * TurnRate * Mathf.Clamp(Math.Abs(Speed) / 5f, 0.35f, 1f) * (Speed < -0.1f ? -1 : 1);
-            RotateY(turn * dt);
+            Rotation = new Vector3(0, _driveYaw, 0);
             var fwd = -Transform.Basis.Z;
             var v = Velocity;
-            var next = GlobalPosition + fwd * Speed * dt * 4;
-            // rivers stop the vehicle at the bank; one that ended up in the water anyway can wade out slowly
-            var dry = _terrain.Drivable(GlobalPosition.X, GlobalPosition.Z);
-            if (dry && !_terrain.Drivable(next.X, next.Z)) Speed = 0;
-            if (!dry) Speed = Mathf.Clamp(Speed, -4, 4);
             v.X = fwd.X * Speed;
             v.Z = fwd.Z * Speed;
             v.Y = IsOnFloor() ? -1 : v.Y - Gravity * dt;
@@ -115,7 +104,7 @@ public partial class VehicleController : CharacterBody3D
             var target = new Vector3(_netTarget.X, y, _netTarget.Z);
             GlobalPosition = GlobalPosition.DistanceTo(target) > 30 ? target : GlobalPosition.Lerp(target, 0.2f);
             Rotation = new Vector3(0, Mathf.LerpAngle(Rotation.Y, -_netYaw, 0.2f), 0);
-            Speed = 0;
+            Velocity = Vector3.Zero;
         }
         // hull follows the ground slope (visual only)
         var p = GlobalPosition;
@@ -126,7 +115,6 @@ public partial class VehicleController : CharacterBody3D
         Hull.Rotation = new Vector3(Mathf.Atan2(hf, 6), 0, -Mathf.Atan2(hr, 3.2f));
         Turret.Rotation = new Vector3(0, TurretYaw, 0);
         Gun.Rotation = new Vector3(TurretPitch, 0, 0);
-        ChaseCam.Rotation = new Vector3(-0.32f, 0, 0);
         ChaseCam.Position = new Vector3(Mathf.Sin(_chaseYaw) * 13f, 6.5f, Mathf.Cos(_chaseYaw) * 13f);
         ChaseCam.Rotation = new Vector3(-0.32f, _chaseYaw, 0);
     }

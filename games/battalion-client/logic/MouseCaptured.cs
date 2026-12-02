@@ -1,0 +1,1 @@
+bool MouseCaptured => Mouse.Captured;

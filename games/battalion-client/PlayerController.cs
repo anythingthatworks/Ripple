@@ -1,16 +1,17 @@
 using Godot;
+using Battalion.Logic;
 
 namespace Battalion;
 
-/// <summary>The local soldier: walk (WASD), sprint (Shift), jump (Space), look (mouse). The client owns its position.</summary>
+/// <summary>
+/// The local player's body: Godot physics only. The client's Ripple program decides how it should move and where it looks
+/// (<see cref="PlayerCmd"/>); this applies that with gravity and collisions, and reports where it ended up.
+/// </summary>
 public partial class PlayerController : CharacterBody3D
 {
     public Camera3D Camera;
-    public float Pitch;
-    public bool Controlled = true;
-    public Vector2 BotMove;
-    public bool BotSprint;
-    private const float Walk = 5f, Sprint = 8.5f, JumpSpeed = 4.8f, Gravity = 9.8f, Sens = 0.0025f;
+    private PlayerCmd _cmd = new(System.Numerics.Vector3.Zero, false, 0, 0, false);
+    private const float JumpSpeed = 4.8f, Gravity = 9.8f;
 
     public override void _Ready()
     {
@@ -27,21 +28,12 @@ public partial class PlayerController : CharacterBody3D
         FloorMaxAngle = Mathf.DegToRad(50);
     }
 
-    /// <summary>Heading as the server counts it: radians clockwise from north.</summary>
-    public float Yaw => -Rotation.Y;
-
-    public void Look(Vector2 rel)
+    /// <summary>This frame's command from the program.</summary>
+    public void Command(PlayerCmd cmd)
     {
-        RotateY(-rel.X * Sens);
-        Pitch = Mathf.Clamp(Pitch - rel.Y * Sens, -1.45f, 1.45f);
-        Camera.Rotation = new Vector3(Pitch, 0, 0);
-    }
-
-    public void Face(float rotY, float pitch)
-    {
-        Rotation = new Vector3(0, rotY, 0);
-        Pitch = Mathf.Clamp(pitch, -1.45f, 1.45f);
-        Camera.Rotation = new Vector3(Pitch, 0, 0);
+        _cmd = cmd;
+        Rotation = new Vector3(0, cmd.Yaw, 0);
+        Camera.Rotation = new Vector3(cmd.Pitch, 0, 0);
     }
 
     public override void _PhysicsProcess(double delta)
@@ -50,22 +42,9 @@ public partial class PlayerController : CharacterBody3D
         var dt = (float)delta;
         var v = Velocity;
         if (!IsOnFloor()) v.Y -= Gravity * dt;
-        var dir = Vector3.Zero;
-        if (Controlled)
-        {
-            if (Input.IsKeyPressed(Key.W)) dir.Z -= 1;
-            if (Input.IsKeyPressed(Key.S)) dir.Z += 1;
-            if (Input.IsKeyPressed(Key.A)) dir.X -= 1;
-            if (Input.IsKeyPressed(Key.D)) dir.X += 1;
-            if (Input.IsKeyPressed(Key.Space) && IsOnFloor()) v.Y = JumpSpeed;
-            if (BotMove != Vector2.Zero) dir = new Vector3(BotMove.X, 0, -BotMove.Y);
-        }
-        dir = (Transform.Basis * dir.Normalized()) with { Y = 0 };
-        var speed = Input.IsKeyPressed(Key.Shift) || (BotSprint && BotMove != Vector2.Zero) ? Sprint : Walk;
-        var target = dir.Normalized() * speed;
-        var accel = IsOnFloor() ? 12f : 2f;
-        v.X = Mathf.MoveToward(v.X, target.X, accel * speed * dt);
-        v.Z = Mathf.MoveToward(v.Z, target.Z, accel * speed * dt);
+        v.X = _cmd.OnFoot ? _cmd.Velocity.X : 0;
+        v.Z = _cmd.OnFoot ? _cmd.Velocity.Z : 0;
+        if (_cmd.Jump && IsOnFloor()) v.Y = JumpSpeed;
         Velocity = v;
         MoveAndSlide();
     }

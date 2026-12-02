@@ -1,0 +1,1 @@
+int MapSeed => Server.MapSeed;

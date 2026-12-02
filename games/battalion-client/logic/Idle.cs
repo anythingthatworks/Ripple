@@ -1,0 +1,2 @@
+// Controls that do nothing.
+Controls Idle() => new(Vector2.Zero, false, false, false, false, false, false, false, Vector2.Zero, false, 0, 0);

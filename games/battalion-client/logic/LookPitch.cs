@@ -1,0 +1,1 @@
+float LookPitch = 0;

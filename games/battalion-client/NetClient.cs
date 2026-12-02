@@ -90,6 +90,11 @@ public sealed class NetClient : INetEventListener
     public Dictionary<int, VehicleView> Vehicles = new();
     public int TablesVersion;
 
+    /// <summary>Incremented by every message from the server.</summary>
+    public int Version;
+
+    private static readonly JsonSerializerOptions Wire = new() { IncludeFields = true };
+
     public NetClient(string host, int port)
     {
         _net = new NetManager(this) { AutoRecycle = true, DisconnectTimeout = 10000 };
@@ -102,28 +107,16 @@ public sealed class NetClient : INetEventListener
 
     public void Stop() => _net.Stop();
 
-    public void SendState(string name, Godot.Vector3 pos, Godot.Vector3 vel, float yaw, float pitch, float aimYaw, float aimPitch)
+    /// <summary>This client's state, as the program made it (a JSON object; it replaces the last one on the server).</summary>
+    public void SendState(object state)
     {
-        if (!Connected) return;
-        var o = new
-        {
-            Name = name,
-            Position = new { X = pos.X, Y = pos.Y, Z = pos.Z },
-            Velocity = new { X = vel.X, Y = vel.Y, Z = vel.Z },
-            Yaw = yaw, Pitch = pitch, AimYaw = aimYaw, AimPitch = aimPitch,
-        };
-        Send(State, JsonSerializer.Serialize(o), DeliveryMethod.Sequenced);
+        if (Connected) Send(State, JsonSerializer.Serialize(state, state.GetType(), Wire), DeliveryMethod.Sequenced);
     }
 
-    public void SendAction(string kind, long target = 0, float value = 0)
+    /// <summary>A one-shot action, as the program made it (delivered to the server's program in exactly one frame).</summary>
+    public void SendAction(object action)
     {
-        if (!Connected) return;
-        var o = new
-        {
-            Kind = kind, Target = target,
-            Point = new { X = 0f, Y = 0f, Z = 0f }, Direction = new { X = 0f, Y = 0f, Z = 0f }, Value = value,
-        };
-        Send(Action, JsonSerializer.Serialize(o), DeliveryMethod.ReliableOrdered);
+        if (Connected) Send(Action, JsonSerializer.Serialize(action, action.GetType(), Wire), DeliveryMethod.ReliableOrdered);
     }
 
     private void Send(byte kind, string json, DeliveryMethod method)
@@ -159,9 +152,9 @@ public sealed class NetClient : INetEventListener
             var root = doc.RootElement;
             switch (bytes[0])
             {
-                case Welcome: MyId = root.GetProperty("id").GetInt32(); break;
-                case Globals: ReadGlobals(root); break;
-                case Tables: ReadTables(root); break;
+                case Welcome: MyId = root.GetProperty("id").GetInt32(); Version++; break;
+                case Globals: ReadGlobals(root); Version++; break;
+                case Tables: ReadTables(root); Version++; break;
             }
         }
         catch (Exception ex)

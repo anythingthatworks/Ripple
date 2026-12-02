@@ -24,5 +24,6 @@ dotnet build -nologo -v q | Out-Null
 if (-not (Test-Path ".godot\global_script_class_cache.cfg")) { & $Godot --headless --path . --import | Out-Null }
 Pop-Location
 for ($i = 1; $i -le $Clients; $i++) {
-    Start-Process -FilePath $Godot -ArgumentList "--path `"$client`" -- --host $host_ --port 7777 --name player$i"
+    # each client runs its own logic editor: http://localhost:5051 for the first, 5052 for the second, ...
+    Start-Process -FilePath $Godot -ArgumentList "--path `"$client`" -- --host $host_ --port 7777 --name player$i --editor-port $(5050 + $i)"
 }

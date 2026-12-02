@@ -1,0 +1,1 @@
+int ShotsFired = 0;

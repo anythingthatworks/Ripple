@@ -60,7 +60,8 @@ public sealed record GraphNode(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Defined = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Conflict = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Label = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Key = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Key = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Watch = null);
 
 /// <summary>
 /// An edge in data-flow direction. <paramref name="Mark"/> is "set" or "add" on writes, and "change" or "write" on triggers

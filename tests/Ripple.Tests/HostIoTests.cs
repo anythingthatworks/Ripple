@@ -14,8 +14,8 @@ public class HostIoTests
 
     private sealed record HostPoint(int X, string Name);
 
-    private static FrameReport Step(RippleRuntime rt, Action? inputs = null) =>
-        rt.Advance(() => { inputs?.Invoke(); return InputState.Empty; }, scaled: false)!;
+    private static FrameReport? Step(RippleRuntime rt, Action? inputs = null) =>
+        rt.Advance(() => { inputs?.Invoke(); return InputState.Empty; }, scaled: false);
 
     [Fact]
     public void InputsAndOutputsAreDeclaredByTheProgram()
@@ -94,6 +94,19 @@ public class HostIoTests
         Analyze([.. phases, "void OnA(bool A) { X = 1; }", "void OnB(bool B) { X = 2; }"]).AssertDiagnostic(Codes.SetConflict);
         Analyze([.. phases.Take(2), "bool B => Phase >= 1;", .. phases.Skip(3), "void OnA(Rising A) { X = 1; }", "void OnB(Rising B) { X = 2; }"])
             .AssertDiagnostic(Codes.SetConflict); // not an equality: no proof they are apart
+    }
+
+    [Fact]
+    public void LivePlayPausesOnTheFrameAWatchBecomesTrue()
+    {
+        using var rt = Run.Start("int N = 0;", $"void Count({Tick}) {{ N += 1; }}", "[Watch] bool Big => N >= 5;");
+        var ran = 0;
+        while (!rt.Paused && ran < 50) { if (Step(rt) is not null) ran++; }
+        Assert.True(rt.Paused);
+        Assert.Equal("Big", rt.LastWatchHit!.Name);
+        Assert.Equal(5, rt.GetGlobal<int>("N"));
+        Assert.Null(rt.Advance(() => InputState.Empty, scaled: false)); // paused: no frame runs
+        Analyze("int N = 0;", "[Watch] int Bad => N;").AssertDiagnostic(Codes.InvalidWatch);
     }
 
     [Fact]

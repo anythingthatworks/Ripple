@@ -62,6 +62,7 @@ function toggleLoop() {
 
 /** Applies a status (control reply, live message or history): mode, cursor, head, speed, loop, divergence. */
 function onHistoryStatus(s) {
+  noticeWatch(s);
   if (!s || s.mode === undefined) return;
   const moved = s.cursor !== H.cursor || s.mode !== H.mode;
   H.mode = s.mode;

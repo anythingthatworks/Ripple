@@ -319,6 +319,7 @@ internal static class HistoryRoutes
             ["loop"] = LoopJson(history.Loop),
             ["divergence"] = DivergenceJson(history.Divergence),
             ["endOfRecording"] = history.EndOfRecording,
+            ["watch"] = runtime.LastWatchHit is { } hit ? new JsonObject { ["name"] = hit.Name, ["frame"] = hit.Frame } : null,
             // Kept for older clients.
             ["paused"] = history.Mode == PlaybackMode.Paused,
             ["frame"] = runtime.FrameCount,

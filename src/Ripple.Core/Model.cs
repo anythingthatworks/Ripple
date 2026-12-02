@@ -43,6 +43,9 @@ public sealed class VariableDecl
     /// <summary>For built-ins: an input the world writes, or an output it reads.</summary>
     public WorldRole World { get; init; }
 
+    /// <summary>[Watch]: live play pauses when it becomes true.</summary>
+    public bool Watch { get; init; }
+
     /// <summary>The definition of a defined variable (REACTIONS_SPEC 3.2); null for state.</summary>
     public DefinitionDecl? Definition { get; set; }
 

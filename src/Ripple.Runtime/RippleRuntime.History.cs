@@ -260,6 +260,7 @@ public sealed partial class RippleRuntime
         _head = _cursor = report.Frame;
         _headState = Capture();
         _headStateValid = true;
+        CheckWatches(report.Frame);
         return report;
     }
 
@@ -482,6 +483,30 @@ public sealed partial class RippleRuntime
             Changed();
         }
         NotifyControl();
+    }
+
+    /// <summary>A watch that became true in live play: its name and the frame. Live play paused there.</summary>
+    public sealed record WatchHit(string Name, long Frame);
+
+    /// <summary>The last watch that paused live play (null: none yet).</summary>
+    public WatchHit? LastWatchHit { get; private set; }
+
+    private readonly Dictionary<string, bool> _watchWas = new(StringComparer.Ordinal);
+
+    /// <summary>After a live frame: a [Watch] that became true pauses live play on that frame.</summary>
+    private void CheckWatches(long frame)
+    {
+        foreach (var v in Analysis.Variables.Values)
+        {
+            if (!v.Watch) continue;
+            var now = State.Globals.TryGetValue(v.Name, out var slot) && slot.Cell.Committed is true;
+            var was = _watchWas.GetValueOrDefault(v.Name);
+            _watchWas[v.Name] = now;
+            if (!now || was) continue;
+            LastWatchHit = new WatchHit(v.Name, frame);
+            _mode = PlaybackMode.Paused;
+            Changed();
+        }
     }
 
     public void Pause()

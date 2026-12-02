@@ -398,6 +398,7 @@ public static class Analyzer
                             FullTypeName = symbol.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
                             Initializer = declarator.Initializer?.Value,
                             World = RoleOf(symbol),
+                            Watch = IsWatch(symbol),
                         };
                         _fragmentKinds[fragment] = "global";
                     }
@@ -532,12 +533,15 @@ public static class Analyzer
                     Name = name, Kind = perEntity ? VariableKind.Component : VariableKind.Global, Fragment = definition.Fragment,
                     ValueType = type, TypeName = definition.TypeName, FullTypeName = definition.FullTypeName, Definition = definition,
                     World = resolved.Any(r => RoleOf(r.Symbol) == WorldRole.Output) ? WorldRole.Output : WorldRole.None,
+                    Watch = resolved.Any(r => IsWatch(r.Symbol)),
                 };
             }
             return true;
         }
 
         /// <summary>[Input] or [Output] on a program variable: the host writes it, or reads it.</summary>
+        private static bool IsWatch(ISymbol symbol) => symbol.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "Ripple.Builtins.WatchAttribute");
+
         private static WorldRole RoleOf(ISymbol symbol)
         {
             foreach (var a in symbol.GetAttributes())
@@ -921,6 +925,8 @@ public static class Analyzer
                         Error(Codes.InputWritten, $"'{w}' is an [Input]: the host writes it, so '{f.Label ?? f.Name}' cannot. Keep what the program derives from it in a variable of its own.", f.Fragment);
             foreach (var v in _symbols.Variables.Values.Where(v => v.World == WorldRole.Input && v.IsDefined && v.Kind != VariableKind.Builtin))
                 Error(Codes.InputWritten, $"'{v.Name}' is defined, so it cannot be an [Input]: an input is state the host writes.", v.Fragment);
+            foreach (var v in _symbols.Variables.Values.Where(v => v.Watch && (v.PerEntity || v.ValueType?.SpecialType != SpecialType.System_Boolean)))
+                Error(Codes.InvalidWatch, $"'{v.Name}' is a [Watch], so it must be one bool (true pauses the program), e.g. '[Watch] bool {v.Name} => Score > 100;'.", v.Fragment);
         }
 
         /// <summary>
@@ -1026,7 +1032,7 @@ public static class Analyzer
                 var world = v.World switch { WorldRole.Input => "input", WorldRole.Output => "output", _ => null };
                 nodes.Add(new GraphNode(v.Name, NodeKinds.Variable, v.TypeName, v.Fragment ?? v.Definition?.Fragment,
                     PerEntity: v.PerEntity ? true : null, World: world, Defined: v.IsDefined ? true : null,
-                    Conflict: _conflicts.Contains(v.Name) ? true : null));
+                    Conflict: _conflicts.Contains(v.Name) ? true : null, Watch: v.Watch ? true : null));
             }
 
             var edges = new List<GraphEdge>();

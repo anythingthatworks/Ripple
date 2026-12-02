@@ -2469,6 +2469,7 @@ function renderReferences() {
  */
 function renderVariables() {
   if ($('tab-variables').hidden || !S.graph) return;
+  renderWatches();
   const now = performance.now();
   const filter = $('variables-filter').value.trim().toLowerCase();
   const wanted = (n) => (VARIABLE_KINDS.has(n.kind) ? S.listShow.variables : n.graphKind === 'reaction' && S.listShow.reactions);
@@ -3118,6 +3119,7 @@ async function main() {
   initSearch();
   initSidePanel();
   initEntities();
+  initWatches();
   initControls();
   initViewHistory();
   initStrip();

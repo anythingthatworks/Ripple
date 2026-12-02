@@ -633,3 +633,12 @@ button.primary { border-color: var(--focus); color: var(--focus); }
 .entity-timeline { margin-top: 10px; border-top: 1px solid rgba(128,128,128,0.3); padding-top: 6px; }
 .entity-change { display: flex; gap: 6px; align-items: baseline; padding: 2px 0; flex-wrap: wrap; }
 #variables td.link { cursor: pointer; text-decoration: underline dotted; }
+
+/* ---- watches ---- */
+.watch-bar { padding: 4px 8px 0; }
+.watch-bar input { width: 100%; box-sizing: border-box; font-family: var(--mono); font-size: 11px; }
+.watch-list { padding: 2px 8px; font-size: 11px; }
+.watch-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.watch-row span { cursor: pointer; }
+.watch-row button { border: 0; background: transparent; color: var(--muted); padding: 0 4px; }
+.watch-on { color: #e8a33d; font-weight: 600; }

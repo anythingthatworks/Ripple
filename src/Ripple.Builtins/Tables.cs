@@ -303,3 +303,11 @@ public sealed class InputAttribute : Attribute;
 /// </summary>
 [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property | AttributeTargets.Method)]
 public sealed class OutputAttribute : Attribute;
+
+/// <summary>
+/// A watch: a <c>bool</c> variable (usually a definition, e.g. <c>[Watch] bool Stuck => ...;</c>) the runtime keeps an eye on.
+/// Live play pauses on the frame it becomes true, so you land on the moment something went wrong with the whole history
+/// before it. The editor adds and removes watches as fragments of their own.
+/// </summary>
+[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)]
+public sealed class WatchAttribute : Attribute;

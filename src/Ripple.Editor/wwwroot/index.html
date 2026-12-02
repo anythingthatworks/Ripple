@@ -109,6 +109,10 @@
           </span>
           <input id="variables-filter" type="search" placeholder="Filter…" spellcheck="false">
         </div>
+        <div class="watch-bar">
+          <input id="watch-input" type="text" spellcheck="false" placeholder="Watch: pause when this becomes true… (e.g. Score &gt; 100)" title="A bool expression over the program's variables. It becomes a [Watch] definition of its own; live play pauses on the frame it turns true.">
+        </div>
+        <div id="watch-list" class="watch-list"></div>
         <div id="variables-at" class="panel-note" hidden></div>
         <div id="variables-updated" class="panel-note muted"></div>
         <div class="table-wrap">
@@ -213,6 +217,7 @@
   <script src="lang.js"></script>
   <script src="history.js"></script>
   <script src="entities.js"></script>
+  <script src="watches.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

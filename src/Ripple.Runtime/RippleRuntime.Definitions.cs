@@ -86,11 +86,19 @@ public sealed partial class RippleRuntime
     /// after a reload or a restore under another program). With <paramref name="deliver"/>, values that are new or differ
     /// are delivered as changes in the next instant (REACTIONS_SPEC 3.4).
     /// </summary>
-    private void PrimeDefinitions(bool deliver, IReadOnlyCollection<string> initialized)
+    private void PrimeDefinitions(bool deliver, IReadOnlyCollection<string> initialized, IEnumerable<string>? changed = null)
     {
+        // After a host edit only what depends on the edited variables is recomputed, following the schedule (definitions
+        // come after what they read), so a definition that rebuilds an expensive or reference-typed value is left alone.
+        var dirty = changed is null ? null : new HashSet<string>(changed, StringComparer.Ordinal);
         foreach (var step in _steps.OfType<DefinitionStep>())
         {
             var d = step.Decl;
+            if (dirty is not null)
+            {
+                if (!d.Reads.Any(dirty.Contains)) continue;
+                dirty.Add(d.Variable);
+            }
             try
             {
                 if (step.Evaluate is { } evaluate)
@@ -144,10 +152,10 @@ public sealed partial class RippleRuntime
     /// After a host edit (a debugger or test changing state between instants): definitions follow at once, so the next
     /// instant reads values that match the edited state, and the changes are delivered then.
     /// </summary>
-    private void AfterHostEdit()
+    private void AfterHostEdit(IEnumerable<string>? changed)
     {
         if (_editDepth > 0) return;
-        PrimeDefinitions(deliver: Started, []);
+        PrimeDefinitions(deliver: Started, [], changed);
     }
 
     /// <summary>

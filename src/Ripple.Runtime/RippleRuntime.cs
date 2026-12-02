@@ -113,7 +113,6 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
     public long RunSeed => Options.RunSeed;
     public bool KeyDown(Key key) => Keys.Down(key);
 
-    public System.Collections.Immutable.ImmutableArray<ClientInput> Clients => Keys.Clients;
 
     // ---- the world's output
     /// <summary>What the window shows: the settled draw list of the last instant.</summary>

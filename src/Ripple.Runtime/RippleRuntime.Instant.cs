@@ -261,14 +261,12 @@ public sealed partial class RippleRuntime : IWriteSink
         WriteInput("Time", oldTime, Time);
         WriteInput("DeltaTime", oldDelta, DeltaTime);
         WriteInput("FrameCount", first ? 0L : FrameCount - 1, FrameCount);
-        var oldClients = Keys.Clients;
         foreach (var key in Enum.GetValues<Key>())
         {
             if (key == Key.None) continue;
             WriteInput("Key" + key, Keys.Down(key), input.Down(key));
         }
         Keys = input;
-        WriteInput("Clients", oldClients, input.Clients);
 
         if (first)
         {
@@ -569,7 +567,6 @@ public sealed partial class RippleRuntime : IWriteSink
         "ScreenHeight" => ScreenHeight,
         "RunSeed" => RunSeed,
         "Started" => Started,
-        "Clients" => Keys.Clients,
         _ when name.StartsWith("Key", StringComparison.Ordinal) && Enum.TryParse<Key>(name[3..], out var key) && key != Key.None => Keys.Down(key),
         _ => null,
     };

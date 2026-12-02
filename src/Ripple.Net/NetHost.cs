@@ -20,6 +20,9 @@ public sealed record NetHostOptions
     /// <summary>Send the replicated tables every this many frames.</summary>
     public int SendEvery { get; init; } = 3;
 
+    /// <summary>The program's [Input] that receives the connected clients (an <c>ImmutableArray</c> of a record of its own).</summary>
+    public string ClientsInput { get; init; } = "Clients";
+
     /// <summary>Called once per loop before the frame (e.g. to pump editor work).</summary>
     public Action? BeforeFrame { get; init; }
 
@@ -27,17 +30,22 @@ public sealed record NetHostOptions
 }
 
 /// <summary>
-/// Runs a program headless in real time as a game server (see <see cref="NetProtocol"/>): clients connect over UDP and
-/// report what they control; the host writes them into the built-in <c>Clients</c> every frame, and streams every
-/// variable whose name starts with <c>Net</c> back to all clients.
+/// Runs a program headless in real time as a game server (see <see cref="NetProtocol"/>). Clients connect over UDP and send
+/// their state (a JSON object the program defines) and actions (JSON objects too). Every frame the host writes the list of
+/// clients into the program's [Input] named by <see cref="NetHostOptions.ClientsInput"/>, one element per client:
+/// <c>{ "Id": connection id, "Actions": [actions since the last frame], ...the client's last state }</c>, converted to the
+/// program's own element type. It streams every [Output] variable back to all clients. The protocol knows nothing about
+/// what the program simulates.
 /// </summary>
 public sealed class NetHost : INetEventListener
 {
     private readonly RippleRuntime _runtime;
     private readonly NetHostOptions _options;
     private readonly NetManager _net;
-    private readonly Dictionary<int, ClientInput> _clients = [];
-    private readonly Dictionary<int, List<ClientAction>> _pendingActions = [];
+    private readonly SortedDictionary<int, JsonObject> _clients = [];
+    private readonly Dictionary<int, JsonArray> _pendingActions = [];
+    private readonly bool _hasClientsInput;
+    private readonly HashSet<string> _outputs;
     private readonly Dictionary<string, object?> _sentGlobals = [];
     private readonly HashSet<int> _needsAllGlobals = [];
 
@@ -46,6 +54,9 @@ public sealed class NetHost : INetEventListener
         _runtime = runtime;
         _options = options;
         _net = new NetManager(this) { AutoRecycle = true, UpdateTime = 5, DisconnectTimeout = 10000 };
+        _outputs = new HashSet<string>(runtime.Outputs, StringComparer.Ordinal);
+        _hasClientsInput = runtime.Inputs.Contains(options.ClientsInput);
+        if (!_hasClientsInput) options.Log?.WriteLine($"Note: the program has no [Input] named '{options.ClientsInput}', so it will not see its clients.");
     }
 
     /// <summary>Runs until cancelled (or <see cref="NetHostOptions.Frames"/>); returns the number of frames run.</summary>
@@ -79,13 +90,20 @@ public sealed class NetHost : INetEventListener
         return frames;
     }
 
-    /// <summary>The clients as of now, each carrying the actions it sent since the last frame (delivered once).</summary>
+    /// <summary>The clients as of now, each carrying the actions it sent since the last frame (delivered once), into the program's input.</summary>
     private InputState NextInput()
     {
-        var list = _clients.Values.OrderBy(c => c.Id).Select(c =>
-            _pendingActions.Remove(c.Id, out var acts) ? c with { Actions = [.. acts] } : c with { Actions = ImmutableArray<ClientAction>.Empty })
-            .ToImmutableArray();
-        return InputState.Empty.WithClients(list);
+        if (!_hasClientsInput) return InputState.Empty;
+        var list = new JsonArray();
+        foreach (var (id, state) in _clients)
+        {
+            var client = (JsonObject)state.DeepClone();
+            client["Id"] = id;
+            client["Actions"] = _pendingActions.Remove(id, out var acts) ? acts : new JsonArray();
+            list.Add(client);
+        }
+        _runtime.SetInputJson(_options.ClientsInput, list.ToJsonString());
+        return InputState.Empty;
     }
 
     // ------------------------------------------------------------------ state out
@@ -102,7 +120,7 @@ public sealed class NetHost : INetEventListener
             var tablesNode = new JsonObject();
             foreach (var (name, slot) in _runtime.State.Tables)
             {
-                if (!name.StartsWith("Net", StringComparison.Ordinal)) continue;
+                if (!_outputs.Contains(name)) continue;
                 var rows = new JsonObject();
                 foreach (var (id, value) in slot.Table.Live) rows[id.ToString()] = StateJson.ToNode(value);
                 tablesNode[name] = rows;
@@ -112,7 +130,7 @@ public sealed class NetHost : INetEventListener
 
             foreach (var (name, slot) in _runtime.State.Globals)
             {
-                if (!name.StartsWith("Net", StringComparison.Ordinal)) continue;
+                if (!_outputs.Contains(name)) continue;
                 var value = slot.Cell.Committed;
                 var changed = !_sentGlobals.TryGetValue(name, out var sent) || !Equals(sent, value);
                 if (changed || _needsAllGlobals.Count > 0)
@@ -150,7 +168,7 @@ public sealed class NetHost : INetEventListener
 
     public void OnPeerConnected(NetPeer peer)
     {
-        _clients[peer.Id] = new ClientInput(peer.Id, $"player{peer.Id}", default, default, 0, 0, 0, 0, ImmutableArray<ClientAction>.Empty);
+        _clients[peer.Id] = new JsonObject();
         _needsAllGlobals.Add(peer.Id);
         peer.Send(Encode(NetProtocol.Welcome, new JsonObject { ["id"] = peer.Id }), DeliveryMethod.ReliableOrdered);
         _options.Log?.WriteLine($"Client {peer.Id} connected from {peer.Address}:{peer.Port}");
@@ -174,19 +192,15 @@ public sealed class NetHost : INetEventListener
             {
                 case NetProtocol.State:
                 {
-                    var s = JsonSerializer.Deserialize<ClientState>(json, NetProtocol.Json);
-                    if (s is null || !_clients.TryGetValue(peer.Id, out var old)) return;
-                    _clients[peer.Id] = old with
-                    {
-                        Name = s.Name ?? old.Name, Position = s.Position, Velocity = s.Velocity,
-                        Yaw = s.Yaw, Pitch = s.Pitch, AimYaw = s.AimYaw, AimPitch = s.AimPitch,
-                    };
+                    if (JsonNode.Parse(json) is not JsonObject s || !_clients.ContainsKey(peer.Id)) return;
+                    s.Remove("Id");
+                    s.Remove("Actions");
+                    _clients[peer.Id] = s;
                     break;
                 }
                 case NetProtocol.Action:
                 {
-                    var a = JsonSerializer.Deserialize<ClientAction>(json, NetProtocol.Json);
-                    if (a is null) return;
+                    if (JsonNode.Parse(json) is not JsonObject a) return;
                     if (!_pendingActions.TryGetValue(peer.Id, out var list)) _pendingActions[peer.Id] = list = [];
                     list.Add(a);
                     break;
@@ -207,14 +221,12 @@ public sealed class NetHost : INetEventListener
     public void OnNetworkLatencyUpdate(NetPeer peer, int latency) { }
 }
 
-/// <summary>A client's continuous state message.</summary>
-public sealed record ClientState(string? Name, System.Numerics.Vector3 Position, System.Numerics.Vector3 Velocity, float Yaw, float Pitch, float AimYaw, float AimPitch);
-
 /// <summary>
 /// The wire format: one byte of message kind, then UTF-8 JSON (vectors as {"X":..,"Y":..,"Z":..}).
-/// Server → client: Welcome {id}; Globals {name: value} (changed <c>Net*</c> globals, all of them on connect);
-/// Tables {frame, time, tables: {name: {entityId: value}}} (every <c>Net*</c> component table, every few frames).
-/// Client → server: State (<see cref="ClientState"/>, sent often, unreliable); Action (<see cref="ClientAction"/>, reliable).
+/// Server → client: Welcome {id}; Globals {name: value} (changed [Output] globals, all of them on connect);
+/// Tables {frame, time, tables: {name: {entityId: value}}} (every per-entity [Output], every few frames).
+/// Client → server: State (a JSON object of the program's client fields, sent often, unreliable; it replaces the last one);
+/// Action (a JSON object of the program's action fields, reliable; delivered in exactly one frame).
 /// </summary>
 public static class NetProtocol
 {

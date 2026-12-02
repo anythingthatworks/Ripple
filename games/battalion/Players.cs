@@ -1,7 +1,7 @@
 // Every frame: connected clients become player soldiers at the start (and leave when they disconnect); their positions
 // come from their clients; they mount the vehicle (first in drives, the next takes the turret) and dismount; the hits they
 // report wait in Shots for the next fire phase.
-void Players(ImmutableArray<ClientInput> Clients)
+void Players(ImmutableArray<NetClient> Clients)
 {
     if (Map.N == 0) return;
     var c = Settings;

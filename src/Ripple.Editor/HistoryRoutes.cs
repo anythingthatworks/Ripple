@@ -306,7 +306,6 @@ public static class SnapshotJson
             "ScreenWidth" => snapshot.ScreenWidth,
             "ScreenHeight" => snapshot.ScreenHeight,
             "Started" => snapshot.Started,
-            "Clients" => StateJson.ToNode(snapshot.Keys.Clients),
             "Screen" => snapshot.Screen.Count,
             _ when name.StartsWith("Key", StringComparison.Ordinal) && Enum.TryParse<Ripple.Builtins.Key>(name[3..], out var key) => snapshot.Keys.Down(key),
             "Entities" => snapshot.Entities.Live.Length,

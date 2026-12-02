@@ -14,9 +14,6 @@ public interface IRuntimeServices
     bool Started { get; }
     bool KeyDown(Key key);
 
-    /// <summary>Connected network clients (empty without a network host).</summary>
-    System.Collections.Immutable.ImmutableArray<ClientInput> Clients { get; }
-
     /// <summary>The world output the program draws to (TRIGGERS_SPEC 4).</summary>
     GlobalVar<DrawList> Screen { get; }
 
@@ -99,8 +96,6 @@ public abstract class ProgramBase
     protected long RunSeed => __Runtime.RunSeed;
     /// <summary>False before the first instant; the world sets it to true in the first instant (it changes once), for setup with nothing else to trigger on.</summary>
     protected bool Started => __Runtime.Started;
-    /// <summary>The connected network clients, one entry per connection, sorted by id. A network host writes it every instant; it changes when any client moves, acts, joins or leaves. Empty without a network host.</summary>
-    protected System.Collections.Immutable.ImmutableArray<ClientInput> Clients => __Runtime.Clients;
     /// <summary>True while the Left key is held. The world writes it every instant; it changes when the key goes down or up.</summary>
     protected bool KeyLeft => __Runtime.KeyDown(Key.Left);
     /// <summary>True while the Right key is held. The world writes it every instant; it changes when the key goes down or up.</summary>
@@ -342,7 +337,6 @@ public static class BuiltinNames
             ["ScreenHeight"] = "int",
             ["RunSeed"] = "long",
             ["Started"] = "bool",
-            ["Clients"] = "ImmutableArray<ClientInput>",
         };
         foreach (var key in Enum.GetValues<Key>())
             if (key != Key.None) inputs["Key" + key] = "bool";

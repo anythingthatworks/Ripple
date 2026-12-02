@@ -58,7 +58,7 @@ public static class TypeRules
 
             if (ns == "Ripple.Builtins")
             {
-                return named.Name is "Entity" or "Color" or "InputState" or "Key" or "DrawList" or "Written" or "Changed" or "ClientInput" or "ClientAction" || named.BaseType?.Name == "DrawCommand" || named.Name == "DrawCommand"
+                return named.Name is "Entity" or "Color" or "InputState" or "Key" or "DrawList" or "Written" or "Changed" || named.BaseType?.Name == "DrawCommand" || named.Name == "DrawCommand"
                     ? null
                     : $"'{named.Name}' cannot be stored in a variable";
             }

@@ -115,8 +115,20 @@ public sealed class CompiledProgram : IDisposable
     }
 }
 
-/// <summary>Collectible context: Ripple.Builtins and the framework resolve from the default context.</summary>
+/// <summary>
+/// Collectible context. Ripple.Builtins resolves to the very assembly the host loaded (so ProgramBase is one type), and its
+/// neighbours resolve through the host's own context; the framework resolves from the default context. This is what lets
+/// a host that loads Ripple into a plugin context of its own (Godot does) run programs.
+/// </summary>
 internal sealed class ProgramLoadContext(string name) : AssemblyLoadContext(name, isCollectible: true)
 {
-    protected override Assembly? Load(AssemblyName assemblyName) => null;
+    protected override Assembly? Load(AssemblyName assemblyName)
+    {
+        var builtins = typeof(ProgramBase).Assembly;
+        if (AssemblyName.ReferenceMatchesDefinition(assemblyName, builtins.GetName())) return builtins;
+        var host = GetLoadContext(builtins);
+        if (host is null || host == Default) return null;
+        try { return host.LoadFromAssemblyName(assemblyName); }
+        catch (Exception e) when (e is FileNotFoundException or FileLoadException or BadImageFormatException) { return null; }
+    }
 }

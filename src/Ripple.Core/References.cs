@@ -44,7 +44,8 @@ public static class RoslynSetup
                 paths.Add(p);
         if (paths.Count == 0)
             foreach (var p in Directory.GetFiles(frameworkDir, "*.dll")) paths.Add(p);
-        paths.Add(typeof(ProgramBase).Assembly.Location);
+        var builtins = typeof(ProgramBase).Assembly;
+        if (builtins.Location.Length > 0) paths.Add(builtins.Location);
 
         var refs = new List<MetadataReference>();
         foreach (var p in paths)
@@ -60,7 +61,19 @@ public static class RoslynSetup
             }
             catch (Exception) { /* native or unreadable file; skip */ }
         }
+        if (builtins.Location.Length == 0) refs.Add(InMemoryReference(builtins));
         return refs;
+    }
+
+    /// <summary>
+    /// A reference to an assembly that has no file (a host such as Godot loads its plugin assemblies from memory): Roslyn
+    /// reads the metadata the runtime already holds.
+    /// </summary>
+    private static unsafe MetadataReference InMemoryReference(System.Reflection.Assembly assembly)
+    {
+        if (!System.Reflection.Metadata.AssemblyExtensions.TryGetRawMetadata(assembly, out var blob, out var length))
+            throw new InvalidOperationException($"Cannot read the metadata of {assembly.GetName().Name}.");
+        return AssemblyMetadata.Create(ModuleMetadata.CreateFromMetadata((IntPtr)blob, length)).GetReference();
     }
 }
 

@@ -1,1 +1,2 @@
-Component<NetUnitView> NetUnit;
+// Replicated to every client.
+[Output] Component<NetUnitView> NetUnit;

@@ -1,1 +1,2 @@
-Component<NetPlayerView> NetPlayer;
+// Replicated to every client.
+[Output] Component<NetPlayerView> NetPlayer;

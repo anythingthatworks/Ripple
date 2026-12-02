@@ -124,6 +124,7 @@ public static class Analyzer
             foreach (var (name, member) in _members) ScanIterationOrder(name, member);
             CheckKeys();
             CheckSetConflicts();
+            CheckInputs();
             CheckFragmentNames();
 
             var graph = BuildGraph();
@@ -380,6 +381,7 @@ public static class Analyzer
                             Name = name, Kind = VariableKind.Component, Fragment = fragment, ValueType = element,
                             TypeName = element.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
                             FullTypeName = element.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                            World = RoleOf(symbol),
                         };
                         _fragmentKinds[fragment] = "component";
                     }
@@ -395,6 +397,7 @@ public static class Analyzer
                             TypeName = symbol.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
                             FullTypeName = symbol.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
                             Initializer = declarator.Initializer?.Value,
+                            World = RoleOf(symbol),
                         };
                         _fragmentKinds[fragment] = "global";
                     }
@@ -528,9 +531,22 @@ public static class Analyzer
                 {
                     Name = name, Kind = perEntity ? VariableKind.Component : VariableKind.Global, Fragment = definition.Fragment,
                     ValueType = type, TypeName = definition.TypeName, FullTypeName = definition.FullTypeName, Definition = definition,
+                    World = resolved.Any(r => RoleOf(r.Symbol) == WorldRole.Output) ? WorldRole.Output : WorldRole.None,
                 };
             }
             return true;
+        }
+
+        /// <summary>[Input] or [Output] on a program variable: the host writes it, or reads it.</summary>
+        private static WorldRole RoleOf(ISymbol symbol)
+        {
+            foreach (var a in symbol.GetAttributes())
+                switch (a.AttributeClass?.ToDisplayString())
+                {
+                    case "Ripple.Builtins.InputAttribute": return WorldRole.Input;
+                    case "Ripple.Builtins.OutputAttribute": return WorldRole.Output;
+                }
+            return WorldRole.None;
         }
 
         private VariableDecl BuiltinVariable(string name, WorldRole role) => new()
@@ -893,6 +909,17 @@ public static class Analyzer
         /// Two reactions setting a variable whose settled value matters (a change trigger, a definition or a read) is a
         /// warning (REACTIONS_SPEC 5.2): if both run in one instant, the last in schedule order wins.
         /// </summary>
+        /// <summary>An [Input] belongs to the host: the program reads it and triggers on it, and never writes it.</summary>
+        private void CheckInputs()
+        {
+            foreach (var f in _listeners.Values.OrderBy(f => f.Name, StringComparer.Ordinal))
+                foreach (var w in f.Writes.Order(StringComparer.Ordinal))
+                    if (_symbols.Variables.TryGetValue(w, out var v) && v.Kind != VariableKind.Builtin && v.World == WorldRole.Input)
+                        Error(Codes.InputWritten, $"'{w}' is an [Input]: the host writes it, so '{f.Label ?? f.Name}' cannot. Keep what the program derives from it in a variable of its own.", f.Fragment);
+            foreach (var v in _symbols.Variables.Values.Where(v => v.World == WorldRole.Input && v.IsDefined && v.Kind != VariableKind.Builtin))
+                Error(Codes.InputWritten, $"'{v.Name}' is defined, so it cannot be an [Input]: an input is state the host writes.", v.Fragment);
+        }
+
         private void CheckSetConflicts()
         {
             var functions = _listeners.Values.ToList();

@@ -12,11 +12,16 @@ namespace Ripple.Runtime;
 /// </summary>
 public static class ValueMigrator
 {
-    public static bool TryConvert(object? value, Type target, out object? result)
+    /// <summary>
+    /// Converts <paramref name="value"/> to <paramref name="target"/>. Records, structs and tuples copy field by field. Normally the types
+    /// must have the same full name (a hot reload); <paramref name="byShape"/> matches any two such types with fields of the same names,
+    /// which is how a host passes its own records to a program and reads the program's back.
+    /// </summary>
+    public static bool TryConvert(object? value, Type target, out object? result, bool byShape = false)
     {
         try
         {
-            result = Convert(value, target);
+            result = Convert(value, target, byShape);
             return true;
         }
         catch (Exception)
@@ -26,14 +31,14 @@ public static class ValueMigrator
         }
     }
 
-    private static object? Convert(object? value, Type target)
+    private static object? Convert(object? value, Type target, bool shape)
     {
         if (value is null) return target.IsValueType && Nullable.GetUnderlyingType(target) is null ? Activator.CreateInstance(target) : null;
         var source = value.GetType();
         if (target.IsAssignableFrom(source)) return value;
 
         var underlying = Nullable.GetUnderlyingType(target);
-        if (underlying is not null) return Convert(value, underlying);
+        if (underlying is not null) return Convert(value, underlying, shape);
 
         if (target.IsEnum)
             return Enum.Parse(target, value.ToString()!);
@@ -42,31 +47,38 @@ public static class ValueMigrator
         {
             var def = target.GetGenericTypeDefinition();
             if (def.FullName!.StartsWith("System.ValueTuple`", StringComparison.Ordinal))
-                return ConvertFields(value, target);
+                return ConvertFields(value, target, shape);
             if (target.Namespace == "System.Collections.Immutable")
-                return ConvertImmutable(value, target, def);
+                return ConvertImmutable(value, target, def, shape);
         }
 
-        if (source.FullName != target.FullName)
+        if (!shape && source.FullName != target.FullName)
             throw new InvalidOperationException($"Cannot convert {source.FullName} to {target.FullName}.");
 
-        return ConvertFields(value, target);
+        if (shape && (target.IsPrimitive || target == typeof(string) || target == typeof(decimal)))
+            return System.Convert.ChangeType(value, target, System.Globalization.CultureInfo.InvariantCulture);
+        return ConvertFields(value, target, shape);
     }
 
-    private static object ConvertFields(object value, Type target)
+    private static object ConvertFields(object value, Type target, bool shape)
     {
         var source = value.GetType();
         var result = RuntimeHelpers.GetUninitializedObject(target);
-        foreach (var field in AllInstanceFields(target))
+        var sourceFields = FieldsOf(source);
+        foreach (var field in FieldsOf(target).Values)
         {
-            var sourceField = AllInstanceFields(source).FirstOrDefault(f => f.Name == field.Name);
+            var sourceField = sourceFields.GetValueOrDefault(field.Name);
             var fieldValue = sourceField is null
                 ? (field.FieldType.IsValueType ? Activator.CreateInstance(field.FieldType) : null)
-                : Convert(sourceField.GetValue(value), field.FieldType);
+                : Convert(sourceField.GetValue(value), field.FieldType, shape);
             field.SetValue(result, fieldValue);
         }
         return result;
     }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, Dictionary<string, FieldInfo>> Fields = new();
+
+    private static Dictionary<string, FieldInfo> FieldsOf(Type t) => Fields.GetOrAdd(t, x => AllInstanceFields(x).GroupBy(f => f.Name).ToDictionary(g => g.Key, g => g.First()));
 
     private static IEnumerable<FieldInfo> AllInstanceFields(Type t)
     {
@@ -75,7 +87,7 @@ public static class ValueMigrator
                 yield return f;
     }
 
-    private static object ConvertImmutable(object value, Type target, Type def)
+    private static object ConvertImmutable(object value, Type target, Type def, bool shape)
     {
         var args = target.GetGenericArguments();
         if (args.Length == 2 && value is IEnumerable pairs) // ImmutableDictionary / ImmutableSortedDictionary
@@ -85,8 +97,8 @@ public static class ValueMigrator
             foreach (var pair in pairs)
             {
                 var pt = pair.GetType();
-                var k = Convert(pt.GetProperty("Key")!.GetValue(pair), args[0]);
-                var v = Convert(pt.GetProperty("Value")!.GetValue(pair), args[1]);
+                var k = Convert(pt.GetProperty("Key")!.GetValue(pair), args[0], shape);
+                var v = Convert(pt.GetProperty("Value")!.GetValue(pair), args[1], shape);
                 converted.Add(Activator.CreateInstance(builderType, k, v)!);
             }
             var factory = def.Name.StartsWith("ImmutableSortedDictionary") ? typeof(ImmutableSortedDictionary) : typeof(ImmutableDictionary);
@@ -96,7 +108,7 @@ public static class ValueMigrator
         if (args.Length == 1 && value is IEnumerable items)
         {
             var converted = new List<object?>();
-            foreach (var item in items) converted.Add(Convert(item, args[0]));
+            foreach (var item in items) converted.Add(Convert(item, args[0], shape));
             var factory = def.Name switch
             {
                 "ImmutableArray`1" => typeof(ImmutableArray),

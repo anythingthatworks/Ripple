@@ -288,3 +288,18 @@ public sealed class Component<T> : IEnumerable<(Entity Entity, T Value)>
 /// <summary>No longer needed: per-entity parameters read the start of the instant already. Kept so the analyzer can say so.</summary>
 [AttributeUsage(AttributeTargets.Parameter)]
 public sealed class PreviousAttribute : Attribute;
+
+/// <summary>
+/// An input of the program: a variable the host (the world the program runs in: a game engine, a network host, a tool)
+/// writes before an instant, and the program only reads and triggers on. Its writes are recorded with the frame, so history,
+/// replay and why chains cover what the host said. Programs declare their own inputs, of their own types.
+/// </summary>
+[AttributeUsage(AttributeTargets.Field)]
+public sealed class InputAttribute : Attribute;
+
+/// <summary>
+/// An output of the program: a variable (state or defined) the host reads after an instant, to draw it, send it or act on
+/// it. A network host replicates outputs to its clients.
+/// </summary>
+[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property | AttributeTargets.Method)]
+public sealed class OutputAttribute : Attribute;

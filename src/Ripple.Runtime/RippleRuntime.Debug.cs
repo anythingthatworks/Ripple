@@ -29,13 +29,52 @@ public sealed partial class RippleRuntime
             slot.Cell.Committed = value;
             Touched(name, null, old, value);
             RecordEdit(new SetGlobalEdit(name, value));
-            AfterHostEdit();
+            AfterHostEdit([name]);
         }
     }
 
     public void SetGlobalJson(string name, string json)
     {
         lock (Sync) SetGlobal(name, StateJson.Deserialize(json, State.Globals[name].Type));
+    }
+
+    /// <summary>The program's [Input] and [Output] variables, by name.</summary>
+    public IReadOnlyList<string> Inputs => Analysis.Variables.Values.Where(v => v.World == WorldRole.Input && v.Kind != VariableKind.Builtin).Select(v => v.Name).Order(StringComparer.Ordinal).ToList();
+
+    public IReadOnlyList<string> Outputs => Analysis.Variables.Values.Where(v => v.World == WorldRole.Output && v.Kind != VariableKind.Builtin).Select(v => v.Name).Order(StringComparer.Ordinal).ToList();
+
+    /// <summary>
+    /// What a host calls to give the program an [Input]: best from inside the input callback of <see cref="Advance"/>, which runs
+    /// only when a frame does. The write is recorded with the frame (a host edit), so replay and why chains see it; a value equal
+    /// to the current one is not a write. A value of a host-side type of the same shape is converted to the program's type.
+    /// </summary>
+    public void SetInput(string name, object? value)
+    {
+        lock (Sync)
+        {
+            if (!State.Globals.TryGetValue(name, out var slot)) throw new KeyNotFoundException($"No global '{name}'.");
+            if (!Analysis.Variables.TryGetValue(name, out var v) || v.World != WorldRole.Input) throw new InvalidOperationException($"'{name}' is not an [Input] of the program.");
+            if (value is not null && !slot.Type.IsInstanceOfType(value)) value = ValueMigrator.TryConvert(value, slot.Type, out var converted, byShape: true) ? converted : throw new InvalidCastException($"Cannot convert {value.GetType().Name} to the type of '{name}'.");
+            if (Equals(slot.Cell.Committed, value)) return;
+            SetGlobal(name, value);
+        }
+    }
+
+    /// <summary><see cref="SetInput"/> from JSON (property names as the program's type has them).</summary>
+    public void SetInputJson(string name, string json)
+    {
+        lock (Sync)
+        {
+            if (!State.Globals.TryGetValue(name, out var slot)) throw new KeyNotFoundException($"No global '{name}'.");
+            SetInput(name, StateJson.Deserialize(json, slot.Type));
+        }
+    }
+
+    /// <summary>An output (or any variable) converted to a host-side type of the same shape (records by property name).</summary>
+    public T? GetAs<T>(string name)
+    {
+        var value = GetGlobal(name);
+        return value is T t ? t : value is not null && ValueMigrator.TryConvert(value, typeof(T), out var converted, byShape: true) ? (T?)converted : default;
     }
 
     /// <summary>Live entities that have the given component, in id order.</summary>
@@ -63,7 +102,7 @@ public sealed partial class RippleRuntime
             table.SetLiveDirect(e.Id, value);
             Touched(component, e.Id, old, value);
             RecordEdit(new SetComponentEdit(component, e.Id, value));
-            AfterHostEdit();
+            AfterHostEdit([component]);
         }
     }
 
@@ -90,7 +129,7 @@ public sealed partial class RippleRuntime
                 _editDepth--;
             }
             RecordEdit(new SpawnEdit(new Dictionary<string, string>(componentsJson), e.Id));
-            AfterHostEdit();
+            AfterHostEdit([.. componentsJson.Keys, BuiltinNames.Entities]);
             return e;
         }
     }
@@ -105,7 +144,7 @@ public sealed partial class RippleRuntime
                 slot.Table.Purge(e.Id);
             Entities.DestroyNow(e.Id);
             RecordEdit(new DestroyEdit(e.Id));
-            AfterHostEdit();
+            AfterHostEdit(null);
         }
     }
 

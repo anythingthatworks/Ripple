@@ -69,6 +69,28 @@ The runtime remembers the last 10 seconds (see [HISTORY_SPEC.md](HISTORY_SPEC.md
 - Ask "why is Score 290?" (W, or the Why links): the Why tab follows the answer back through listeners, frames and
   entities to the input that started it.
 
+Debugging behaviour:
+- **Entities**: type `#12` in the search box, or click a per-entity variable's count in the list. You see every value of
+  that entity at the frame on screen, each with a "why?". Click a variable's name for its change timeline, which says
+  what changed each time.
+- **The long history**: besides the 600-frame ring, every change of every variable is kept: the last 4096 per variable,
+  with its frame, writer and entity. A plan that changes rarely can be traced back minutes.
+- **Inside helpers**: in a why chain, open "inside: the helper calls it made". The frame is replayed with every helper
+  call recorded: arguments, results, and which reaction run made it. For an entity, it shows only the calls involving it.
+  The compiler instruments helpers; normal play pays one field read per call.
+- **Watches**: type a bool expression above the list (`Units.Any(u => u.P.Kind == "wait")`). It becomes a
+  `[Watch] bool WatchN => ...;` fragment, and live play pauses on the frame it turns true.
+- **`Rising X`**: a trigger on a bool becoming true, and not on it becoming false. Reactions that rise on `Phase == 1` and
+  `Phase == 2` are known never to meet, so writing the same variables is not a set conflict.
+
+Hosts: a program declares its own inputs and outputs. `[Input]` variables are written only by the host, and those writes
+are recorded with the frame, so replay and why chains include them. `[Output]` variables are read by the host. A host
+calls `runtime.SetInput(name, value)` inside `Advance`'s input callback and `runtime.GetAs<T>(name)` after it; values
+convert between the host's records and the program's by shape (same property names). `ripple run <dir> --serve` is a UDP
+game server: it writes connected clients into the `[Input]` named `Clients` and replicates every `[Output]`. Ripple also
+runs inside a game engine: call `Embedding.UseSharedFrameworks()` first, so the editor's web server can start in a process
+that only loaded the base .NET runtime (`games/battalion-client` does this in Godot).
+
 Randomness is `Chaos(keys)`: a pure function of keys from the game's own logic. A change to one random value leaves
 the others alone, and replays match exactly. `RunSeed` is the run's only real entropy: random for each windowed run,
 0 headless, and set with `--run-seed N`.

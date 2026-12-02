@@ -5,7 +5,10 @@ players fight in it as Blue infantry with a Bradley-type IFV.
 
 - **`games/battalion`**: the battle, as a Ripple program (the server). Every rule and every AI decision is Ripple code, so the
   Ripple editor shows it live: the graph, values, history, and why chains.
-- **`games/battalion-client`**: the Godot 4.4 (.NET) client. It draws the battle and runs the local player.
+- **`games/battalion-client`**: the Godot 4.4 (.NET) client. Its gameplay logic is a second Ripple program
+  (`battalion-client/logic`): looking, moving, driving, seats, weapons, the HUD's content, what it tells the server, and the
+  playtesting bot. Godot only draws, runs physics and ray casts, and carries the network messages. Each client serves its
+  own editor: http://localhost:5051 for the first, 5052 for the second (`--editor-port`).
 - **`src/Ripple.Net`**: runs any Ripple program as a UDP game server (`ripple run <dir> --serve`).
 
 ## Play
@@ -39,7 +42,7 @@ Platoons field full bodies: infantry 9 soldiers, tanks 4, SPG batteries 4. Each 
 formation, and a platoon fields ceil(strength × bodies) of them. Players hit bodies, so each rifle hit takes damage ÷ bodies
 off its platoon. Damage the AI deals to a player or the IFV is scaled up from platoon damage to one body (×9 and ×4).
 
-Each phase of the testbed's tick runs as a Ripple reaction on its own frame. At 20 frames a second, a tick is 10 frames
+Each phase of the testbed's tick runs as a Ripple reaction on its own frame (`Rising EconomyNow`, `EconomyNow => Phase == 0`). At 20 frames a second, a tick is 10 frames
 (0.5 s), so every phase sees the previous phase's results, as in the testbed. In order:
 1. Economy
 2. Vision
@@ -53,14 +56,17 @@ Each phase of the testbed's tick runs as a Ripple reaction on its own frame. At 
 10. Bodies
 
 The phases work on a `World` view built from the components (`Units`, `Battle`) and write back only what they change. To see:
-- **why a unit did something:** look at its `Mind` component. `Chain` records what every decision node said.
+- **why a unit did something:** type its id (`#12`) in the editor's search, press why? on its `Plan` or `Mind`, and open
+  "inside: the helper calls it made": every decision node it ran and what each returned (`Mind.Chain` keeps a text summary too).
+- **how it got there:** click `Plan` in the entity view for every change it went through, with the reaction that made it.
 - **what it is doing:** look at its `Plan` (kind, node, why).
 
-Variables whose names start with `Net` are replicated to clients:
+The `[Output]` variables are replicated to clients:
 - tables `NetBody`, `NetUnit`, `NetPlayer` and `NetVehicle`;
 - globals `NetMap`, `NetOwner`, `NetStatus` and `NetFx`.
 
-Clients send their state into the built-in `Clients`; the `Players` reaction turns it into player units, mounting, and hits.
+Clients arrive in the `[Input] ImmutableArray<NetClient> Clients` (the server's own `NetClient` and `ClientAction` records); the
+`Players` reaction turns them into player units, mounting, and hits.
 
 ## Deliberately simplified for this pass
 

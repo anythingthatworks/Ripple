@@ -110,6 +110,26 @@ public class HostIoTests
     }
 
     [Fact]
+    public void ReplayingAFrameRecordsItsHelperCallsAndLeavesThePresentAlone()
+    {
+        using var rt = Run.Start("int N = 0;", "int Twice(int x) => Add(x, x);", "int Add(int a, int b) { if (a < 0) return 0; return a + b; }",
+            "void Log(string s) { }", $"void Step({Tick}) {{ N = Twice(N + 1); Log(\"x\"); }}");
+        for (var i = 0; i < 4; i++) Step(rt);
+        var n = rt.GetGlobal<int>("N");
+        var frame = rt.FrameCount;
+        var rec = rt.RecordCalls(2)!;
+        Assert.Equal(n, rt.GetGlobal<int>("N"));
+        Assert.Equal(frame, rt.FrameCount);
+        var twice = Assert.Single(rec.Calls, c => c.Function == "Twice");
+        Assert.Equal(twice.Index, Assert.Single(rec.Calls, c => c.Function == "Add").Parent);
+        Assert.StartsWith("Step#", twice.Invocation);
+        Assert.Equal("7", twice.Args); // N went 0, 2, 6: frame 2 starts at 6, plus 1
+        Assert.Equal("14", twice.Result);
+        Assert.Contains(rec.Calls, c => c.Function == "Log" && c.Args == "\"x\"");
+        Assert.False(CallTrace.On);
+    }
+
+    [Fact]
     public void TheChangeLogKeepsEveryChangeWithItsWriterAndEntity()
     {
         using var rt = Run.Start("Component<int> Hp;", "int Spawned = 0;", "void Make(bool Started) { if (Started) { var e = Spawn(); Hp[e] = 10; } }",

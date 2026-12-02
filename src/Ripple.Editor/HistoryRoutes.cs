@@ -105,6 +105,43 @@ internal static class HistoryRoutes
             return Results.Text(new JsonObject { ["frame"] = n, ["values"] = values }.ToJsonString(), "application/json");
         });
 
+        // Inside a frame: the frame replayed with every helper call recorded. `invocation` ("DecideTick#3", "define Map")
+        // keeps one run's calls; `entity` keeps the calls whose arguments mention it (an Entity, or a record whose Id is it),
+        // with what they called and what called them.
+        app.MapGet("/api/frames/{n:long}/calls", (long n, string? invocation, int? entity, int? limit) =>
+        {
+            var recording = runtime.RecordCalls(n);
+            if (recording is null) return Results.NotFound(new { error = $"Frame {n} is not in the history, so it cannot be replayed." });
+            var calls = invocation is null ? recording.Calls : recording.Calls.Where(c => c.Invocation == invocation).ToList();
+            var related = false;
+            if (entity is int e)
+            {
+                var marks = new[] { $"#{e},", $"#{e})", $"#{e} ", $"Id: {e},", $"Id: {e} }}" };
+                var hit = calls.Where(c => marks.Any(m => c.Args.Contains(m, StringComparison.Ordinal) || c.Args == $"#{e}")).Select(c => c.Index).ToHashSet();
+                if (hit.Count > 0)
+                {
+                    related = true;
+                    var keep = new HashSet<int>(hit);
+                    var byIndex = recording.Calls.ToDictionary(c => c.Index);
+                    foreach (var c in calls) // descendants: calls whose ancestor is kept
+                        if (c.Parent >= 0 && keep.Contains(c.Parent)) keep.Add(c.Index);
+                    foreach (var i in hit.ToList()) // ancestors
+                        for (var p = byIndex[i].Parent; p >= 0 && keep.Add(p); p = byIndex[p].Parent) { }
+                    calls = calls.Where(c => keep.Contains(c.Index)).ToList();
+                }
+            }
+            var max = Math.Clamp(limit ?? 3000, 1, 20000);
+            var list = new JsonArray(calls.Take(max).Select(c => (JsonNode)new JsonObject
+            {
+                ["i"] = c.Index, ["parent"] = c.Parent, ["depth"] = c.Depth, ["fn"] = c.Function, ["args"] = c.Args, ["result"] = c.Result,
+            }).ToArray());
+            return Results.Text(new JsonObject
+            {
+                ["frame"] = n, ["invocation"] = invocation, ["entity"] = entity, ["related"] = related, ["total"] = calls.Count,
+                ["truncated"] = recording.Truncated || calls.Count > max, ["calls"] = list,
+            }.ToJsonString(), "application/json");
+        });
+
         // The long history: a variable's changes (one entity's, with entity), oldest first, up to frame `before`.
         app.MapGet("/api/changes", (string name, int? entity, int? limit, long? before) =>
         {

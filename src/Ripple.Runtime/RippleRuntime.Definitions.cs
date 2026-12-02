@@ -33,6 +33,7 @@ public sealed partial class RippleRuntime
         var forced = _forced.ContainsKey(new WriteKey(d.Variable, null));
         if (!forced && !d.Reads.Any(_dirty.Contains)) return;
         _definitionDepth[d.Variable] = d.Reads.Select(VariableDepth).DefaultIfEmpty(0).Max();
+        if (CallTrace.On) CallTrace.Invocation($"define {d.Variable}");
         _recomputed.Add(d.Variable);
         var changed = false;
         _readSettled = true;

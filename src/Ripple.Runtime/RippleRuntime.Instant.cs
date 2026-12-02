@@ -227,7 +227,7 @@ public sealed partial class RippleRuntime : IWriteSink
         var report = new FrameReport(FrameCount, ran, changed, trace);
         FrameCount++;
         LastFrame = report;
-        FrameCompleted?.Invoke(report);
+        if (_quiet == 0) FrameCompleted?.Invoke(report);
         return (report, hash);
     }
 
@@ -470,6 +470,7 @@ public sealed partial class RippleRuntime : IWriteSink
 
         _writer = f.Name;
         _invocation = index;
+        if (CallTrace.On) CallTrace.Invocation($"{f.Name}#{index}");
         _instance.__EntitiesProcessed = 0;
         var start = Stopwatch.GetTimestamp();
         try

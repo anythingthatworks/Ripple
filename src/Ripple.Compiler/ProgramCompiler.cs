@@ -34,6 +34,8 @@ public static class ProgramCompiler
         {
             var model = analysis.Compilation.GetSemanticModel(tree);
             var root = new VariableRewriter(model, analysis).Visit(tree.GetRoot());
+            var helpers = analysis.Helpers.Values.Where(h => h.Fragment == name).Select(h => h.Symbol.Name).ToHashSet(StringComparer.Ordinal);
+            if (helpers.Count > 0) root = new CallTraceRewriter(helpers).Visit(root);
             var rewritten = tree.WithRootAndOptions(root, tree.Options);
             trees.Add(rewritten);
             fragmentOfTree[rewritten] = name;

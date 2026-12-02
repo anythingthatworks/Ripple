@@ -494,6 +494,49 @@ public sealed partial class RippleRuntime
     private readonly Dictionary<string, bool> _watchWas = new(StringComparer.Ordinal);
 
     /// <summary>After a live frame: a [Watch] that became true pauses live play on that frame.</summary>
+    private int _quiet;
+
+    /// <summary>A recorded frame replayed with every helper call recorded (see <see cref="CallTrace"/>).</summary>
+    public sealed record CallRecording(long Frame, IReadOnlyList<CallNode> Calls, bool Truncated, int CodeVersion);
+
+    private CallRecording? _lastCalls;
+
+    /// <summary>
+    /// Replays frame <paramref name="frame"/> from its recorded start state, host edits and input with every helper call recorded,
+    /// then puts the present back exactly as it was. The replay runs the current code (after a hot reload, that is what you ask
+    /// about). Null when the frame is not in the history. The last recording is kept, so asking again is free.
+    /// </summary>
+    public CallRecording? RecordCalls(long frame)
+    {
+        lock (Sync)
+        {
+            if (_lastCalls is { } last && last.Frame == frame && last.CodeVersion == CodeVersion && !(Record(frame)?.Stale ?? true)) return last;
+            var record = Record(frame);
+            if (record is null || !record.SnapshotValid || record.Snapshot is null) return null;
+            var saved = Capture();
+            var savedHash = _lastHash;
+            var savedLast = LastFrame;
+            _replaying++;
+            _quiet++;
+            try
+            {
+                Restore(record.Snapshot);
+                foreach (var edit in record.HostEdits) edit.Apply(this);
+                using var recorder = CallTrace.Record();
+                ExecuteFrame(record.Input, null);
+                return _lastCalls = new CallRecording(frame, recorder.Calls.ToList(), recorder.Truncated, CodeVersion);
+            }
+            finally
+            {
+                Restore(saved);
+                _lastHash = savedHash;
+                LastFrame = savedLast;
+                _replaying--;
+                _quiet--;
+            }
+        }
+    }
+
     private void CheckWatches(long frame)
     {
         foreach (var v in Analysis.Variables.Values)

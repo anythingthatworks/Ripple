@@ -642,3 +642,11 @@ button.primary { border-color: var(--focus); color: var(--focus); }
 .watch-row span { cursor: pointer; }
 .watch-row button { border: 0; background: transparent; color: var(--muted); padding: 0 4px; }
 .watch-on { color: #e8a33d; font-weight: 600; }
+
+/* ---- why: calls inside a run ---- */
+.why-calls { margin: 2px 0 4px 14px; font-size: 11px; }
+.why-calls summary { cursor: pointer; color: var(--muted); }
+.calls-filter { width: 100%; box-sizing: border-box; margin: 3px 0; font-size: 11px; }
+.calls-list { max-height: 360px; overflow: auto; }
+.call-row { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; line-height: 1.5; }
+.call-row:hover { background: rgba(128,128,128,0.12); }

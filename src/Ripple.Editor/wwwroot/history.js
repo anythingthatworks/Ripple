@@ -440,7 +440,7 @@ function stepTitle(step) {
   const name = label(step.variable, step.entity);
   const change = step.by.kind === 'beforeHistory' || step.by.kind === 'initial'
     ? `= ${shortValue(step.after)}`
-    : `${shortValue(step.before)} → ${shortValue(step.after)}`;
+    : (typeof describeChange === 'function' && describeChange(step.before, step.after)) || `${shortValue(step.before)} → ${shortValue(step.after)}`;
   const who = {
     functions: `frame ${step.frame}`,
     definition: `its definition · frame ${step.frame}`,
@@ -538,6 +538,7 @@ function contributionElement(step, c, depth) {
     code.onclick = () => openFragment(line.fragment, line.line);
     item.append(code);
   }
+  item.append(callsElement(step, c));
   return item;
 }
 
@@ -657,4 +658,61 @@ function initHistory() {
   initTransport();
   initWhy();
   fetchHistory(true);
+}
+
+// ------------------------------------------------------------------ inside a reaction run: its helper calls
+
+/**
+ * "Inside": the helper calls a contribution's run made, from a replay of its frame with every call recorded. For a
+ * question about one entity, only the calls that involve it (with what they called and what called them).
+ */
+function callsElement(step, c) {
+  const box = document.createElement('details');
+  box.className = 'why-calls';
+  const summary = document.createElement('summary');
+  summary.textContent = 'inside: the helper calls it made';
+  summary.title = `Replays frame ${step.frame} with every helper call recorded`;
+  box.append(summary);
+  box.addEventListener('toggle', async () => {
+    if (!box.open || box.dataset.loaded) return;
+    box.dataset.loaded = '1';
+    const invocation = c.kind === 'define' ? `define ${step.variable}` : `${c.function}#${c.invocation}`;
+    const note = document.createElement('div');
+    note.className = 'muted';
+    note.textContent = `replaying frame ${step.frame}…`;
+    box.append(note);
+    try {
+      const q = `invocation=${encodeURIComponent(invocation)}${step.entity != null ? `&entity=${step.entity}` : ''}`;
+      const data = await api(`/api/frames/${step.frame}/calls?${q}`);
+      note.textContent = data.total === 0 ? 'no helper calls'
+        : `${data.total} call${data.total === 1 ? '' : 's'}${data.related ? ` involving #${data.entity}` : ''}${data.truncated ? ' (cut short)' : ''}`;
+      const filter = document.createElement('input');
+      filter.type = 'search';
+      filter.placeholder = 'filter calls…';
+      filter.className = 'calls-filter';
+      const list = document.createElement('div');
+      list.className = 'calls-list';
+      const base = Math.min(...data.calls.map((x) => x.depth));
+      const draw = () => {
+        const f = filter.value.trim().toLowerCase();
+        const rows = data.calls.filter((x) => !f || `${x.fn}(${x.args}) ${x.result ?? ''}`.toLowerCase().includes(f)).slice(0, 800);
+        list.replaceChildren(...rows.map((x) => {
+          const row = document.createElement('div');
+          row.className = 'call-row mono';
+          row.style.paddingLeft = `${(x.depth - base) * 12}px`;
+          const fn = document.createElement('b');
+          fn.textContent = x.fn;
+          const res = x.result === '' ? '' : ` → ${x.result ?? '…'}`;
+          row.append(fn, document.createTextNode(`(${x.args})${res}`));
+          row.title = `${x.fn}(${x.args})${res}`;
+          row.onclick = () => { const h = S.nodes.get(x.fn)?.fragment ?? x.fn; openFragment(h); };
+          return row;
+        }));
+      };
+      filter.addEventListener('input', draw);
+      box.append(filter, list);
+      draw();
+    } catch (e) { note.textContent = e.message; }
+  });
+  return box;
 }

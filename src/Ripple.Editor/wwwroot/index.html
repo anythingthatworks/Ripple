@@ -10,13 +10,15 @@
 </head>
 <body>
   <header>
-    <div class="brand"><span class="logo">◎</span> Ripple <span id="program-name" class="muted"></span></div>
+    <div class="brand"><span class="logo">◎</span> Ripple <span id="program-name" class="program-name"></span></div>
+    <nav id="peers" class="peers" aria-label="Other Ripple editors on this machine" hidden></nav>
     <div class="search">
-      <input id="search" type="search" placeholder="Search… (Enter centers the view on it)" autocomplete="off" spellcheck="false">
+      <input id="search" type="search" placeholder="Search names, or #12 for an entity" autocomplete="off" spellcheck="false">
       <ul id="search-results" hidden></ul>
     </div>
     <div class="spacer"></div>
     <div class="toolbar">
+      <button id="palette" title="Every command and name (Ctrl+K)">Commands <kbd>Ctrl K</kbd></button>
       <button id="clear" title="Unpin everything, collapse everything, and show the whole graph">Clear</button>
       <button id="new-fragment" title="Insert new code: a function, variable, helper or type (or right-click the graph; hold for a menu)">+ Insert</button>
     </div>
@@ -47,16 +49,15 @@
         </span>
         <span id="groups" class="groups" aria-label="Derived groups: click to fold or expand"></span>
         <span id="pins" class="pins" aria-label="Pinned nodes"></span>
-        <button id="why-ask" class="why-ask" hidden title="Why is the inspected variable what it is at the frame on screen? (W)">Why?</button>
       </div>
       <div id="insert-menu" class="insert-menu" role="menu" aria-label="Insert" hidden></div>
       <div id="node-menu" class="insert-menu" role="menu" aria-label="Node" hidden></div>
       <div id="graph-toast" class="toast" role="status" hidden></div>
-      <div class="hint">Click a node to inspect it · right-click pins a reaction or opens a variable's menu · right-click empty space inserts code (hold for a menu) · arrows move · wheel or +/− shows more or fewer degrees · hover a line for its value</div>
       <div id="tooltip" class="tooltip" hidden></div>
       <details class="legend-box" id="legend-box">
       <summary title="Legend">?</summary>
       <div class="legend" aria-label="Legend">
+        <div class="legend-hint">Click a node to inspect it · right-click to pin or for more · arrows move · wheel or +/− shows more or fewer steps · Ctrl+K for every command</div>
         <div><svg width="20" height="14"><ellipse cx="10" cy="7" rx="9" ry="5.5" class="lg-shape"></ellipse></svg>variable</div>
         <div><svg width="20" height="14"><ellipse cx="12" cy="5" rx="7" ry="4" class="lg-shape"></ellipse><ellipse cx="10" cy="7" rx="7" ry="4" class="lg-shape"></ellipse><ellipse cx="8" cy="9" rx="7" ry="4" class="lg-shape"></ellipse></svg>per-entity variable</div>
         <div><svg width="20" height="14"><rect x="1" y="2" width="18" height="10" rx="3" class="lg-shape"></rect></svg>reaction</div>
@@ -69,11 +70,28 @@
     </section>
 
     <section id="side">
-      <!-- No tabs (D107): the code shows when a reaction (or code) is selected, otherwise the list of variables and
-           reactions; references and why open on request and go back to the list. -->
+      <!-- The side panel: the overview, the list of variables and reactions, the inspector (whatever is selected) and the
+           code. Clicking a variable inspects it; clicking a reaction opens its code. -->
+      <nav class="side-nav" role="tablist" aria-label="Side panel">
+        <button class="nav-arrow" id="inspect-back" title="Back to what was inspected before" aria-label="Back" disabled>‹</button>
+        <button class="nav-arrow" id="inspect-forward" title="Forward" aria-label="Forward" disabled>›</button>
+        <button role="tab" data-tab="overview">Overview</button>
+        <button role="tab" data-tab="variables">List</button>
+        <button role="tab" data-tab="inspect">Inspect</button>
+        <button role="tab" data-tab="code">Code</button>
+      </nav>
+
+      <div id="tab-overview" class="tab-panel" hidden>
+        <div id="overview-body" class="panel-body"></div>
+        <input id="watch-input" class="watch-input" type="text" spellcheck="false" placeholder="Add a watch: pause when this becomes true (e.g. Score > 100)" title="A bool expression over the program's variables. It becomes a [Watch] definition of its own; live play pauses on the frame it turns true.">
+      </div>
+
+      <div id="tab-inspect" class="tab-panel" hidden>
+        <div id="inspect-body" class="panel-body"></div>
+      </div>
+
       <div id="tab-code" class="tab-panel" hidden>
         <div class="editor-head">
-          <button class="to-list" title="Back to the list of variables and reactions">☰ List</button>
           <span id="fragment-title" class="muted">No fragment open</span>
           <span id="save-status" class="save-status"></span>
           <span class="spacer"></span>
@@ -90,14 +108,13 @@
             <span class="muted">Enter to confirm · Esc to cancel</span>
           </div>
         </div>
-        <div class="diag-head">Diagnostics <span id="diag-count" class="muted"></span></div>
+        <div class="diag-head">Problems <span id="diag-count" class="muted"></span></div>
         <ul id="unsaved-diagnostics" class="unsaved-diagnostics" hidden></ul>
         <ul id="diagnostics"></ul>
       </div>
 
       <div id="tab-references" class="tab-panel" hidden>
-        <div class="panel-bar"><button class="to-list" title="Back to the list of variables and reactions">☰ List</button> <span class="muted">References</span></div>
-        <div id="references-head" class="panel-head muted">Left-click a variable or click an edge to see its source lines.</div>
+        <div id="references-head" class="panel-head muted">Click a line in the graph to see its source lines.</div>
         <div id="references" class="references"></div>
       </div>
 
@@ -109,22 +126,17 @@
           </span>
           <input id="variables-filter" type="search" placeholder="Filter…" spellcheck="false">
         </div>
-        <div class="watch-bar">
-          <input id="watch-input" type="text" spellcheck="false" placeholder="Watch: pause when this becomes true… (e.g. Score &gt; 100)" title="A bool expression over the program's variables. It becomes a [Watch] definition of its own; live play pauses on the frame it turns true.">
-        </div>
-        <div id="watch-list" class="watch-list"></div>
+        <div id="list-chips" class="list-chips" role="group" aria-label="Show only"></div>
         <div id="variables-at" class="panel-note" hidden></div>
-        <div id="variables-updated" class="panel-note muted"></div>
         <div class="table-wrap">
           <table id="variables">
             <thead>
               <tr>
-                <th aria-label="Why"></th>
                 <th data-sort="name">Name</th>
-                <th data-sort="rate" class="num" title="Changes per second (a reaction: runs per second)">Changes/s</th>
+                <th data-sort="value">Value</th>
+                <th data-sort="rate" class="num" title="Changes per second (a reaction: runs per second)">Per s</th>
                 <th data-sort="kind">Kind</th>
                 <th data-sort="type" title="A variable's type; a reaction's trigger">Type</th>
-                <th data-sort="value">Value</th>
                 <th data-sort="writers" class="num" title="What writes a variable; what a reaction reads and is triggered by">In</th>
                 <th data-sort="readers" class="num" title="What reads a variable; what a reaction writes">Out</th>
               </tr>
@@ -133,28 +145,11 @@
           </table>
         </div>
       </div>
-
-      <div id="tab-why" class="tab-panel" hidden>
-        <div class="panel-bar"><button class="to-list" title="Back to the list of variables and reactions">☰ List</button> <span class="muted">Why</span></div>
-        <div class="panel-head why-head">
-          <span id="why-question" class="why-question"></span>
-          <span class="spacer"></span>
-          <button id="why-path" title="Draw the expanded chain on the graph, with frame numbers">Show path</button>
-        </div>
-        <div id="why-tree" class="why-tree"></div>
-      </div>
-
-      <div id="tab-entities" class="tab-panel" hidden>
-        <div class="panel-bar"><button class="to-list" title="Back to the list of variables and reactions">☰ List</button> <span class="muted">Entities</span></div>
-        <div class="panel-head list-head">
-          <input id="entity-search" type="search" placeholder="#id to open one, or filter by label…" spellcheck="false">
-        </div>
-        <div id="entity-body" class="entity-body"></div>
-      </div>
     </section>
   </main>
 
   <footer id="timeline">
+    <div id="frame-resize" class="frame-resize" title="Drag to resize"></div>
     <div class="timeline-bar">
       <div class="transport" role="group" aria-label="Time">
         <button id="t-oldest" title="The oldest recorded frame (Home)" aria-label="Oldest frame">⏮</button>
@@ -169,19 +164,21 @@
       </div>
       <span id="mode-badge" class="badge" hidden></span>
       <span id="frame" class="timeline-frame">—</span>
-    </div>
-    <div class="strip-wrap">
-      <canvas id="strip" height="52" aria-label="The last 10 seconds: click a frame to show it, drag to scrub"></canvas>
-      <div class="strip-legend">
-        <span><span class="sw ok"></span>within budget</span>
+      <span class="spacer"></span>
+      <span class="strip-legend">
+        <span><span class="sw ok"></span>within 16.7 ms</span>
         <span><span class="sw near"></span>near</span>
-        <span><span class="sw over"></span>over 16.7 ms</span>
-        <span><span class="sw stale"></span>stale (old code)</span>
+        <span><span class="sw over"></span>over</span>
+        <span><span class="sw stale"></span>old code</span>
         <span><span class="sw diverged"></span>diverged</span>
-      </div>
+      </span>
     </div>
+    <canvas id="strip" height="44" aria-label="The last 10 seconds: click a frame to show it, drag to scrub"></canvas>
     <div class="detail-head">
-      <span id="detail-title" class="muted">Frame detail</span>
+      <span id="detail-title">Frame</span>
+      <button id="detail-hold" class="chip-button" hidden title="The panel stays on this frame while helper calls are open. Click to follow live again.">held · follow live</button>
+      <span class="spacer"></span>
+      <span class="muted">click a row for the helper calls it made · double-click for its code</span>
     </div>
     <div id="detail" class="detail"></div>
   </footer>
@@ -216,8 +213,11 @@
   </div>
   <script src="lang.js"></script>
   <script src="history.js"></script>
-  <script src="entities.js"></script>
+  <script src="values.js"></script>
+  <script src="frame.js"></script>
+  <script src="inspector.js"></script>
   <script src="watches.js"></script>
+  <script src="overview.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

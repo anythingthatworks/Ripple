@@ -292,7 +292,7 @@ public sealed class PreviousAttribute : Attribute;
 /// <summary>
 /// An input of the program: a variable the host (the world the program runs in: a game engine, a network host, a tool)
 /// writes before an instant, and the program only reads and triggers on. Its writes are recorded with the frame, so history,
-/// replay and why chains cover what the host said. Programs declare their own inputs, of their own types.
+/// replays cover what the host said. Programs declare their own inputs, of their own types.
 /// </summary>
 [AttributeUsage(AttributeTargets.Field)]
 public sealed class InputAttribute : Attribute;
@@ -311,3 +311,11 @@ public sealed class OutputAttribute : Attribute;
 /// </summary>
 [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)]
 public sealed class WatchAttribute : Attribute;
+
+/// <summary>
+/// A view: a <c>string</c> variable (usually a definition, e.g. <c>[View] string MapView => ...;</c>) holding SVG markup that
+/// draws some of the program's state, such as a map with its units or a chart. The editor shows it, live and at any recorded
+/// frame, so each program gets the picture it needs while Ripple stays generic. Scripts and event handlers are stripped.
+/// </summary>
+[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)]
+public sealed class ViewAttribute : Attribute;

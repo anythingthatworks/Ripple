@@ -1088,3 +1088,20 @@ assignment current (D104), counted in a variable's writers in the list, tooltips
 analysis still tells them apart (`spawnInit` edges), since they order nothing and trigger nothing this instant, and
 References still tag such lines spawn-init. A reaction that reads and initializes the same component (`PlaceBlackHole`
 reads `BlackHole.Count`) shows it once, on the right, like any variable it both reads and writes.
+
+**D111. Why is removed; the editor is an overview, a list and an inspector.** Supersedes D69, D70, D83's Why half and D97
+(the user did not want it). The why route, `WhyChain`, `SourceSites`, the W key, the why buttons, the why column and the
+`ripple:/why/` hover link are gone; History (H6) is retired. What it answered is now read directly:
+- **The frame panel** (bottom, resizable) lists every reaction that ran in the frame with what set it off, its time and
+  what it wrote; clicking a row shows its helper calls (`/api/frames/{n}/calls?function=`), and the panel holds that frame
+  while live play continues.
+- **The inspector** (side panel, with back and forward) shows a variable, a component, an entity or a reaction: the value as
+  a table (records as fields, changed fields marked with what they were), a chart over time for numbers, the change log with
+  who made each change, and its connections. Clicking a block in the graph inspects it.
+- **The overview** is the first screen: frame time per reaction, what changes most, watches (several, named, on and off,
+  with hit counts), views, problems, and links to the other editors running on ports 5050–5059 (`/api/identity`).
+- **`[View]`** (RP046): a string definition holding SVG, drawn in the inspector. It is never computed during frames (not by
+  the schedule, priming or spawn updates) but on request by `/api/views/{name}?frame=`, which restores that frame's state
+  to evaluate it, as call replay does. Battalion's `MapView` draws the battlefield.
+- **Look:** the activity dots on the lines and the orange heat glow are gone. Blocks that ran get a soft blue outline that
+  fades; line colors are muted.

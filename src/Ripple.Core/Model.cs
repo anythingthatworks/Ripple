@@ -46,6 +46,9 @@ public sealed class VariableDecl
     /// <summary>[Watch]: live play pauses when it becomes true.</summary>
     public bool Watch { get; init; }
 
+    /// <summary>[View]: a picture of the program (SVG markup) the editor draws next to its values.</summary>
+    public bool View { get; init; }
+
     /// <summary>The definition of a defined variable (REACTIONS_SPEC 3.2); null for state.</summary>
     public DefinitionDecl? Definition { get; set; }
 

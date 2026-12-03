@@ -287,7 +287,7 @@ public sealed class EditorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TraceAndWhyRoutesExplainAnInstant()
+    public async Task TraceRouteExplainsAnInstant()
     {
         Runtime.SetGlobal("Score", 30);                      // a host edit before frame 5
         Runtime.Frames(3);
@@ -301,19 +301,6 @@ public sealed class EditorTests : IAsyncLifetime
         Assert.Contains(trace["settled"]!.AsArray(), s => s!["variable"]!.GetValue<string>() == "Position"
             && s["contributions"]![0]!["function"]!.GetValue<string>() == Move);
         Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("/api/frames/9999/trace")).StatusCode);
-
-        var why = (await PostJson("/api/why", new { variable = "Score", frame = 7 }))["step"]!;
-        Assert.Equal("hostEdit", why["by"]!["kind"]!.GetValue<string>());
-        Assert.Equal(5, why["frame"]!.GetValue<long>());
-        Assert.Equal(30, why["after"]!.GetValue<int>());
-        var rock = Runtime.EntitiesWith("AsteroidSize").First();   // asteroids move every frame
-        var moved = (await PostJson("/api/why", new { variable = "Position", frame = 7, entity = rock.Id }))["step"]!;
-        Assert.Equal("functions", moved["by"]!["kind"]!.GetValue<string>());
-        var contribution = moved["contributions"]![0]!;
-        Assert.Equal(Move, contribution["function"]!.GetValue<string>());
-        Assert.Contains("DeltaTime", contribution["trigger"]!["description"]!.GetValue<string>());
-        Assert.Contains(moved["reads"]!.AsArray(), r => r!["variable"]!.GetValue<string>() == "Velocity");
-        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync("/api/why", new { frame = 3 })).StatusCode);
 
         var full = await GetJson("/api/frames/6");
         Assert.NotNull(full["depths"]);

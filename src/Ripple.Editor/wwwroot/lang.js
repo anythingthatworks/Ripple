@@ -786,9 +786,6 @@ function initCodeIntelligence(editor) {
   monaco.editor.registerEditorOpener?.(editorOpener());
   monaco.editor.registerLinkOpener?.({
     open(uri) {
-      // ripple:/why/Score asks the why chain (history.js) at the frame on screen.
-      const why = uri.scheme === 'ripple' && /^\/why\/([A-Za-z_][A-Za-z0-9_]*)$/.exec(uri.path);
-      if (why && typeof askWhy === 'function') { askWhy(why[1]); return true; }
       const match = uri.scheme === 'ripple' && FRAGMENT_PATH.exec(uri.path);
       if (!match) return false;
       if (S.nodes.has(match[1])) select(match[1], { openCode: false });

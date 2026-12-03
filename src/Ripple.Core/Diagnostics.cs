@@ -60,6 +60,7 @@ public static class Codes
     public const string WrittenDefinition = "RP043";
     public const string InputWritten = "RP044";
     public const string InvalidWatch = "RP045";
+    public const string InvalidView = "RP046";
     public const string RuntimeError = "RP100";
     public const string ReloadFailed = "RP101";
     public const string Nondeterminism = "RP102";

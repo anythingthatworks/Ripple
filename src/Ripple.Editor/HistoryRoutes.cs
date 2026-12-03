@@ -7,8 +7,8 @@ using Ripple.Runtime;
 namespace Ripple.Editor;
 
 /// <summary>
-/// The history routes (HISTORY_SPEC H7): transport control, the recorded frames, values at a past frame, sandbox replays
-/// and the why chain.
+/// The history routes (HISTORY_SPEC H7): transport control, the recorded frames, values at a past frame, sandbox replays,
+/// helper calls inside a frame, the long change history and entities.
 /// </summary>
 internal static class HistoryRoutes
 {
@@ -80,21 +80,6 @@ internal static class HistoryRoutes
             return Results.Text(TraceJson(trace, runtime.Record(n)).ToJsonString(), "application/json");
         });
 
-        var why = new WhyChain(runtime);
-        app.MapPost("/api/why", async (HttpRequest request) =>
-        {
-            JsonNode? body;
-            try { body = await JsonNode.ParseAsync(request.Body); }
-            catch (JsonException) { body = null; }
-            if (Text(body, "variable") is not { } variable || Long(body, "frame") is not { } frame)
-                return Results.BadRequest(new { error = "Expected { \"variable\": \"Score\", \"frame\": N, \"entity\"?: id }." });
-            var entity = Long(body, "entity") is { } e ? (int?)e : null;
-            var question = new WhyQuestion(variable, frame, entity);
-            if (why.Step(question) is not { } step)
-                return Results.NotFound(new { error = $"Frame {frame} is not in the history ({runtime.Oldest}–{runtime.Head})." });
-            return Results.Text(new JsonObject { ["step"] = StepJson(step) }.ToJsonString(), "application/json");
-        });
-
         app.MapGet("/api/frames/{n:long}/state", (long n, string? names) =>
         {
             if (runtime.StateAt(n) is not { } snapshot)
@@ -108,11 +93,15 @@ internal static class HistoryRoutes
         // Inside a frame: the frame replayed with every helper call recorded. `invocation` ("DecideTick#3", "define Map")
         // keeps one run's calls; `entity` keeps the calls whose arguments mention it (an Entity, or a record whose Id is it),
         // with what they called and what called them.
-        app.MapGet("/api/frames/{n:long}/calls", (long n, string? invocation, int? entity, int? limit) =>
+        // `function` keeps every run of one reaction ("DecideTick#0", "DecideTick#1", ...) or one definition ("define Map").
+        app.MapGet("/api/frames/{n:long}/calls", (long n, string? invocation, string? function, int? entity, int? limit) =>
         {
             var recording = runtime.RecordCalls(n);
             if (recording is null) return Results.NotFound(new { error = $"Frame {n} is not in the history, so it cannot be replayed." });
-            var calls = invocation is null ? recording.Calls : recording.Calls.Where(c => c.Invocation == invocation).ToList();
+            IReadOnlyList<Ripple.Builtins.CallNode> calls = recording.Calls;
+            if (invocation is not null) calls = calls.Where(c => c.Invocation == invocation).ToList();
+            if (function is not null)
+                calls = calls.Where(c => c.Invocation is { } i && (i == $"define {function}" || i.StartsWith(function + "#", StringComparison.Ordinal))).ToList();
             var related = false;
             if (entity is int e)
             {
@@ -140,6 +129,15 @@ internal static class HistoryRoutes
                 ["frame"] = n, ["invocation"] = invocation, ["entity"] = entity, ["related"] = related, ["total"] = calls.Count,
                 ["truncated"] = recording.Truncated || calls.Count > max, ["calls"] = list,
             }.ToJsonString(), "application/json");
+        });
+
+        // A [View] drawn now, or at the end of a recorded frame: the program's own picture of its state, as SVG markup.
+        app.MapGet("/api/views/{name}", (string name, long? frame) =>
+        {
+            var svg = runtime.EvaluateView(name, frame);
+            return svg is null
+                ? Results.NotFound(new { error = frame is null ? $"No view '{name}'." : $"Frame {frame} is not in the history." })
+                : Results.Text(new JsonObject { ["name"] = name, ["frame"] = frame, ["svg"] = svg }.ToJsonString(), "application/json");
         });
 
         // The long history: a variable's changes (one entity's, with entity), oldest first, up to frame `before`.
@@ -229,7 +227,7 @@ internal static class HistoryRoutes
         return string.Join(" · ", picked.Select(s => $"{s.Name} {s.Value}"));
     }
 
-    // ------------------------------------------------------------------ instant detail and why steps as JSON
+    // ------------------------------------------------------------------ instant detail as JSON
 
     /// <summary>Most happenings and invocations an instant's detail lists (the rest are counted).</summary>
     private const int DetailLimit = 400;
@@ -297,49 +295,6 @@ internal static class HistoryRoutes
     {
         ["index"] = h.Index, ["writer"] = h.Writer, ["variable"] = h.Variable, ["entity"] = h.Entity,
         ["old"] = Values.Json(h.Old), ["new"] = Values.Json(h.New),
-    };
-
-    private static JsonObject? QuestionJson(WhyQuestion? q) => q is null ? null : new JsonObject
-    {
-        ["variable"] = q.Variable, ["frame"] = q.Frame, ["entity"] = q.Entity,
-    };
-
-    public static JsonObject StepJson(WhyStep step) => new()
-    {
-        ["id"] = step.Id,
-        ["variable"] = step.Variable,
-        ["entity"] = step.Entity,
-        ["frame"] = step.Frame,
-        ["by"] = new JsonObject { ["kind"] = step.By.Kind, ["name"] = step.By.Name },
-        ["before"] = Values.Short(step.Before, step.Entity),
-        ["after"] = Values.Short(step.After, step.Entity),
-        ["conflict"] = step.Conflict,
-        ["contributions"] = new JsonArray(step.Contributions.Select(c => (JsonNode)new JsonObject
-        {
-            ["function"] = c.Function,
-            ["invocation"] = c.Invocation,
-            ["kind"] = c.Kind,
-            ["value"] = Values.Short(c.Value, step.Entity),
-            ["trigger"] = new JsonObject
-            {
-                ["kind"] = c.Trigger.Kind,
-                ["variables"] = new JsonArray(c.Trigger.Variables.Select(v => (JsonNode)v).ToArray()),
-                ["description"] = c.Trigger.Description,
-                ["why"] = QuestionJson(c.Trigger.Why),
-            },
-            ["lines"] = new JsonArray(c.Lines.Select(l => (JsonNode)new JsonObject
-            {
-                ["fragment"] = l.Fragment, ["line"] = l.Line, ["text"] = l.Text,
-            }).ToArray()),
-        }).ToArray()),
-        ["reads"] = new JsonArray(step.Reads.Select(r => (JsonNode)new JsonObject
-        {
-            ["variable"] = r.Variable,
-            ["entity"] = r.Entity,
-            ["value"] = Values.Short(r.Value, step.Entity),
-            ["why"] = QuestionJson(r.Why),
-        }).ToArray()),
-        ["summary"] = step.Summary,
     };
 
     /// <summary>The transport state every control reply and live message carries (H7).</summary>
@@ -451,7 +406,7 @@ public static class Values
     public const int MaxEntries = 16;
 
     /// <summary>
-    /// A value for the why view, small enough to read: when the question is about one entity, a collection of records keeps only
+    /// A value small enough to read in the inspector: when the question is about one entity, a collection of records keeps only
     /// the record whose Id (or Entity) is that entity; other arrays keep their first items and say how many there were; nesting
     /// stops after a few levels.
     /// </summary>

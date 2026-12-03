@@ -501,6 +501,54 @@ public sealed partial class RippleRuntime
 
     private CallRecording? _lastCalls;
 
+    private bool IsView(string variable) => Analysis.Variables.TryGetValue(variable, out var v) && v.View;
+
+    /// <summary>
+    /// A [View]: SVG markup the program draws of its own state, for the editor. Views are not computed while the program runs
+    /// (they would cost every frame and fill the history with pictures); this evaluates one against the state now, or against
+    /// the recorded state at the end of <paramref name="frame"/>, and puts the present back. Null when there is no such view
+    /// or the frame is not recorded.
+    /// </summary>
+    public string? EvaluateView(string name, long? frame = null)
+    {
+        lock (Sync)
+        {
+            var step = _steps.OfType<DefinitionStep>().FirstOrDefault(s => s.Decl.Variable == name && s.Evaluate is not null);
+            if (step is null) return State.Globals.TryGetValue(name, out var slot) ? slot.Cell.Committed as string : null;
+            if (frame is not long f || f == _cursor) return Draw(step);
+            var snapshot = StateAt(f);
+            if (snapshot is null) return null;
+            var saved = Capture();
+            var savedHash = _lastHash;
+            var savedLast = LastFrame;
+            _replaying++;
+            _quiet++;
+            try
+            {
+                Restore(snapshot);
+                return Draw(step);
+            }
+            finally
+            {
+                Restore(saved);
+                _lastHash = savedHash;
+                LastFrame = savedLast;
+                _replaying--;
+                _quiet--;
+            }
+        }
+
+        static string? Draw(DefinitionStep step)
+        {
+            try { return step.Evaluate!() as string; }
+            catch (Exception ex)
+            {
+                if (ex is System.Reflection.TargetInvocationException { InnerException: { } inner }) ex = inner;
+                return $"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 40\"><text x=\"4\" y=\"24\" fill=\"#ef6461\" font-size=\"12\">{System.Security.SecurityElement.Escape(ex.GetType().Name + ": " + ex.Message)}</text></svg>";
+            }
+        }
+    }
+
     /// <summary>
     /// Replays frame <paramref name="frame"/> from its recorded start state, host edits and input with every helper call recorded,
     /// then puts the present back exactly as it was. The replay runs the current code (after a hot reload, that is what you ask

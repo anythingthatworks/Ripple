@@ -10,7 +10,7 @@ namespace Ripple.Builtins;
 public sealed record CallNode(int Index, int Parent, int Depth, string Function, string Invocation, string Args, string? Result);
 
 /// <summary>
-/// The calls of every helper, recorded while a past frame is replayed for a why chain. The compiler wraps each helper's
+/// The calls of every helper, recorded while a past frame is replayed for the editor. The compiler wraps each helper's
 /// body in <see cref="Enter"/> and <see cref="Exit{T}"/>; when nothing records (live play), they cost a field read.
 /// Arguments are summarised when the call starts (state can be mutated later in the frame), shallowly and briefly.
 /// </summary>

@@ -110,6 +110,22 @@ public class HostIoTests
     }
 
     [Fact]
+    public void AViewIsDrawnOnlyWhenAskedNowOrAtARecordedFrame()
+    {
+        using var rt = Run.Start("int N = 0;", "Component<int> Dot;",
+            $"void Count({Tick}) {{ N += 1; var e = Spawn(); Dot[e] = 1; }}", "[View] string Picture => $\"<svg><text>{N}</text></svg>\";"); // the spawns refresh definitions too
+        for (var i = 0; i < 6; i++) Step(rt);
+        Assert.Null(rt.GetGlobal<string>("Picture"));               // never computed while running
+        Assert.Empty(rt.Changes.Of("Picture"));                     // and never in the history
+        Assert.Equal("<svg><text>6</text></svg>", rt.EvaluateView("Picture"));
+        Assert.Equal("<svg><text>3</text></svg>", rt.EvaluateView("Picture", 2)); // the end of frame 2
+        Assert.Equal(6, rt.GetGlobal<int>("N"));                     // the present is put back
+        Assert.Null(rt.EvaluateView("Nothing"));
+        Analyze("int N = 0;", "[View] int Bad => N;").AssertDiagnostic(Codes.InvalidView);
+        Assert.True(Analyze("int N = 0;", "[View] string V => \"\";").Graph.Node("V")!.View);
+    }
+
+    [Fact]
     public void ReplayingAFrameRecordsItsHelperCallsAndLeavesThePresentAlone()
     {
         using var rt = Run.Start("int N = 0;", "int Twice(int x) => Add(x, x);", "int Add(int a, int b) { if (a < 0) return 0; return a + b; }",

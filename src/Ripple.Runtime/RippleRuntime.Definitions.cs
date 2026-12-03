@@ -30,6 +30,7 @@ public sealed partial class RippleRuntime
     private void RunDefinition(DefinitionStep step)
     {
         var d = step.Decl;
+        if (IsView(d.Variable)) return; // computed only when the editor asks (EvaluateView)
         var forced = _forced.ContainsKey(new WriteKey(d.Variable, null));
         if (!forced && !d.Reads.Any(_dirty.Contains)) return;
         _definitionDepth[d.Variable] = d.Reads.Select(VariableDepth).DefaultIfEmpty(0).Max();
@@ -95,6 +96,7 @@ public sealed partial class RippleRuntime
         foreach (var step in _steps.OfType<DefinitionStep>())
         {
             var d = step.Decl;
+            if (IsView(d.Variable)) continue;
             if (dirty is not null)
             {
                 if (!d.Reads.Any(dirty.Contains)) continue;
@@ -173,6 +175,7 @@ public sealed partial class RippleRuntime
         foreach (var step in _steps.OfType<DefinitionStep>())
         {
             var d = step.Decl;
+            if (IsView(d.Variable)) continue;
             var stale = d.Reads.Any(touched.Contains);
             try
             {

@@ -76,6 +76,14 @@ public sealed partial class EditorServer : IAsyncDisposable
     {
         app.MapGet("/api/graph", () => Results.Json(GraphDto(host)));
 
+        // Which program this editor shows. Other editors on this machine (a game server's, each client's) probe nearby ports
+        // for it, so they can link to each other; it is the one route readable from another origin, and it says nothing else.
+        app.MapGet("/api/identity", (HttpContext context) =>
+        {
+            context.Response.Headers.AccessControlAllowOrigin = "*";
+            return Results.Json(new { program = Path.GetFileName(host.Directory), port = context.Connection.LocalPort, frame = host.Runtime.FrameCount });
+        });
+
         app.MapGet("/api/fragments/{name}", (string name) =>
         {
             if (!FragmentName().IsMatch(name)) return BadName(name);

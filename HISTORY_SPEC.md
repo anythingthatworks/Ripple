@@ -344,6 +344,8 @@ inlay hints use it whenever the cursor isn't the head.
 
 ## H6. The why chain
 
+> Removed (DECISIONS D111): the frame panel, the inspector and its change log answer these questions now. Kept for the record.
+
 ### Question and answer
 
 You ask: **"Why is *variable* (or *variable*[entity]) what it is at frame *f*?"** The answer is a chain of steps.

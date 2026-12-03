@@ -399,6 +399,7 @@ public static class Analyzer
                             Initializer = declarator.Initializer?.Value,
                             World = RoleOf(symbol),
                             Watch = IsWatch(symbol),
+                            View = IsView(symbol),
                         };
                         _fragmentKinds[fragment] = "global";
                     }
@@ -534,6 +535,7 @@ public static class Analyzer
                     ValueType = type, TypeName = definition.TypeName, FullTypeName = definition.FullTypeName, Definition = definition,
                     World = resolved.Any(r => RoleOf(r.Symbol) == WorldRole.Output) ? WorldRole.Output : WorldRole.None,
                     Watch = resolved.Any(r => IsWatch(r.Symbol)),
+                    View = resolved.Any(r => IsView(r.Symbol)),
                 };
             }
             return true;
@@ -541,6 +543,8 @@ public static class Analyzer
 
         /// <summary>[Input] or [Output] on a program variable: the host writes it, or reads it.</summary>
         private static bool IsWatch(ISymbol symbol) => symbol.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "Ripple.Builtins.WatchAttribute");
+
+        private static bool IsView(ISymbol symbol) => symbol.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "Ripple.Builtins.ViewAttribute");
 
         private static WorldRole RoleOf(ISymbol symbol)
         {
@@ -927,6 +931,8 @@ public static class Analyzer
                 Error(Codes.InputWritten, $"'{v.Name}' is defined, so it cannot be an [Input]: an input is state the host writes.", v.Fragment);
             foreach (var v in _symbols.Variables.Values.Where(v => v.Watch && (v.PerEntity || v.ValueType?.SpecialType != SpecialType.System_Boolean)))
                 Error(Codes.InvalidWatch, $"'{v.Name}' is a [Watch], so it must be one bool (true pauses the program), e.g. '[Watch] bool {v.Name} => Score > 100;'.", v.Fragment);
+            foreach (var v in _symbols.Variables.Values.Where(v => v.View && (v.PerEntity || v.ValueType?.SpecialType != SpecialType.System_String)))
+                Error(Codes.InvalidView, $"'{v.Name}' is a [View], so it must be one string of SVG markup ('<svg viewBox=...>...</svg>') for the editor to draw.", v.Fragment);
         }
 
         /// <summary>
@@ -1032,7 +1038,7 @@ public static class Analyzer
                 var world = v.World switch { WorldRole.Input => "input", WorldRole.Output => "output", _ => null };
                 nodes.Add(new GraphNode(v.Name, NodeKinds.Variable, v.TypeName, v.Fragment ?? v.Definition?.Fragment,
                     PerEntity: v.PerEntity ? true : null, World: world, Defined: v.IsDefined ? true : null,
-                    Conflict: _conflicts.Contains(v.Name) ? true : null, Watch: v.Watch ? true : null));
+                    Conflict: _conflicts.Contains(v.Name) ? true : null, Watch: v.Watch ? true : null, View: v.View ? true : null));
             }
 
             var edges = new List<GraphEdge>();

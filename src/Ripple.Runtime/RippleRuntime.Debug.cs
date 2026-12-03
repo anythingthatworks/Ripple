@@ -46,7 +46,7 @@ public sealed partial class RippleRuntime
 
     /// <summary>
     /// What a host calls to give the program an [Input]: best from inside the input callback of <see cref="Advance"/>, which runs
-    /// only when a frame does. The write is recorded with the frame (a host edit), so replay and why chains see it; a value equal
+    /// only when a frame does. The write is recorded with the frame (a host edit), so replays see it; a value equal
     /// to the current one is not a write. A value of a host-side type of the same shape is converted to the program's type.
     /// </summary>
     public void SetInput(string name, object? value)

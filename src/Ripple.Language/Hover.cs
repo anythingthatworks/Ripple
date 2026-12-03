@@ -181,9 +181,6 @@ public sealed partial class LanguageService
         if (readers.Count > 0) sb.Append($"\n\nread by: {Markdown.Links(readers, Label)}");
         if (node?.Conflict == true)
             sb.Append($"\n\n⚠ set by more than one reaction, and its settled value is used: the last setter in schedule order wins (RP029).");
-        // The why chain, asked at the frame on screen.
-        if (live is not null && name is not ("Time" or "DeltaTime" or "FrameCount" or "RunSeed"))
-            sb.Append($"\n\n[Why is it this value?](ripple:/why/{name})");
         if (live is not null) AppendPaused(sb, live);
         return sb.ToString();
     }

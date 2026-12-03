@@ -178,7 +178,7 @@ Current state: **all milestones done**, including the editor overhaul (N1–N5);
 - [x] `CreateSandbox`, `ReplayFrame` with observers, deep mode (D68), event payloads in traces, `POST /api/frames/{n}/replay`, animated replay with values, clicking a listener marks its written lines
 - [x] Tests: the live runtime is untouched; the hit frame shows Score 0 → 20 and the AsteroidHit payload; deep mode attributes a Position write to Integrate with its entity and line; under 20 ms
 
-### H6 — The why chain ✅
+### H6 — The why chain (removed, D111)
 - [x] Steps from snapshots plus deep replays (D69), lazy expansion, `POST /api/why`, the Why tab, Show path, Replay chain, entry points (D70)
 - [x] Tests: Score → ScoreOnHit → AsteroidHits → BulletHits → the bullet's Position → Integrate; a Previous read points to the frame before; a per-entity chain follows one entity; beforeHistory and initial; input with the keys; host edits
 - [x] Verified in a browser with window captures (D72)

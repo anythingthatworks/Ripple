@@ -3,7 +3,7 @@
 // Ripple editor: the read/write graph of a running program, with live activity on top of it.
 //
 // Structure (top to bottom): constants and state, API, graph model, layout, SVG scene, pan/zoom,
-// activity (heat, pulses, markers), frame detail, timeline, side panel tabs, code editor,
+// activity (outlines, pulses), the list, side panel tabs, code editor,
 // diagnostics, frame controls, live connection, start-up.
 
 const MONACO = 'https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min';
@@ -27,7 +27,7 @@ const isTrigger = (e) => e.kind === 'trigger' || e.kind === 'next';
     'void On', so its id is its key) by its label ("each frame, per Position, Velocity"); anything else by name. */
 const displayName = (id) => (id.includes(' ') ? S.nodes.get(id)?.label : null) || S.nodes.get(id)?.display || id;
 
-const WINDOW_MS = 2000;          // sliding window for rates and heat
+const WINDOW_MS = 2000;          // sliding window for rates
 const PULSE_MS = 300;            // pulse decay
 const PULSE_GAP_MS = 334;        // never pulse an element more than 3 times per second
 const RARE_RATE = 3;             // runs/changes per second below which activity pulses
@@ -69,7 +69,7 @@ const S = {
   varSort: { key: 'rate', dir: -1 }, // the list ranks by changes per second, most first (D107)
   // What the list shows: variables, reactions, or both (at least one; remembered).
   listShow: (() => { try { return JSON.parse(localStorage.getItem('ripple-list-show')) ?? { variables: true, reactions: true }; } catch { return { variables: true, reactions: true }; } })(),
-  panel: 'variables',       // the side panel showing (D107)
+  panel: 'overview',        // the side panel showing
   lastRestyle: 0,
   selected: null,            // the node at the center of the view (the one being inspected): a function or a variable
   viewBack: [],              // previously inspected nodes (mouse button 4 goes back)
@@ -1300,8 +1300,7 @@ function drawView(plan, options = {}) {
   $('edges').replaceChildren();
   $('markers').replaceChildren();
   $('marks').replaceChildren();
-  S.currentOffsets = new Map((S.scene?.currents ?? []).map((c) => [c.id, c.offset]));
-  S.scene = { nodes: new Map(), edges: new Map(), currents: [] };
+  S.scene = { nodes: new Map(), edges: new Map() };
   const errors = errorFragments();
 
   // ---- nodes
@@ -1316,28 +1315,19 @@ function drawView(plan, options = {}) {
     if (graphNode && S.open && graphNode.fragment === S.open.name) g2.classList.add('open');
     if (graphNode?.fragment && errors.has(graphNode.fragment)) g2.classList.add('has-error');
     if (S.highlight?.addedNodes.has(n.id)) g2.classList.add('added');
-    let heat;
     let pulse;
     let sub = null;
     if (n.type === 'junction') {
       // A function drawn as a junction: a bar with its inputs entering on the left and its outputs leaving on the
       // right, one port per variable.
       const bar = { x: -n.w / 2, y: -n.h / 2, width: n.w, height: n.h, rx: 3 };
-      if (inspected) g2.append(svgEl('rect', { class: 'inspect-ring', x: bar.x - 6, y: bar.y - 6, width: bar.width + 12, height: bar.height + 12, rx: 6 }));
       g2.append(svgEl('rect', { class: 'shape', ...bar }));
-      heat = svgEl('rect', { class: 'heat', ...bar, 'fill-opacity': 0 });
       pulse = svgEl('rect', { class: 'pulse', ...bar });
       const label = svgEl('text', { class: 'junction-label', 'text-anchor': 'middle', y: -n.h / 2 - 11 });
       label.textContent = n.id;
-      g2.append(heat, pulse, label);
+      g2.append(pulse, label);
     } else {
       const d = shapePath(kind, n.w, n.h);
-      if (inspected) {
-        g2.append(svgEl('rect', { class: 'inspect-ring', x: -n.w / 2 - 7, y: -n.h / 2 - 7, width: n.w + 14, height: n.h + 14, rx: 9 }));
-        const tag = svgEl('text', { class: 'inspect-tag', x: -n.w / 2 - 6, y: -n.h / 2 - 11 });
-        tag.textContent = 'inspecting';
-        g2.append(tag);
-      }
       // Per-entity variables and reactions (and folded groups) are stacks: one per entity (REACTIONS_SPEC 8.1).
       if (kind === 'perEntityListener' || kind === 'component' || kind === 'group') {
         g2.classList.add('stacked');
@@ -1345,8 +1335,6 @@ function drawView(plan, options = {}) {
       }
       if (graphNode?.defined) g2.classList.add('defined');
       g2.append(svgEl('path', { class: 'shape', d }));
-      heat = svgEl('path', { class: 'heat', d, 'fill-opacity': 0 });
-      g2.append(heat);
       pulse = svgEl('path', { class: 'pulse', d });
       g2.append(pulse);
       const name = svgEl('text', { class: 'name', 'text-anchor': 'middle', y: -2 });
@@ -1383,7 +1371,7 @@ function drawView(plan, options = {}) {
       g2.append(pin);
     }
     $('nodes').append(g2);
-    S.scene.nodes.set(n.key, { id: n.id, g: g2, heat, pulse, sub: n.type === 'start' ? null : sub, w: n.w, h: n.h, x: n.x, y: n.y });
+    S.scene.nodes.set(n.key, { id: n.id, g: g2, pulse, sub: n.type === 'start' ? null : sub, w: n.w, h: n.h, x: n.x, y: n.y });
   }
 
   // ---- lines
@@ -1403,22 +1391,6 @@ function drawView(plan, options = {}) {
     if (a.type === 'start') path.classList.add('from-start');
     if (S.refSelection?.type === 'edge' && l.keys.includes(S.refSelection.key)) path.classList.add('selected');
     $('edges').append(path);
-    // Assignments and Written triggers carry current: dots along the line that flow as fast as the variable is being
-    // written along it (D104, D105). Each dot sits on a ring in the background color, so it stands out from its own line.
-    const flows = l.keys.map((k) => S.edgesByKey.get(k)).filter((e) => e && (e.kind === 'write' || e.kind === 'spawnInit' || (isTrigger(e) && e.mark === 'write')));
-    if (flows.length) {
-      const state = focused(l) ? 'focus' : 'context';
-      const casing = svgEl('path', { class: `current-casing ${state}`, d });
-      const current = svgEl('path', { class: `current ${state}`, d });
-      current.style.setProperty('--c', `var(--${l.tone})`);
-      const id = `${l.group}|${flows.map((e) => e.key).join(',')}`;
-      const offset = S.currentOffsets?.get(id) ?? 0; // the dots stay where they were across redraws
-      casing.style.strokeDashoffset = current.style.strokeDashoffset = `${-offset}`;
-      $('edges').append(casing, current);
-      // A write flows at its own rate; a Written trigger at the rate its variable is written.
-      const sources = flows.map((e) => (isTrigger(e) ? { written: e.from } : { write: `${e.from}|${e.to}|write` })); // writes are counted per (reaction, variable)
-      S.scene.currents.push({ id, els: [casing, current], sources, offset });
-    }
     writeMark(l, focused(l));
     if (!groups.has(l.group)) groups.set(l.group, []);
     groups.get(l.group).push(path);
@@ -1460,7 +1432,6 @@ function drawView(plan, options = {}) {
   restyleActivity(performance.now());
   updateLabels();
   if (typeof drawProposedEdges === 'function') drawProposedEdges(); // the unsaved edit's ghost edges (lang.js)
-  if (typeof redrawHistoryOverlays === 'function') redrawHistoryOverlays(); // the why path (history.js)
   renderVariables(); // the list follows views, not live messages (D107)
 
   // Camera: always frame the whole window. Moving between views glides the nodes that stay on screen.
@@ -1644,7 +1615,7 @@ function renderPins() {
 }
 
 /** Makes a node (function or variable) the center of the view. */
-function select(id, { openCode = true, fromHistory = false } = {}) {
+function select(id, { openCode = true, fromHistory = false, fromInspector = false } = {}) {
   if (!S.nodes.has(id)) return;
   // View history, like a browser's: each new selection is a step; going back and selecting something new drops the
   // steps ahead.
@@ -1658,14 +1629,15 @@ function select(id, { openCode = true, fromHistory = false } = {}) {
   S.selected = id;
   try { localStorage.setItem(`ripple-selected:${S.graph.program}`, id); } catch { /* storage unavailable */ }
   render();
-  // D107: no reaction selected (a variable) shows the list; references and why, when open, follow the variable instead.
+  // A variable opens in the inspector; a reaction opens its code (and is what the inspector shows when asked).
   if (isVariable(id)) {
     selectVariable(id);
-    if (S.panel === 'code') switchTab('variables');
+    if (!fromInspector) inspect({ kind: 'variable', id }, { show: S.panel !== 'variables' || openCode });
     return;
   }
+  if (!fromInspector && !id.startsWith('group:')) inspect({ kind: 'reaction', id }, { show: S.panel === 'inspect' });
   const fragment = S.nodes.get(id)?.fragment;
-  if (!fragment) { if (S.panel === 'code') switchTab('variables'); return; } // a folded group: no code of its own
+  if (!fragment) { if (S.panel === 'code') switchTab('inspect'); return; } // a folded group: no code of its own
   // A reaction shows its code, unless that would throw away unsaved edits to another fragment.
   if (openCode || !S.open || ed?.getValue() === S.open.loaded) openFragment(fragment, undefined, { show: openCode || S.panel === 'code' });
 }
@@ -1795,11 +1767,7 @@ function averageMs(id) {
 const writeRate = (id) => rateOf('write:' + id);
 
 function variableLabel(id) {
-  const n = S.nodes.get(id);
-  const v = S.values[id];
-  if (v === undefined) return '';
-  if (n.kind === 'component') return `${v} ent`;
-  return formatValue(v);
+  return nodeLabel(S.values[id], S.nodes.get(id)?.kind === 'component');
 }
 
 function updateLabels() {
@@ -1820,7 +1788,7 @@ function updateLabels() {
 function showTooltip(id, event, note) {
   const n = S.nodes.get(id);
   const a = S.activity.get(id);
-  const rows = [['kind', KIND_LABEL[n.kind] ?? n.kind]];
+  const rows = [['kind', kindText(n) ?? n.kind]];
   if (n.type) rows.push(['type', n.type]);
   if (isVariable(id)) {
     rows.push(['writes/s', formatRate(writeRate(id))]);
@@ -1828,7 +1796,7 @@ function showTooltip(id, event, note) {
     rows.push(['last changed', a?.lastFrame != null ? `frame ${a.lastFrame}` : '—']);
     const v = S.values[id];
     rows.push([n.kind === 'component' ? 'entities' : 'value', v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v).slice(0, 160) : String(v)]);
-    if (n.world) rows.push(['world', n.world === 'input' ? 'input: written by the world every frame' : 'output: read by the world after every frame']);
+    if (n.world) rows.push(['world', n.world === 'input' ? 'input: written by the host' : 'output: read by the host after every frame']);
     if (n.defined) rows.push(['defined from', S.edges.filter((e) => e.to === id && e.kind === 'defines').map((e) => e.from).join(', ') || '—']);
   } else {
     const triggers = S.edges.filter((e) => e.to === id && isTrigger(e));
@@ -1940,41 +1908,14 @@ function activityOf(id) {
   return a;
 }
 
-let heatStops = null;
-
-function readHeatStops() {
-  const parse = (c) => {
-    const probe = document.createElement('span');
-    probe.style.color = c;
-    document.body.append(probe);
-    const rgb = getComputedStyle(probe).color.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number);
-    probe.remove();
-    return rgb;
-  };
-  heatStops = [parse(css('--heat-cool')), parse(css('--heat-warm')), parse(css('--heat-hot'))];
-}
-
-/** 0 (rare) .. 1 (every frame) on a log scale of the rate. */
-const heatOf = (rate) => Math.min(1, Math.log1p(rate) / Math.log1p(60));
-
-function heatColor(h) {
-  const [a, b] = h < 0.5 ? [heatStops[0], heatStops[1]] : [heatStops[1], heatStops[2]];
-  const t = h < 0.5 ? h / 0.5 : (h - 0.5) / 0.5;
-  return `rgb(${a.map((c, i) => Math.round(c + (b[i] - c) * t)).join(',')})`;
-}
-
-/** Heat tint on every node from its rate over the sliding window. Idle nodes stay neutral. */
+/**
+ * Activity on the graph is quiet on purpose: a node that ran or changed in the last two seconds gets a brighter outline
+ * (its rate is in its label), and something rare gets one soft pulse. Nothing flows along the lines.
+ */
 function restyleActivity(now) {
-  if (!heatStops) readHeatStops();
   for (const item of S.scene.nodes.values()) {
-    const id = item.id;
-    const n = S.nodes.get(id);
-    if (!n) { item.heat.setAttribute('fill-opacity', 0); continue; }
-    const rate = S.mode !== 'live' ? 0 : rateOf(id, now);
-    if (rate === 0) { item.heat.setAttribute('fill-opacity', 0); continue; }
-    const h = heatOf(rate);
-    item.heat.setAttribute('fill', heatColor(h));
-    item.heat.setAttribute('fill-opacity', (0.14 + 0.36 * h).toFixed(3));
+    const active = S.mode === 'live' && S.nodes.has(item.id) && rateOf(item.id, now) > 0;
+    item.g.classList.toggle('active', active);
   }
 }
 
@@ -1987,51 +1928,7 @@ function pulse(id, now) {
   a.pulseAt = now;
 }
 
-// Writes carry current (D104, D105): every line along which a variable is written is drawn with a string of dots, like
-// charge in a wire: an assignment (a write, set or add) and a Written<T> trigger (the reaction runs on every write). The
-// dots always sit there; how fast they move is how fast the variable is being written along that line, over the last
-// two seconds. A write that is not happening stands still; one made every frame flows. Speed grows with the logarithm
-// of the rate, so a line written once a second visibly creeps and one written hundreds of times a second (one write per
-// entity, every frame) flows fast without blurring. Change triggers, reads and definitions do not flow; a Next trigger
-// keeps its pulse (D99). With reduced motion nothing moves.
-
-const FRAME_MS = 1000 / 60;
-const CURRENT_WINDOW_MS = 2000;
-const CURRENT_SPEED_PER_DOUBLING = 16; // px per second for each doubling of (1 + writes per second)
-const CURRENT_MAX_SPEED = 150;
-const writeSamples = new Map(); // write edge key -> [{ t, n }]
-
-/** Writes per second along an assignment line, over the last two seconds. */
-function assignmentRate(key, now = performance.now()) {
-  const samples = writeSamples.get(key);
-  if (!samples) return 0;
-  while (samples.length && now - samples[0].t > CURRENT_WINDOW_MS) samples.shift();
-  return samples.reduce((s, x) => s + x.n, 0) / (CURRENT_WINDOW_MS / 1000);
-}
-
-/** Flow speed for a rate: 0 when nothing is written, then faster with every doubling. */
-const currentSpeed = (rate) => (rate <= 0 ? 0 : Math.min(CURRENT_MAX_SPEED, CURRENT_SPEED_PER_DOUBLING * Math.log2(1 + rate)));
-
-/** How fast a line is written: its assignment's rate, or for a Written trigger, how often its variable is written. */
-const flowRate = (c, now) => Math.max(0, ...c.sources.map((s) => (s.write ? assignmentRate(s.write, now) : writeRate(s.written))));
-
-/** Called every animation frame: each line's dots move on at its current speed. */
-function updateCurrents(now) {
-  const dt = Math.min(100, now - (S.lastCurrent ?? now)) / 1000;
-  S.lastCurrent = now;
-  if (reducedMotion.matches || S.mode !== 'live') return;
-  for (const c of S.scene.currents ?? []) {
-    const speed = currentSpeed(flowRate(c, now));
-    if (speed === 0) continue; // stands still where it is
-    c.offset = (c.offset + speed * dt) % 1e6;
-    for (const el of c.els) el.style.strokeDashoffset = `${(-c.offset).toFixed(1)}`;
-  }
-}
-
-/**
- * Live activity. Rates, heat on nodes and pulses use the per-message counts; each frame of the message's timeline adds
- * its writes to the assignment lines' rates, and Next triggers set out and deliver their pulses.
- */
+/** Live activity: rates (runs and changes per second), durations and entity counts, from each message. */
 function onLiveActivity(msg) {
   const now = performance.now();
   for (const [name, runs] of Object.entries(msg.runs ?? {})) {
@@ -2048,95 +1945,27 @@ function onLiveActivity(msg) {
     if (rateOf(variable, now) < RARE_RATE) pulse(variable, now);
   }
   for (const [variable, count] of Object.entries(msg.happenings ?? {})) activityOf('write:' + variable).samples.push({ t: now, n: count });
-  if (S.mode !== 'live') return restyleActivity(now);
-  const nextInto = new Map();
-  for (const e of S.edges)
-    if (e.kind === 'next') {
-      if (!nextInto.has(e.to)) nextInto.set(e.to, []);
-      nextInto.get(e.to).push(e);
-    }
-  (msg.timeline ?? []).forEach((frame, j) => {
-    const at = now + j * FRAME_MS;
-    // Every write along a line (one per entity for a component), for its flow.
-    for (const [write, n] of Object.entries(frame.writeCounts ?? {})) {
-      const key = `${write}|write`;
-      if (!writeSamples.has(key)) writeSamples.set(key, []);
-      writeSamples.get(key).push({ t: at, n });
-    }
-    if (document.hidden) return;
-    // Next (REACTIONS_SPEC 9.3): a change sets a pulse out, and the frame that delivers it lets it through.
-    const changed = new Set(frame.changed ?? []);
-    for (const name of frame.ran) for (const e of nextInto.get(name) ?? []) releaseNextPulse(e.key, at);
-    for (const e of S.edges)
-      if (e.kind === 'next' && (changed.has(e.from) || (e.mark === 'write' && frame.happenings?.[e.from]))) startNextPulse(e.key, at);
-  });
   restyleActivity(now);
 }
 
-// ---- Next pulses (REACTIONS_SPEC 9.3): a dot on a next-frame edge travels halfway when its variable changes, waits
-// there at the frame boundary, and continues into the reaction when the next frame delivers it.
-
-const NEXT_LEG_MS = 240;   // each half of the trip
-const NEXT_HOLD_MS = 160;  // the least time a pulse visibly waits at the boundary
-const nextPulses = [];
-
-function startNextPulse(key, at) {
-  if (reducedMotion.matches || nextPulses.some((p) => p.key === key && p.release == null)) return;
-  nextPulses.push({ key, start: at, release: null, el: null });
-}
-
-function releaseNextPulse(key, at) {
-  if (reducedMotion.matches) return;
-  const waiting = nextPulses.find((p) => p.key === key && p.release == null);
-  if (waiting) waiting.release = Math.max(at, waiting.start + NEXT_LEG_MS + NEXT_HOLD_MS);
-  else nextPulses.push({ key, start: at - NEXT_LEG_MS - NEXT_HOLD_MS, release: at, el: null }); // set out before we were watching
-}
-
-/** Where each Next pulse is: 0 → 0.5 on the way out, 0.5 while it waits, 0.5 → 1 once delivered. */
-function updateNextPulses(now) {
-  for (let i = nextPulses.length - 1; i >= 0; i--) {
-    const p = nextPulses[i];
-    const path = S.scene.edges.get(p.key)?.els.find((el) => el.isConnected && el.getTotalLength);
-    let t;
-    if (now < p.start) t = null;
-    else if (p.release == null || now < p.release) t = Math.min(0.5, ((now - p.start) / NEXT_LEG_MS) * 0.5);
-    else t = 0.5 + ((now - p.release) / NEXT_LEG_MS) * 0.5;
-    if (t != null && t > 1 || !path || (p.release == null && now - p.start > 10000)) {
-      p.el?.remove();
-      nextPulses.splice(i, 1);
-      continue;
-    }
-    if (t == null) continue;
-    if (!p.el || !p.el.isConnected) {
-      p.el = svgEl('circle', { class: 'next-pulse', r: 4 });
-      p.el.style.setProperty('--c', `var(--${path.dataset.tone ?? 'hue-0'})`);
-      $('marks').append(p.el);
-    }
-    const point = path.getPointAtLength(path.getTotalLength() * t);
-    p.el.setAttribute('cx', point.x.toFixed(1));
-    p.el.setAttribute('cy', point.y.toFixed(1));
-    p.el.classList.toggle('waiting', t === 0.5 && (p.release == null || now < p.release));
-  }
-}
-
-/** The single animation loop: belt dots, Next pulses, node pulse decay, camera glide. */
+/** The single animation loop: node pulse decay, camera glide, and the panels' slow refreshes. */
 function tick(now) {
-  updateCurrents(now);
-  updateNextPulses(now);
   for (const item of S.scene.nodes.values()) {
     const a = S.activity.get(item.id);
     if (!a || a.pulseAt == null) continue;
     const v = 1 - (now - a.pulseAt) / PULSE_MS;
     if (v <= 0) { a.pulseAt = null; item.pulse.setAttribute('opacity', 0); }
-    else item.pulse.setAttribute('opacity', (v * 0.9).toFixed(2));
+    else item.pulse.setAttribute('opacity', (v * 0.6).toFixed(2));
   }
   if (S.tween) stepTween(now);
-  // Heat cools down even when no messages arrive (paused or idle).
   if (now - S.lastRestyle > 250) {
     S.lastRestyle = now;
     restyleActivity(now);
     updateLabels();
   }
+  if (now - (S.lastListRefresh ?? 0) > 1000) { S.lastListRefresh = now; refreshVariableCells(); }
+  tickInspector(now);
+  tickOverview(now);
   requestAnimationFrame(tick);
 }
 
@@ -2176,109 +2005,9 @@ function focusListener(name, on) {
   }
 }
 
-// ------------------------------------------------------------------ timeline
-/**
- * One instant, as TRIGGERS_SPEC 7.5 groups it: the functions the world's inputs triggered, then the ones their writes
- * triggered, and so on (each with how often it ran and what it wrote), then settle and commit (with any set conflict),
- * then output and the end of the instant, then what changed, each a "why" question.
- */
-function renderDetail(trace) {
-  const detail = $('detail');
-  if (!trace) { detail.replaceChildren(); return; }
-  const runs = new Map(trace.listeners.map((r) => [r.name, r]));
-  const total = trace.listeners.reduce((s, r) => s + r.durationMs, 0) + trace.sinkDurationMs + trace.endOfFrame.durationMs;
-  const invocations = trace.invocationCount ?? trace.listeners.reduce((s, r) => s + (r.invocations ?? 1), 0);
-  $('detail-title').textContent = `Frame ${trace.frame} · ${trace.durationMs.toFixed(3)} ms · ${invocations} run${invocations === 1 ? '' : 's'} of ${trace.listeners.length} reactions · ${trace.happenings ?? 0} writes` +
-    (trace.frame === H.head && H.mode === 'live' ? ' (latest)' : '');
-  const available = Math.max(300, detail.clientWidth - 400 - (trace.listeners.length + 6) * 2);
-  const width = (ms) => Math.max(26, Math.round((ms / (total || 1)) * available));
-  const depthLabel = (d) => (d === 0 ? 'next frame →' : d === 1 ? 'inputs →' : d === 2 ? 'their writes →' : `depth ${d} →`);
-
-  // REACTIONS_SPEC 9.3: Next deliveries first, then what the inputs triggered, then what those caused.
-  const isNext = (i) => i.trigger?.startsWith('deferred');
-  const delivered = (trace.depths ?? []).flatMap((g) => g.invocations.filter(isNext));
-  const groups = [...(delivered.length ? [{ depth: 0, invocations: delivered }] : []),
-    ...(trace.depths ?? []).map((g) => ({ ...g, invocations: g.invocations.filter((i) => !isNext(i)) })).filter((g) => g.invocations.length)];
-  const segments = [];
-  for (const group of groups) {
-    const head = document.createElement('div');
-    head.className = 'seg depth';
-    head.textContent = depthLabel(group.depth);
-    head.title = group.depth === 0 ? 'Reactions delivered from the last frame by Next'
-      : group.depth === 1 ? 'Reactions triggered by the world (time, keys), spawns and host edits'
-      : `Reactions triggered by what the reactions before them wrote or defined (depth ${group.depth})`;
-    segments.push(head);
-    // One segment per function at this depth: how often it ran and what those runs wrote.
-    const byFunction = new Map();
-    for (const inv of group.invocations) {
-      if (!byFunction.has(inv.function)) byFunction.set(inv.function, []);
-      byFunction.get(inv.function).push(inv);
-    }
-    for (const [name, list] of byFunction) {
-      const run = runs.get(name);
-      const seg = document.createElement('div');
-      seg.className = 'seg';
-      seg.dataset.name = name;
-      const writes = new Map();
-      for (const inv of list) for (const w of inv.writes) writes.set(w.variable, (writes.get(w.variable) ?? 0) + 1);
-      if (writes.size) seg.classList.add('changed');
-      seg.style.width = `${width((run?.durationMs ?? 0) * (list.length / Math.max(1, run?.invocations ?? 1)))}px`;
-      const wrote = [...writes].map(([v, n]) => `${v}${n > 1 ? `×${n}` : ''}`).join(', ');
-      const why = list[0].happening != null ? `on a write of ${list[0].variables.join(', ')}` : `${list[0].trigger} of ${list[0].variables.join(', ')}`;
-      seg.title = `${displayName(name)}${list.length > 1 ? ` ×${list.length}` : ''} · ${why}` + (run ? ` · ${run.durationMs.toFixed(3)} ms` : '') +
-        (run?.entities != null ? ` · ${run.entities} entities` : '') + (wrote ? ` · wrote ${wrote}` : ' · wrote nothing') + '\nClick to open its code';
-      seg.append(document.createTextNode(list.length > 1 ? `${name} ×${list.length}` : name));
-      const ms = document.createElement('span');
-      ms.className = 'ms';
-      ms.textContent = `${(run?.durationMs ?? 0).toFixed(3)}${wrote ? ' → ' + wrote : ''}`;
-      seg.append(ms);
-      seg.addEventListener('mouseenter', () => focusListener(name, true));
-      seg.addEventListener('mouseleave', () => focusListener(name, false));
-      seg.addEventListener('click', () => { const f = S.nodes.get(name)?.fragment; if (f) openFragment(f); });
-      segments.push(seg);
-    }
-  }
-  const phase = (label, ms, text, title, minWidth) => {
-    const seg = document.createElement('div');
-    seg.className = 'seg phase';
-    seg.style.width = `${Math.max(minWidth, width(ms))}px`;
-    seg.title = title;
-    seg.append(document.createTextNode(label));
-    const span = document.createElement('span');
-    span.className = 'ms';
-    span.textContent = text;
-    seg.append(span);
-    return seg;
-  };
-  const end = trace.endOfFrame;
-  const conflicts = trace.conflicts ?? [];
-  const settle = phase('settle · commit', 0, `${trace.settledCount ?? 0} written${conflicts.length ? ` · ⚠ ${conflicts.length} conflict${conflicts.length === 1 ? '' : 's'}` : ''}`,
-    'Each written variable settles: the last set (or its start value) plus every add, in schedule order' +
-    (conflicts.length ? `\nSet by more than one function (the last one won): ${conflicts.join(', ')}` : ''), 110);
-  if (conflicts.length) settle.classList.add('conflict');
-  // What the instant changed, each one a "why" question.
-  const changed = document.createElement('div');
-  changed.className = 'seg changed-list';
-  changed.append(document.createTextNode('changed '));
-  for (const v of trace.changedVariables.filter((v) => S.nodes.has(v) && !['Time', 'DeltaTime', 'FrameCount', 'Screen'].includes(v))) {
-    const chip = document.createElement('a');
-    chip.href = '#';
-    chip.className = 'why-chip';
-    chip.textContent = v;
-    chip.title = `Why is ${v} what it is at the end of frame ${trace.frame}?`;
-    chip.onclick = (e) => { e.preventDefault(); askWhy(v, trace.frame); };
-    changed.append(chip, document.createTextNode(' '));
-  }
-  detail.replaceChildren(...segments, settle,
-    phase('output', trace.sinkDurationMs, trace.sinkDurationMs.toFixed(3), 'The world draws the settled Screen', 40),
-    phase('end of frame', end.durationMs, `+${end.spawned} spawned · −${end.destroyed} destroyed`,
-      'End of the instant: buffered spawns and destroys applied; spawned values and deferred triggers wait for the next one', 140),
-    changed);
-}
-
 async function refreshLatestDetail(frame) {
   const now = performance.now();
-  if (frame < 0 || now - S.lastDetailFetch < DETAIL_REFRESH_MS || S.latestTrace?.frame === frame) return;
+  if (frame < 0 || F.holding || now - S.lastDetailFetch < DETAIL_REFRESH_MS || S.latestTrace?.frame === frame) return;
   S.lastDetailFetch = now;
   try {
     S.latestTrace = await api(`/api/frames/${frame}`);
@@ -2356,18 +2085,20 @@ function onNodeClick(id) {
   // references, clicking a variable updates them without leaving the tab.
   const browsing = isVariable(id) && !$('tab-references').hidden;
   select(id, { openCode: !browsing });
-  if (!S.nodes.get(id)?.fragment && !id.startsWith('group:')) showToast(`${id} is built in: there is no code to open`);
+  if (!isVariable(id) && !S.nodes.get(id)?.fragment && !id.startsWith('group:')) showToast(`${id} is built in: there is no code to open`);
 }
 
 /**
- * Shows one panel of the side column (D107): 'code', 'variables' (the list of variables and reactions), 'references'
- * or 'why'. There are no tabs: the code shows when a reaction or a piece of code is selected, the list otherwise, and
- * references and why open on request with a way back to the list.
+ * Shows one panel of the side column: the overview, the list of variables and reactions, the inspector or the code (and
+ * the source lines behind a line in the graph, opened from there).
  */
 function switchTab(name) {
   S.panel = name;
-  for (const panel of ['code', 'references', 'variables', 'why', 'entities']) $(`tab-${panel}`).hidden = panel !== name;
+  for (const panel of ['overview', 'variables', 'inspect', 'code', 'references']) $(`tab-${panel}`).hidden = panel !== name;
+  for (const b of document.querySelectorAll('.side-nav [data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
   if (name === 'variables') renderVariables();
+  if (name === 'inspect') renderInspector();
+  if (name === 'overview') renderOverview();
   if (name === 'code') ed?.layout?.();
 }
 
@@ -2449,55 +2180,50 @@ function renderReferences() {
   }
   const total = [...groups.values()].reduce((s, l) => s + l.length, 0);
   head.textContent = `${id} · ${KIND_LABEL[node.kind]}${node.type ? ' ' + node.type : ''} · ${total} line${total === 1 ? '' : 's'} in ${groups.size} place${groups.size === 1 ? '' : 's'}`;
-  if (!['Time', 'DeltaTime', 'FrameCount', 'RunSeed'].includes(id)) {
-    const ask = document.createElement('button');
-    ask.className = 'why-button';
-    ask.textContent = 'Why is it this value?';
-    ask.onclick = () => askWhy(id);
-    head.append(' ', ask);
-  }
   const parts = [...groups.keys()]
     .sort((a, b) => (S.orderIndex.get(a) ?? 1e9) - (S.orderIndex.get(b) ?? 1e9) || a.localeCompare(b))
     .map((fn) => referenceGroup(fn, groups.get(fn)));
   list.replaceChildren(...parts);
 }
 
+/** What a node is, in a word or two: input, output, per entity, defined, watch, view; reactions by kind. */
+function kindText(n) {
+  if (!VARIABLE_KINDS.has(n.kind)) return KIND_LABEL[n.kind];
+  return roleText(n);
+}
+
+/** The list's "show only" chips: everything, or one sort of variable. */
+const LIST_FILTERS = [
+  ['all', 'All', () => true],
+  ['input', 'Inputs', (n) => n.world === 'input'],
+  ['output', 'Outputs', (n) => n.world === 'output'],
+  ['entity', 'Per entity', (n) => n.perEntity],
+  ['defined', 'Defined', (n) => n.defined],
+  ['watch', 'Watches', (n) => n.watch],
+  ['view', 'Views', (n) => n.view],
+];
+
 /**
- * The list of variables and reactions (D107), ranked by default by how often each changes: a variable's changes per
- * second, a reaction's runs per second. It is rebuilt only when the view changes (a new selection, degree or graph),
- * when it is opened, or when its toggles, filter or sort change, so rows never move while you read them.
+ * The list of variables and reactions, ranked by default by how often each changes: a variable's changes per second, a
+ * reaction's runs per second. Rows keep their order while you read them; values and rates update in place every second.
  */
 function renderVariables() {
   if ($('tab-variables').hidden || !S.graph) return;
-  renderWatches();
   const now = performance.now();
   const filter = $('variables-filter').value.trim().toLowerCase();
-  const wanted = (n) => (VARIABLE_KINDS.has(n.kind) ? S.listShow.variables : n.graphKind === 'reaction' && S.listShow.reactions);
+  const only = LIST_FILTERS.find(([key]) => key === (S.listOnly ?? 'all')) ?? LIST_FILTERS[0];
+  $('list-chips').replaceChildren(...LIST_FILTERS.filter(([key, , test]) => key === 'all' || S.graph.nodes.some((n) => VARIABLE_KINDS.has(n.kind) && test(n))).map(([key, label]) => {
+    const b = el('button', 'chip-button' + (key === only[0] ? ' on' : ''), label);
+    b.onclick = () => { S.listOnly = key; renderVariables(); };
+    return b;
+  }));
+  const wanted = (n) => (VARIABLE_KINDS.has(n.kind) ? S.listShow.variables && only[2](n) : n.graphKind === 'reaction' && S.listShow.reactions && only[0] === 'all');
   const rows = S.graph.nodes
     .filter((n) => wanted(n) && (n.id.toLowerCase().includes(filter) || displayName(n.id).toLowerCase().includes(filter)))
-    .map((n) => VARIABLE_KINDS.has(n.kind)
-      ? {
-        name: n.id, label: n.id, reaction: false,
-        kind: KIND_LABEL[n.kind] + (n.defined ? ', defined' : ''),
-        type: n.type ?? '',
-        value: variableLabel(n.id),
-        rate: rateOf(n.id, now),
-        writers: S.edges.filter((e) => e.to === n.id && (e.kind === 'write' || e.kind === 'spawnInit' || e.kind === 'defines')).length,
-        readers: S.edges.filter((e) => e.from === n.id && isInto(e)).length,
-      }
-      : {
-        name: n.id, label: displayName(n.id), reaction: true,
-        kind: KIND_LABEL[n.kind],
-        type: n.label ?? '',
-        value: '',
-        rate: rateOf(n.id, now),
-        writers: S.edges.filter((e) => e.to === n.id && isInto(e)).length,
-        readers: S.edges.filter((e) => e.from === n.id && (e.kind === 'write' || e.kind === 'spawnInit')).length,
-      });
+    .map((n) => listRow(n, now));
   const { key, dir } = S.varSort;
-  // Rows keep the order they had until the sort, filter or shown kinds change, so a click never lands on a row that moved
-  // (selecting a row rebuilds the list, and the rates it ranks by change all the time).
-  const orderKey = `${key}|${dir}|${filter}|${S.listShow.variables}|${S.listShow.reactions}|${S.graph.nodes.length}`;
+  // Rows keep the order they had until the sort, filter or shown kinds change, so a click never lands on a row that moved.
+  const orderKey = `${key}|${dir}|${filter}|${S.listShow.variables}|${S.listShow.reactions}|${only[0]}|${S.graph.nodes.length}`;
   const kept = S.listOrder?.key === orderKey ? S.listOrder.rank : null;
   if (kept && rows.every((r) => kept.has(r.name))) rows.sort((a, b) => kept.get(a.name) - kept.get(b.name));
   else {
@@ -2510,41 +2236,61 @@ function renderVariables() {
   for (const th of document.querySelectorAll('#variables th'))
     th.setAttribute('aria-sort', th.dataset.sort === key ? (dir > 0 ? 'ascending' : 'descending') : 'none');
   for (const b of document.querySelectorAll('[data-list]')) b.setAttribute('aria-pressed', String(S.listShow[b.dataset.list]));
-  $('variables-updated').textContent = S.mode === 'live' ? `As of frame ${S.frame}; updates when the view changes` : '';
   $('variables').tBodies[0].replaceChildren(...rows.map((r) => {
     const tr = document.createElement('tr');
-    if (S.selected === r.name) tr.className = 'pinned';
+    tr.dataset.name = r.name;
+    if (S.selected === r.name) tr.className = 'selected';
     if (r.reaction) tr.classList.add('reaction-row');
-    tr.title = r.reaction ? `Click to inspect ${r.label} and open its code` : `Click to center the view on ${r.name}`;
-    // The rank (changes per second) right after the name, so a narrow panel still shows it.
-    for (const [value, cls] of [[r.label, 'mono'], [formatRate(r.rate), 'num'], [r.kind, ''], [r.type, r.reaction ? '' : 'mono'], [r.value, 'mono'], [r.writers, 'num'], [r.readers, 'num']]) {
+    tr.title = r.reaction ? `Click to open ${r.label}'s code` : `Click to inspect ${r.name}`;
+    for (const [value, cls] of [[r.label, 'mono name'], [r.value, 'mono value'], [formatRate(r.rate), 'num rate'], [r.kind, 'kind'], [r.type, r.reaction ? 'type' : 'mono type'], [r.writers, 'num'], [r.readers, 'num']]) {
       const td = document.createElement('td');
       td.textContent = value;
-      if (cls) td.className = cls;
-      if (value === r.value && !r.reaction && S.nodes.get(r.name)?.kind === 'component') {
-        td.classList.add('link');
-        td.title = `The entities with : click to inspect them`;
-        td.onclick = (e) => { e.stopPropagation(); openEntities(r.name); };
-      }
+      td.className = cls;
       tr.append(td);
     }
-    const why = document.createElement('td');
-    if (!r.reaction && !['Time', 'DeltaTime', 'FrameCount', 'RunSeed'].includes(r.name)) {
-      const ask = document.createElement('button');
-      ask.className = 'why-button';
-      ask.textContent = 'why?';
-      ask.title = `Why is ${r.name} this value at frame ${H.cursor}?`;
-      ask.onclick = (e) => { e.stopPropagation(); askWhy(r.name); };
-      why.append(ask);
-    }
-    tr.prepend(why); // first, so a narrow panel never hides it
     tr.onclick = () => select(r.name);
     return tr;
   }));
 }
 
+function listRow(n, now) {
+  return VARIABLE_KINDS.has(n.kind)
+    ? {
+      name: n.id, label: n.id, reaction: false,
+      kind: kindText(n),
+      type: n.type ?? '',
+      value: n.kind === 'component' ? nodeLabel(S.values[n.id], true) : formatValue(S.values[n.id], 48),
+      rate: rateOf(n.id, now),
+      writers: S.edges.filter((e) => e.to === n.id && (e.kind === 'write' || e.kind === 'spawnInit' || e.kind === 'defines')).length,
+      readers: S.edges.filter((e) => e.from === n.id && isInto(e)).length,
+    }
+    : {
+      name: n.id, label: displayName(n.id), reaction: true,
+      kind: KIND_LABEL[n.kind],
+      type: n.label ?? '',
+      value: '',
+      rate: rateOf(n.id, now),
+      writers: S.edges.filter((e) => e.to === n.id && isInto(e)).length,
+      readers: S.edges.filter((e) => e.from === n.id && (e.kind === 'write' || e.kind === 'spawnInit')).length,
+    };
+}
+
+/** Values and rates move on; the rows stay where they are. */
+function refreshVariableCells() {
+  if ($('tab-variables').hidden || !S.graph) return;
+  const now = performance.now();
+  for (const tr of $('variables').tBodies[0].rows) {
+    const n = S.nodes.get(tr.dataset.name);
+    if (!n) continue;
+    const r = listRow({ ...n, id: tr.dataset.name, graphKind: n.graphKind }, now);
+    const value = tr.querySelector('td.value'), rate = tr.querySelector('td.rate');
+    if (value && value.textContent !== String(r.value)) value.textContent = r.value;
+    if (rate && rate.textContent !== formatRate(r.rate)) rate.textContent = formatRate(r.rate);
+  }
+}
+
 function initSidePanel() {
-  for (const b of document.querySelectorAll('.to-list')) b.onclick = () => switchTab('variables');
+  for (const b of document.querySelectorAll('.side-nav [data-tab]')) b.onclick = () => switchTab(b.dataset.tab);
   for (const b of document.querySelectorAll('[data-list]')) {
     b.onclick = () => {
       const next = { ...S.listShow, [b.dataset.list]: !S.listShow[b.dataset.list] };
@@ -3118,14 +2864,17 @@ async function main() {
   initPanZoom();
   initSearch();
   initSidePanel();
-  initEntities();
+  initInspector();
   initWatches();
+  initFramePanel();
+  initOverview();
   initControls();
   initViewHistory();
   initStrip();
   initHistory();
-  matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { readHeatStops(); drawStrip(); });
+  matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => drawStrip());
   await loadGraph();
+  switchTab('overview');
   connect();
   requestAnimationFrame(tick);
   ed = await createEditor();

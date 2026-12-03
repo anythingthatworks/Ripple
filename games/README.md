@@ -4,7 +4,7 @@ A 3D, programmer-art version of the Battalion AI-vs-AI testbed: two AI sides fig
 players fight in it as Blue infantry with a Bradley-type IFV.
 
 - **`games/battalion`**: the battle, as a Ripple program (the server). Every rule and every AI decision is Ripple code, so the
-  Ripple editor shows it live: the graph, values, history, and why chains.
+  Ripple editor shows it live: the graph, values, history, and a drawn map (`MapView`).
 - **`games/battalion-client`**: the Godot 4.4 (.NET) client. Its gameplay logic is a second Ripple program
   (`battalion-client/logic`): looking, moving, driving, seats, weapons, the HUD's content, what it tells the server, and the
   playtesting bot. Godot only draws, runs physics and ray casts, and carries the network messages. Each client serves its
@@ -56,8 +56,10 @@ Each phase of the testbed's tick runs as a Ripple reaction on its own frame (`Ri
 10. Bodies
 
 The phases work on a `World` view built from the components (`Units`, `Battle`) and write back only what they change. To see:
-- **why a unit did something:** type its id (`#12`) in the editor's search, press why? on its `Plan` or `Mind`, and open
-  "inside: the helper calls it made": every decision node it ran and what each returned (`Mind.Chain` keeps a text summary too).
+- **why a unit did something:** type its id (`#12`) in the editor's search, open the frame where its `Plan` or `Mind`
+  changed, and click the `DecideTick` row: every decision helper it ran and what each returned (`Mind.Chain` keeps a text
+  summary too).
+- **the whole battle at a glance:** open `MapView` (Views in the overview), live or at any frame.
 - **how it got there:** click `Plan` in the entity view for every change it went through, with the reaction that made it.
 - **what it is doing:** look at its `Plan` (kind, node, why).
 

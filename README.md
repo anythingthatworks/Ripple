@@ -39,9 +39,14 @@ Play the demo (arrow keys to steer and thrust, Space to fire, Enter to restart a
 dotnet run --project src/Ripple.Cli -- run demo/asteroids
 ```
 
-The visual editor at http://localhost:5050 shows the read/write graph with live activity (heat, moving read/write
-markers). You can pause and step frames (F8, F10), inspect any of the last 600 frames in execution order and replay
-it, and see the source lines behind every connection. Edit a function and save, and the game picks up the change
+The visual editor at http://localhost:5050 shows the read/write graph with live activity (blocks that ran
+light up). You can pause and step frames (F8, F10), scrub any of the last 600 frames, and open a frame in the bottom panel:
+every reaction that ran, what set it off, how long it took, what it wrote, and (click a row) the helper calls inside it. The side panel
+has an overview (where frame time goes, what changes most, watches, problems, other running editors), a list of every
+variable and reaction, and an inspector with back and forward: a value as a readable table with the changed fields marked,
+a chart of it over time, every change and who made it, and what reads and writes it. Type `#12` in the search for entity
+12, or press Ctrl+K for every command. A `[View] string` definition holding SVG is drawn in the inspector; it is computed
+only when shown (live or at any recorded frame), never during play. Edit a function and save, and the game picks up the change
 without losing state. See [EDITOR_SPEC.md](EDITOR_SPEC.md).
 
 The code panel knows the language (see [CODE_EDITING_SPEC.md](CODE_EDITING_SPEC.md)):

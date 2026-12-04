@@ -209,11 +209,12 @@ Measured on the demo with the game running and the editor attached, recorded in 
 
 ### Time scale
 
-- Speeds 1×, ½×, ¼× and ⅒×. Keys `[` and `]` step through them, and a selector sits in the transport bar.
+- Speeds 8×, 4×, 2×, 1×, ½×, ¼× and ⅒×. Keys `[` and `]` step through them, and a selector sits in the transport bar.
 - The time scale applies to Live, Playback and Loop.
 - **Time stays deterministic.** `DeltaTime` stays fixed. The time scale only decides how often a host tick runs a
   frame: `Advance` keeps a wall-clock accumulator and runs a frame when it reaches one frame interval ÷ scale. On the
-  other ticks it redraws the current frame. The state after N frames is identical at every speed (tested).
+  other ticks it redraws the current frame. Above 1× each host tick runs that many frames in a row
+  (only the last is drawn). The state after N frames is identical at every speed (tested).
 - Headless runs ignore the time scale.
 
 ### Game window overlay
@@ -413,7 +414,7 @@ Changes to `POST /api/control` (all reply `{ mode, cursor, head, speed, loop }`)
 | `stepBack` | — |
 | `seek` | `{ frame }` |
 | `head` | jump to the head and go Live |
-| `speed` | `{ scale: 1 \| 0.5 \| 0.25 \| 0.1 }` |
+| `speed` | `{ scale: 8 | 4 | 2 | 1 | 0.5 | 0.25 | 0.1 }` |
 | `loop` | `{ from, to }`, or `{}` for the whole saved timeline |
 | `loopOff` | — |
 

@@ -29,6 +29,10 @@ Controls:
 - Rifles do nothing to armour (tanks, SPGs, the IFV); use the IFV's cannon. Players inside the IFV can only be hurt through it.
 - Every shot is a round that flies (rifle 800 m/s, cannon 1100 m/s) and drops under gravity: aim a little high far off.
 - **F3** draws every hit box: soldiers are upright capsules, vehicles boxes the size of their models.
+- **F4** puts you (on foot) 80 m behind the blue soldier or vehicle nearest the enemy, where the fighting is.
+- **F5 / F6** run the battle slower / faster (0.25× to 8×) through the server's editor (`--server-editor-port`, default 5050);
+  the HUD shows the speed the battle is actually running at, and rounds and bodies are drawn at that speed.
+- Rounds are glowing slugs with fading trails, drawn larger the further off they are; trees and buildings stop them.
 
 Playtesting with bots: add `--bot driver|gunner|rifle` after `--` on a client's command line (plus `--log file.txt`,
 `--shot-every 30 --shot-prefix path/name`, `--quit-after 420`; `--watch-fight 1` points the camera along the nearest firefight,
@@ -50,13 +54,17 @@ jumps across the field when a platoon turns. A platoon fields ceil(strength × b
 they fell.
 
 All fire is rounds. When a platoon fires, each of its living bodies fires one round, carrying its share of the volley's
-damage (`LaunchRounds`): rifles and tank guns at one body of the target, leading it, with a scatter that grows with range
-and suppression; artillery shells arc onto the target hex with a scatter of a fifth of a hex (a third, unseen). `Clock`
-moves the rounds every frame (`FlyRounds`) against the ground (`GroundY`, the same heightfield clients draw) and the hit
+damage (`LaunchRounds`). The rounds go off one by one over the next 1.5 s (2.5 s for tanks, 3 s for guns), so a platoon
+fires raggedly. When a round goes off (`ArmRound`) it leaves its body's muzzle where the body is then: rifles and tank guns
+aim at a body of the target they have a clear shot at (`ClearShot`: no ground and no tree or building in between; three
+tries, and no shot without one), leading it, with a scatter that grows with range and suppression; artillery shells arc
+onto the target hex with a scatter of a fifth of a hex (a third, unseen). `Clock` moves the rounds every frame
+(`FlyRounds`) against the ground (`GroundY`, the same heightfield clients draw), trees and buildings (`Obstacles`: every
+tree trunk and crown and every building where clients draw them, by 25 m cell; `SegObstacle`) and the hit
 boxes (`Hitboxes`, `SegHit`: every body, player on foot and the IFV, where clients draw them). A round that hits does the
 testbed's damage at the next fire phase (`LandImpacts`): to the unit it hit and that body's health, or, for a shell,
 to everyone within a hex of where it landed. A round that misses does nothing. Clients fly the same rounds to draw
-them (`NetFx`), and fly the players' own rounds themselves, casting each frame's step as a ray against the same hit boxes.
+them (`NetFx`: the rounds that went off in the last half second, each drawn once by `Seq`), and fly the players' own rounds themselves, casting each frame's step as a ray against the same hit boxes.
 Players hit bodies, so each rifle hit takes damage ÷ bodies off its platoon. Damage the AI deals to a player or the IFV is
 scaled up from platoon damage to one body (×9 and ×4).
 

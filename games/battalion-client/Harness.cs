@@ -67,7 +67,7 @@ public partial class Main
             var s = _net.Sides;
             Log($"seat {(me.Seat == 0 ? "foot" : me.Seat == 1 ? "driver" : "gunner")} pos ({pos.X:0},{pos.Y:0},{pos.Z:0}) hp {me.Health:0}{(me.Down ? " DOWN" : "")} " +
                 $"ifv {(veh == null ? "-" : veh.Down ? "DOWN" : $"{veh.Health:0}")} speed {(me.Seat == 1 ? _vehicle.Velocity.Length() : _player.Velocity.Length()):0.0} " +
-                $"nearest enemy {(nearest.Kind == null ? "-" : $"{nearest.Kind} {nearest.D:0} m")} rounds {_units.ShellsInFlight} tracers {_units.TracersDrawn} shots {R.GetGlobal("ShotsFired")} hits {R.GetGlobal("ShotsHit")} " +
+                $"nearest enemy {(nearest.Kind == null ? "-" : $"{nearest.Kind} {nearest.D:0} m")} rounds {_units.ShellsInFlight} tracers {_units.TracersDrawn} bolts {_units.BoltsDrawn} speed {_units.TimeScale:0.#} shots {R.GetGlobal("ShotsFired")} hits {R.GetGlobal("ShotsHit")} " +
                 (s.Length == 2 ? $"| blue k{s[0].Kills} l{s[0].Losses} c{s[0].Caps} red k{s[1].Kills} l{s[1].Losses} c{s[1].Caps}" : ""));
         }
         if (_shotEvery > 0)

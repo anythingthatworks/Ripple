@@ -33,6 +33,17 @@ public partial class UnitsView : Node3D
     // shots
     private ImmediateMesh _lines;
     private MultiMesh _tracerMesh;
+    private static readonly (string Cls, Color Col)[] BoltColors =
+    [
+        ("blue", new Color(0.55f, 0.8f, 1f)), ("red", new Color(1f, 0.45f, 0.3f)), ("art", new Color(1f, 0.7f, 0.25f)), ("local", new Color(1f, 0.95f, 0.6f)),
+    ];
+    private readonly Dictionary<string, MultiMesh> _boltMesh = new();
+    /// <summary>The rounds to draw this frame: where, which way, which colour, how thick and long (metres, before distance scaling).</summary>
+    private readonly List<(Vector3 P, Vector3 Dir, string Cls, float W, float L)> _bolts = new();
+
+    /// <summary>How fast the server's battle runs against the wall clock (1 normally; above 1 when sped up in its editor).</summary>
+    public float TimeScale { get; private set; } = 1;
+    private float _scaleWall0 = -1, _scaleSim0;
     private readonly List<(MeshInstance3D Mesh, float T0)> _blasts = new();
 
     public void Init(Terrain terrain, NetClient net)
@@ -44,13 +55,26 @@ public partial class UnitsView : Node3D
             _alive[k] = AddMulti(MeshFor(k), false);
             _dead[k] = AddMulti(MeshFor(k), true);
         }
-        _tracerMesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = new BoxMesh { Size = Vector3.One }, InstanceCount = 4096, VisibleInstanceCount = 0 };
+        // trails: thin glowing tubes along the last stretch of each round's flight
+        _tracerMesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = new CylinderMesh { TopRadius = 0.5f, BottomRadius = 0.5f, Height = 1, RadialSegments = 6, Rings = 1 }, InstanceCount = 4096, VisibleInstanceCount = 0 };
         AddChild(new MultiMeshInstance3D
         {
             Multimesh = _tracerMesh,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, Transparency = BaseMaterial3D.TransparencyEnum.Alpha },
         });
+        // the rounds themselves: bright, glowing, stretched along their flight, larger the further off they are
+        foreach (var (cls, col) in BoltColors)
+        {
+            var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new SphereMesh { Radius = 0.5f, Height = 1, RadialSegments = 8, Rings = 4 }, InstanceCount = 2048, VisibleInstanceCount = 0 };
+            AddChild(new MultiMeshInstance3D
+            {
+                Multimesh = mm,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                MaterialOverride = new StandardMaterial3D { AlbedoColor = col, EmissionEnabled = true, Emission = col, EmissionEnergyMultiplier = 6 },
+            });
+            _boltMesh[cls] = mm;
+        }
         _lines = new ImmediateMesh();
         AddChild(new MeshInstance3D
         {
@@ -112,6 +136,13 @@ public partial class UnitsView : Node3D
     {
         if (_net == null || _terrain?.Map == null) return;
         _clock += (float)delta;
+        // the server's speed, from how fast its battle time runs (it may be sped up or slowed in its editor)
+        if (_scaleWall0 < 0 || _net.SimTime < _scaleSim0) (_scaleWall0, _scaleSim0) = (_clock, _net.SimTime);
+        else if (_clock - _scaleWall0 >= 1)
+        {
+            TimeScale = Math.Clamp((_net.SimTime - _scaleSim0) / (_clock - _scaleWall0), 0, 16);
+            (_scaleWall0, _scaleSim0) = (_clock, _net.SimTime);
+        }
         if (_seenTables != _net.TablesVersion)
         {
             _seenTables = _net.TablesVersion;
@@ -136,7 +167,7 @@ public partial class UnitsView : Node3D
         foreach (var k in Kinds) { count[k] = 0; countDead[k] = 0; }
         foreach (var tr in _tracks.Values)
         {
-            var f = Math.Clamp((_clock - tr.T0) / Interp, 0, 1);
+            var f = Math.Clamp((_clock - tr.T0) / (Interp / Math.Max(TimeScale, 0.1f)), 0, 1);
             var p = tr.From.Lerp(tr.To, f);
             tr.Yaw = Mathf.LerpAngle(tr.YawFrom, tr.YawTo, f);
             p.Y = _terrain.HeightAt(p.X, p.Z);
@@ -374,10 +405,12 @@ public partial class UnitsView : Node3D
 
     private void UpdateFx()
     {
-        var dt = (float)GetProcessDeltaTime();
+        var dt = (float)GetProcessDeltaTime() * TimeScale;
         foreach (var fx in _net.NewFx)
         {
-            _shells.Add(new Shell { P = fx.P, V = fx.V, Kind = fx.Kind, Side = fx.Side });
+            // it went off fx.Lead before the newest round of its message: it has flown that far already
+            var lead = Math.Clamp(fx.Lead, 0, 1);
+            _shells.Add(new Shell { P = fx.P + fx.V * lead + Gravity * (0.5f * lead * lead), V = fx.V + Gravity * lead, Age = lead, Kind = fx.Kind, Side = fx.Side });
             if (fx.Kind != "art") LastLaunch = (fx.P, fx.P + fx.V * 0.4f);
         }
         _net.NewFx.Clear();
@@ -403,10 +436,17 @@ public partial class UnitsView : Node3D
                 var t = SegHit(box.Kind, box.P, box.Yaw, a, b);
                 if (t >= 0 && t < best) best = t;
             }
+            var wall = _terrain.SegObstacle(a, b);
+            if (wall >= 0 && wall < best) best = wall;
             s.Age += dt;
             var end = best <= 1 ? a.Lerp(b, best) : b;
             var col = s.Kind == "art" ? new Color(1f, 0.75f, 0.35f) : s.Side == 0 ? new Color(0.6f, 0.8f, 1f) : new Color(1f, 0.55f, 0.4f);
-            _streaks.Add(new Streak { A = a, B = end, T0 = _clock, Life = s.Kind == "art" ? 0.12f : 0.06f, Width = s.Kind == "art" ? 0.9f : s.Kind == "tank" ? 0.45f : 0.22f, C = col });
+            _streaks.Add(new Streak { A = a, B = end, T0 = _clock, Life = s.Kind == "art" ? 0.5f : s.Kind == "tank" ? 0.25f : 0.15f, Width = s.Kind == "art" ? 0.3f : s.Kind == "tank" ? 0.12f : 0.05f, C = col });
+            if (best > 1)
+            {
+                var (w, l) = s.Kind == "art" ? (0.7f, 2.2f) : s.Kind == "tank" ? (0.35f, 3f) : (0.12f, 1.8f);
+                _bolts.Add((b, s.V, s.Kind == "art" ? "art" : s.Side == 0 ? "blue" : "red", w, l));
+            }
             if (best <= 1)
             {
                 if (s.Kind == "art") SpawnBlast(end, 0, 14);
@@ -419,7 +459,10 @@ public partial class UnitsView : Node3D
             if (s.Age > 15 || s.P.Y < -100) _shells.RemoveAt(i);
         }
 
-        // tracers: glowing streaks with real thickness, so they can be seen from far off
+        // trails: tubes that fade, and the rounds: glowing slugs; both grow with distance so they can be seen from far off
+        var cam = GetViewport().GetCamera3D();
+        var eye = cam?.GlobalPosition ?? Vector3.Zero;
+        float Far(Vector3 p) => Math.Max(1, eye.DistanceTo(p) / 60);
         _streaks.RemoveAll(t => _clock - t.T0 > t.Life);
         var shown = 0;
         foreach (var t in _streaks)
@@ -428,13 +471,27 @@ public partial class UnitsView : Node3D
             var d = t.B - t.A;
             var len = d.Length();
             if (len < 0.01f) continue;
-            var dir = d / len;
-            var basis = Basis.LookingAt(dir, Math.Abs(dir.Y) > 0.99f ? Vector3.Right : Vector3.Up).Scaled(new Vector3(t.Width, t.Width, len));
-            _tracerMesh.SetInstanceTransform(shown, new Transform3D(basis, (t.A + t.B) * 0.5f));
+            var mid = (t.A + t.B) * 0.5f;
             var alpha = Math.Clamp(1 - (_clock - t.T0) / (t.Life + 0.001f), 0, 1);
-            _tracerMesh.SetInstanceColor(shown++, new Color(t.C.R, t.C.G, t.C.B, 0.35f + 0.65f * alpha));
+            _tracerMesh.SetInstanceTransform(shown, new Transform3D(Along(d / len, t.Width * Far(mid), len), mid));
+            _tracerMesh.SetInstanceColor(shown++, new Color(t.C.R, t.C.G, t.C.B, 0.7f * alpha));
         }
         _tracerMesh.VisibleInstanceCount = shown;
+        var bolts = new Dictionary<string, int>();
+        foreach (var (cls, _) in BoltColors) bolts[cls] = 0;
+        foreach (var (p, v, cls, w, l) in _bolts)
+        {
+            var mm = _boltMesh[cls];
+            var i = bolts[cls];
+            if (i >= mm.InstanceCount || v.LengthSquared() < 1e-6f) continue;
+            var k = Far(p);
+            var dir = v.Normalized();
+            mm.SetInstanceTransform(i, new Transform3D(Along(dir, w * k, l * k), p - dir * (l * k * 0.5f)));
+            bolts[cls] = i + 1;
+        }
+        foreach (var (cls, n) in bolts) _boltMesh[cls].VisibleInstanceCount = n;
+        BoltsDrawn = _bolts.Count;
+        _bolts.Clear();
 
         _lines.ClearSurfaces();
         if (ShowHitboxes)
@@ -494,7 +551,19 @@ public partial class UnitsView : Node3D
     /// <summary>A stretch of one of the local player's rounds, drawn for a moment; where it hit something, the cannon flashes.</summary>
     public void LocalTracer(Vector3 a, Vector3 b, bool cannon, bool impact)
     {
-        _streaks.Add(new Streak { A = a, B = b, T0 = _clock, Life = cannon ? 0.08f : 0.05f, Width = cannon ? 0.3f : 0.12f, C = cannon ? new Color(1, 0.9f, 0.4f) : new Color(1, 1, 0.7f) });
+        _streaks.Add(new Streak { A = a, B = b, T0 = _clock, Life = cannon ? 0.25f : 0.15f, Width = cannon ? 0.12f : 0.05f, C = cannon ? new Color(1, 0.9f, 0.4f) : new Color(1, 1, 0.7f) });
+        if (!impact) _bolts.Add((b, b - a, "local", cannon ? 0.35f : 0.12f, cannon ? 3f : 1.8f));
         if (cannon && impact) SpawnBlast(b, 0, 4);
     }
+
+    /// <summary>A basis that lays a unit mesh standing on Y (a cylinder or sphere) along dir: width w, length l.</summary>
+    private static Basis Along(Vector3 dir, float w, float l)
+    {
+        var side = dir.Cross(Math.Abs(dir.Y) > 0.99f ? Vector3.Right : Vector3.Up).Normalized();
+        var up = side.Cross(dir);
+        return new Basis(side * w, dir * l, up * w);
+    }
+
+    /// <summary>Rounds drawn as glowing slugs last frame (for the harness log).</summary>
+    public int BoltsDrawn { get; private set; }
 }

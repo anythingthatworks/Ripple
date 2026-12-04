@@ -34,6 +34,14 @@ public partial class Main : Node3D
     private Label _hud, _center, _events, _cross;
     private ColorRect _flash;
     private string _name = "player", _bot = "";
+    private string _host = "127.0.0.1";
+    private int _serverEditorPort = 5050;
+    private static readonly System.Net.Http.HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(2) };
+    private static readonly float[] ServerSpeeds = [0.25f, 0.5f, 1, 2, 4, 8];
+    private float _askedSpeed = 1;
+    private string _toast = "";
+    private float _toastT = -99;
+    private void Toast(string s) => (_toast, _toastT) = (s, _clock);
     private int _mapSeen = -1, _ownerSeen = -1, _mapSeed = int.MinValue, _serverSeen = -1, _editorPort = 5051;
     private bool _spawned, _waterSent, _forceOverview;
     private float _clock, _sendT;
@@ -61,9 +69,11 @@ public partial class Main : Node3D
             if (args[i] == "--name") _name = args[i + 1];
             if (args[i] == "--bot") _bot = args[i + 1];
             if (args[i] == "--editor-port") _editorPort = int.Parse(args[i + 1]);
+            if (args[i] == "--server-editor-port") _serverEditorPort = int.Parse(args[i + 1]);
             if (args[i] == "--overview") _forceOverview = args[i + 1] == "1";
         }
         if (_name == "player") _name = "player" + (int)(Time.GetTicksMsec() % 1000);
+        _host = host;
         HarnessArgs(args);
         _net = new NetClient(host, port);
 
@@ -79,6 +89,9 @@ public partial class Main : Node3D
             FogSkyAffect = 0.3f,
             TonemapMode = Godot.Environment.ToneMapper.Aces,
             TonemapExposure = 0.9f,
+            GlowEnabled = true, // rounds in flight glow
+            GlowIntensity = 0.9f,
+            GlowHdrThreshold = 1.2f,
         };
         AddChild(new WorldEnvironment { Environment = env });
         AddChild(new DirectionalLight3D { Rotation = new Vector3(-0.75f, 0.6f, 0), ShadowEnabled = true, DirectionalShadowMaxDistance = 250, LightEnergy = 0.85f });
@@ -158,6 +171,8 @@ public partial class Main : Node3D
         }
         if (e is InputEventKey k && k.Pressed && !k.Echo && k.Keycode == Key.Escape) Input.MouseMode = Input.MouseModeEnum.Visible;
         if (e is InputEventKey f3 && f3.Pressed && !f3.Echo && f3.Keycode == Key.F3) _units.ShowHitboxes = !_units.ShowHitboxes; // draw every hit box
+        if (e is InputEventKey f4 && f4.Pressed && !f4.Echo && f4.Keycode == Key.F4) ToTheFight();
+        if (e is InputEventKey f5 && f5.Pressed && !f5.Echo && (f5.Keycode == Key.F5 || f5.Keycode == Key.F6)) StepServerSpeed(f5.Keycode == Key.F6 ? 1 : -1);
         if (e is InputEventMouseMotion mm) _mouseDelta += mm.Relative;
     }
 
@@ -212,7 +227,7 @@ public partial class Main : Node3D
         var veh = _net.Vehicles.Values.FirstOrDefault();
         if (veh != null) { _vehicle.UnitId = veh.Id; _vehicle.SetNet(veh); }
 
-        _hud.Text = _hudView.Text;
+        _hud.Text = _hudView.Text + $"\nF3 hit boxes   F4 to the fight   F5/F6 battle slower/faster (now {_units.TimeScale:0.#}×)" + (_clock - _toastT < 3 ? "\n" + _toast : "");
         _center.Text = _hudView.Center;
         _events.Text = _hudView.Events;
         _cross.Text = _hudView.HitMark ? "x" : "+";
@@ -220,6 +235,41 @@ public partial class Main : Node3D
         _flash.Color = _flash.Color with { A = _hudView.Flash };
         UpdateCameras();
         HarnessFrame(dt);
+    }
+
+    // ------------------------------------------------------------------ testing tools
+
+    /// <summary>F4: puts the player (on foot) 80 m behind the blue body nearest the enemy, where the fighting is.</summary>
+    private void ToTheFight()
+    {
+        if (_player == null || !_player.Visible) return;
+        var blue = _net.Bodies.Values.Where(b => b.Alive && b.Side == 0).ToList();
+        var red = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1).ToList();
+        if (blue.Count == 0 || red.Count == 0) return;
+        var best = float.MaxValue;
+        Vector2 from = default, to = default;
+        foreach (var b in blue)
+            foreach (var r in red)
+            {
+                var d = (b.X - r.X) * (b.X - r.X) + (b.Z - r.Z) * (b.Z - r.Z);
+                if (d < best) (best, from, to) = (d, new Vector2(b.X, b.Z), new Vector2(r.X, r.Z));
+            }
+        var p = from - (to - from).Normalized() * 80;
+        _player.GlobalPosition = new Vector3(p.X, _terrain.HeightAt(p.X, p.Y) + 1.5f, p.Y);
+        _player.Velocity = Vector3.Zero;
+        Toast($"to the fight: enemy {Mathf.Sqrt(best) + 80:0} m ahead, {Mathf.RadToDeg(Mathf.Atan2(to.X - from.X, -(to.Y - from.Y))):0}°");
+    }
+
+    /// <summary>F5 / F6: asks the server's editor (--server-editor-port, default 5050) to run the battle slower / faster.</summary>
+    private void StepServerSpeed(int step)
+    {
+        var now = Array.IndexOf(ServerSpeeds, _askedSpeed);
+        if (now < 0) now = 2;
+        _askedSpeed = ServerSpeeds[Math.Clamp(now + step, 0, ServerSpeeds.Length - 1)];
+        var body = new System.Net.Http.StringContent($"{{\"action\":\"speed\",\"scale\":{_askedSpeed.ToString(System.Globalization.CultureInfo.InvariantCulture)}}}", System.Text.Encoding.UTF8, "application/json");
+        var url = $"http://{_host}:{_serverEditorPort}/api/control";
+        _ = Http.PostAsync(url, body).ContinueWith(t => GD.Print(t.IsCompletedSuccessfully ? $"server speed {_askedSpeed}x: {(int)t.Result.StatusCode}" : $"server speed: {url} unreachable"));
+        Toast($"battle speed {_askedSpeed:0.##}×");
     }
 
     private void SpawnLocal()
@@ -364,7 +414,7 @@ public partial class Main : Node3D
         }
     }
 
-    /// <summary>Casts one of the program's rays against the terrain, buildings and the drawn enemy bodies.</summary>
+    /// <summary>Casts one of the program's rays against the terrain, buildings, trees and the drawn enemy bodies.</summary>
     private RayHit Cast(RayQuery q)
     {
         var origin = G(q.From);
@@ -373,6 +423,8 @@ public partial class Main : Node3D
         ray.Exclude = new Godot.Collections.Array<Rid> { _player.GetRid(), _vehicle.GetRid() };
         var hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
         var wall = hit.Count > 0 ? origin.DistanceTo((Vector3)hit["position"]) : q.Range;
+        var tree = _terrain.SegObstacle(origin, origin + dir * wall); // trees (buildings are in the physics world too)
+        if (tree >= 0) wall *= tree;
         var (body, dist) = _units.RayHit(origin, dir, wall, 0);
         var kind = body >= 0 && _net.Bodies.TryGetValue(body, out var b) ? b.Kind : "";
         return new RayHit(q, body >= 0 ? dist : wall, body, kind);

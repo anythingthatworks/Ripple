@@ -23,7 +23,7 @@ public class PlaybackTests
             while (frames < 160)
             {
                 ticks++;
-                if (rt.Advance(input) is not null) frames++;
+                if (rt.Advance(input) is not null) frames = (int)rt.FrameCount;
             }
             return StateJson.Dump(rt);
         }
@@ -33,6 +33,9 @@ public class PlaybackTests
         Assert.Equal(full, quarter);
         Assert.Equal(160, fullTicks);                       // one frame per tick at 1×
         Assert.Equal(640, quarterTicks);                    // one frame every 4 ticks at ¼×
+        var fast = RunAt(4f, out var fastTicks);
+        Assert.Equal(full, fast);
+        Assert.Equal(40, fastTicks);                        // four frames a tick at 4×
         Assert.Equal(StateJson.Dump(Demo.Start(2).Also(rt => { var s = InputScript.Parse(HistoryTests.Script); while (rt.FrameCount < 160) rt.RunFrame(s.StateFor(rt.FrameCount)); })), full);
         Assert.False(Demo.Start(2).SetSpeed(0.3f));
     }

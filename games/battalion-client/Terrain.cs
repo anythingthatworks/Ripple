@@ -276,6 +276,7 @@ public partial class Terrain : Node3D
     public void BuildTrees()
     {
         _trees?.QueueFree();
+        _treeObs.Clear();
         var pts = new List<Transform3D>();
         for (var t = 0; t < Map.W * Map.H; t++)
         {
@@ -291,6 +292,11 @@ public partial class Terrain : Node3D
                 var s = 0.8f + H01(t, k + 2000) * 0.7f;
                 var basis = Basis.Identity.Scaled(new Vector3(s, s * (0.9f + H01(t, k + 3000) * 0.5f), s));
                 pts.Add(new Transform3D(basis, new Vector3(x, HeightAt(x, z), z)));
+                var hs = s * (0.9f + H01(t, k + 3000) * 0.5f);
+                var y0 = HeightAt(x, z);
+                _treeObs.Add(new Obs(false, x, z, 0.35f * s, 0, y0, y0 + 3 * hs));
+                _treeObs.Add(new Obs(false, x, z, 2.4f * s, 0, y0 + 2 * hs, y0 + 4.5f * hs));
+                _treeObs.Add(new Obs(false, x, z, 1.2f * s, 0, y0 + 4.5f * hs, y0 + 7 * hs));
             }
         }
         var tree = new SurfaceTool();
@@ -304,6 +310,123 @@ public partial class Terrain : Node3D
         for (var i = 0; i < pts.Count; i++) mm.SetInstanceTransform(i, pts[i]);
         _trees = new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 1 } };
         AddChild(_trees);
+        IndexObstacles();
+    }
+
+    // ------------------------------------------------------------------ what stops rounds
+
+    /// <summary>A tree's trunk or crown layer (upright cylinder, radius R) or a building (box, half sizes R and HZ), Y0..Y1.</summary>
+    private readonly record struct Obs(bool Box, float X, float Z, float R, float HZ, float Y0, float Y1);
+    private readonly List<Obs> _treeObs = new(), _bldObs = new();
+    private List<Obs>[] _obsCells = [];
+    private int _ogw, _ogh;
+    private const float ObsCell = 25;
+
+    /// <summary>Files every tree and building by 25 m cell (the server's Obstacles does the same).</summary>
+    private void IndexObstacles()
+    {
+        _ogw = (int)(_hm * (Map.W + 1) / ObsCell) + 2;
+        _ogh = (int)(_hm * 0.8660254f * Map.H / ObsCell) + 2;
+        _obsCells = new List<Obs>[_ogw * _ogh];
+        foreach (var o in _treeObs) FileObstacle(o);
+        foreach (var o in _bldObs) FileObstacle(o);
+    }
+
+    private void FileObstacle(Obs o)
+    {
+        var rz = o.Box ? o.HZ : o.R;
+        int i0 = Math.Max(0, (int)((o.X - o.R) / ObsCell)), i1 = Math.Min(_ogw - 1, (int)((o.X + o.R) / ObsCell));
+        int j0 = Math.Max(0, (int)((o.Z - rz) / ObsCell)), j1 = Math.Min(_ogh - 1, (int)((o.Z + rz) / ObsCell));
+        for (var j = j0; j <= j1; j++)
+            for (var i = i0; i <= i1; i++)
+                (_obsCells[j * _ogw + i] ??= new List<Obs>()).Add(o);
+    }
+
+    /// <summary>Where along a→b (0..1) it first meets a tree or building, or -1.</summary>
+    public float SegObstacle(Vector3 a, Vector3 b)
+    {
+        if (_obsCells.Length == 0) return -1;
+        var best = -1f;
+        var len = new Vector2(b.X - a.X, b.Z - a.Z).Length();
+        var n = Math.Max(1, (int)Math.Ceiling(len / (ObsCell * 0.5f)));
+        var last = -1;
+        for (var k = 0; k <= n; k++)
+        {
+            var q = a.Lerp(b, k / (float)n);
+            int i = (int)Math.Floor(q.X / ObsCell), j = (int)Math.Floor(q.Z / ObsCell);
+            if (i < 0 || j < 0 || i >= _ogw || j >= _ogh) continue;
+            var idx = j * _ogw + i;
+            if (idx == last) continue;
+            last = idx;
+            var cell = _obsCells[idx];
+            if (cell == null) continue;
+            foreach (var o in cell)
+            {
+                var t = o.Box ? SegAabb(a, b, new Vector3(o.X - o.R, o.Y0, o.Z - o.HZ), new Vector3(o.X + o.R, o.Y1, o.Z + o.HZ)) : SegCylinder(a, b, o);
+                if (t >= 0 && (best < 0 || t < best)) best = t;
+            }
+            if (best >= 0 && best <= k / (float)n) break;
+        }
+        return best;
+    }
+
+    private static float SegAabb(Vector3 a, Vector3 b, Vector3 lo, Vector3 hi)
+    {
+        var d = b - a;
+        float t0 = 0, t1 = 1;
+        for (var ax = 0; ax < 3; ax++)
+        {
+            if (Math.Abs(d[ax]) < 1e-9f)
+            {
+                if (a[ax] < lo[ax] || a[ax] > hi[ax]) return -1;
+                continue;
+            }
+            var u0 = (lo[ax] - a[ax]) / d[ax];
+            var u1 = (hi[ax] - a[ax]) / d[ax];
+            if (u0 > u1) (u0, u1) = (u1, u0);
+            t0 = Math.Max(t0, u0);
+            t1 = Math.Min(t1, u1);
+            if (t0 > t1) return -1;
+        }
+        return t0;
+    }
+
+    private static float SegCylinder(Vector3 a, Vector3 b, Obs o)
+    {
+        float dx = b.X - a.X, dz = b.Z - a.Z, fx = a.X - o.X, fz = a.Z - o.Z;
+        var qa = dx * dx + dz * dz;
+        var qb = 2 * (fx * dx + fz * dz);
+        var qc = fx * fx + fz * fz - o.R * o.R;
+        float t0, t1;
+        if (qa < 1e-9f)
+        {
+            if (qc > 0) return -1;
+            (t0, t1) = (0f, 1f);
+        }
+        else
+        {
+            var disc = qb * qb - 4 * qa * qc;
+            if (disc < 0) return -1;
+            var sq = MathF.Sqrt(disc);
+            t0 = (-qb - sq) / (2 * qa);
+            t1 = (-qb + sq) / (2 * qa);
+        }
+        var dy = b.Y - a.Y;
+        if (Math.Abs(dy) < 1e-6f)
+        {
+            if (a.Y < o.Y0 || a.Y > o.Y1) return -1;
+        }
+        else
+        {
+            var u0 = (o.Y0 - a.Y) / dy;
+            var u1 = (o.Y1 - a.Y) / dy;
+            if (u0 > u1) (u0, u1) = (u1, u0);
+            t0 = Math.Max(t0, u0);
+            t1 = Math.Min(t1, u1);
+        }
+        t0 = Math.Max(t0, 0);
+        t1 = Math.Min(t1, 1);
+        return t0 <= t1 ? t0 : -1;
     }
 
     /// <summary>A cone (or truncated cone) from y0 (radius r0) to y1 (radius r1).</summary>
@@ -341,6 +464,7 @@ public partial class Terrain : Node3D
 
     private void BuildFeatures()
     {
+        _bldObs.Clear();
         var bodyShapes = new StaticBody3D();
         AddChild(bodyShapes);
         var st = new SurfaceTool();
@@ -349,6 +473,7 @@ public partial class Terrain : Node3D
         {
             st.SetColor(col);
             var c = at + new Vector3(0, size.Y / 2 - 1, 0);
+            _bldObs.Add(new Obs(true, c.X, c.Z, size.X / 2, size.Z / 2, c.Y - size.Y / 2, c.Y + size.Y / 2));
             AddBox(st, c, size);
             var cs = new CollisionShape3D { Shape = new BoxShape3D { Size = size }, Position = c };
             bodyShapes.AddChild(cs);
@@ -386,6 +511,7 @@ public partial class Terrain : Node3D
         }
         st.GenerateNormals();
         AddChild(new MeshInstance3D { Mesh = st.Commit(), MaterialOverride = new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.9f } });
+        IndexObstacles();
 
         // objective flags (coloured by owner, updated by UpdateOwners)
         _flags = new Node3D();

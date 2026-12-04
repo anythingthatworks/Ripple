@@ -55,6 +55,9 @@ public sealed class MapView
 
 public sealed class FxView
 {
+    public long Seq;
+    /// <summary>How long before the newest round in the same message it went off (server seconds): how far it has flown.</summary>
+    public float Lead;
     public float T;
     public string Kind = "";
     public int Side;
@@ -84,7 +87,7 @@ public sealed class NetClient : INetEventListener
     public string[] Events = Array.Empty<string>();
     public (float Supply, int Kills, int Losses, int Caps)[] Sides = Array.Empty<(float, int, int, int)>();
     public readonly List<FxView> NewFx = new();
-    private float _lastFxT = -1;
+    private long _lastFxSeq = -1;
 
     public Dictionary<int, BodyView> Bodies = new();
     public Dictionary<int, UnitView> Units = new();
@@ -208,15 +211,17 @@ public sealed class NetClient : INetEventListener
         }
         if (g.TryGetProperty("NetFx", out var fx) && fx.ValueKind == JsonValueKind.Array)
         {
-            var maxT = _lastFxT;
+            var maxSeq = _lastFxSeq;
+            var newest = 0f;
+            foreach (var x in fx.EnumerateArray()) newest = Math.Max(newest, F(x, "T"));
             foreach (var x in fx.EnumerateArray())
             {
-                var t = F(x, "T");
-                if (t <= _lastFxT) continue;
-                NewFx.Add(new FxView { T = t, Kind = S(x, "Kind"), Side = I(x, "Side"), P = new Vector3(F(x, "PX"), F(x, "PY"), F(x, "PZ")), V = new Vector3(F(x, "VX"), F(x, "VY"), F(x, "VZ")) });
-                maxT = Math.Max(maxT, t);
+                var seq = x.TryGetProperty("Seq", out var sv) && sv.ValueKind == JsonValueKind.Number ? sv.GetInt64() : 0;
+                if (seq <= _lastFxSeq) continue;
+                NewFx.Add(new FxView { Seq = seq, T = F(x, "T"), Lead = newest - F(x, "T"), Kind = S(x, "Kind"), Side = I(x, "Side"), P = new Vector3(F(x, "PX"), F(x, "PY"), F(x, "PZ")), V = new Vector3(F(x, "VX"), F(x, "VY"), F(x, "VZ")) });
+                maxSeq = Math.Max(maxSeq, seq);
             }
-            _lastFxT = maxT;
+            _lastFxSeq = maxSeq;
         }
     }
 

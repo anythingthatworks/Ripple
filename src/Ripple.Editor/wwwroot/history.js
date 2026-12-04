@@ -5,8 +5,8 @@
 // the program as it is now: paused, playing back slowly or live. Loaded before app.js, which calls initHistory(),
 // onHistoryLive(msg) and the strip functions.
 
-const SPEEDS = [1, 0.5, 0.25, 0.1];
-const SPEED_LABEL = new Map([[1, '1×'], [0.5, '½×'], [0.25, '¼×'], [0.1, '⅒×']]);
+const SPEEDS = [8, 4, 2, 1, 0.5, 0.25, 0.1];
+const SPEED_LABEL = new Map([[8, '8×'], [4, '4×'], [2, '2×'], [1, '1×'], [0.5, '½×'], [0.25, '¼×'], [0.1, '⅒×']]);
 const speedLabel = (s) => SPEED_LABEL.get(SPEEDS.find((x) => Math.abs(x - s) < 1e-3) ?? 1);
 const HISTORY_POLL_MS = 300;
 

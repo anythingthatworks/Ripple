@@ -1,5 +1,5 @@
 // Phase 6: trucks overrun, player hits and the rounds that hit land, every AI unit fires (its rounds take off: Launched,
-// and clients get them in NetFx). The destroyed are removed (players and the vehicle are only downed).
+// and go off one by one over the next seconds: Clock). The destroyed are removed (players and the vehicle are only downed).
 void FireTick(Rising FireNow)
 {
     if (Winner >= 0 || Map.N == 0 || Economy.Length < 2) return;
@@ -40,16 +40,15 @@ void FireTick(Rising FireNow)
     Economy = [w.F[0].E, w.F[1].E];
     Scar = Keep(Scar, w.Scar);
     VegHP = Keep(VegHP, w.VegHP);
-    Forest = Keep(Forest, w.Forest);
+    var forest = Keep(Forest, w.Forest);
+    if (forest != Forest) Forest = forest; // only when a forest is gone: Obstacles is costly to rebuild
     Shattered = Keep(Shattered, w.Shattered);
     Wreck = Keep(Wreck, w.Wreck);
-    // the bodies are 70% of the way to this tick's places in the fire phase (Clock)
-    var (rounds, fx) = LaunchRounds(w, Hitboxes, RoundSeq, 0.7f);
+    var rounds = LaunchRounds(w, Hitboxes, RoundSeq);
     if (rounds.Length > 0)
     {
         Launched = rounds;
         RoundSeq = rounds[^1].Seq;
     }
-    NetFx = fx;
     Events = MergeEvents(Events, w.Log);
 }

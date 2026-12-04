@@ -41,6 +41,7 @@ public sealed partial class RippleRuntime
 
     private PlaybackMode _mode = PlaybackMode.Live;
     private int _ticksPerFrame = 1;
+    private int _framesPerTick = 1;
     private int _ticks;
     private int _pendingSteps;
     private bool _endOfRecording;
@@ -118,13 +119,13 @@ public sealed partial class RippleRuntime
         get { lock (Sync) return _head < _oldest ? _head : _oldest; }
     }
 
-    /// <summary>The time scale: 1, 0.5, 0.25 or 0.1.</summary>
+    /// <summary>The time scale: 8, 4 or 2 (several frames a tick, to get somewhere faster), 1, 0.5, 0.25 or 0.1.</summary>
     public float Speed
     {
-        get { lock (Sync) return 1f / _ticksPerFrame; }
+        get { lock (Sync) return _framesPerTick > 1 ? _framesPerTick : 1f / _ticksPerFrame; }
     }
 
-    public static readonly IReadOnlyList<float> Speeds = [1f, 0.5f, 0.25f, 0.1f];
+    public static readonly IReadOnlyList<float> Speeds = [8f, 4f, 2f, 1f, 0.5f, 0.25f, 0.1f];
 
     /// <summary>Raised (outside the lock) when the mode, cursor, speed or loop changes.</summary>
     public event Action? ControlChanged;
@@ -641,14 +642,16 @@ public sealed partial class RippleRuntime
         return true;
     }
 
-    /// <summary>Sets the time scale (1, 0.5, 0.25 or 0.1). Returns false for any other value.</summary>
+    /// <summary>Sets the time scale (one of <see cref="Speeds"/>). Returns false for any other value.</summary>
     public bool SetSpeed(float scale)
     {
         var index = Speeds.ToList().FindIndex(s => Math.Abs(s - scale) < 1e-4);
         if (index < 0) return false;
         lock (Sync)
         {
-            _ticksPerFrame = (int)Math.Round(1 / Speeds[index]);
+            var s = Speeds[index];
+            _ticksPerFrame = s >= 1 ? 1 : (int)Math.Round(1 / s);
+            _framesPerTick = s > 1 ? (int)Math.Round(s) : 1;
             _ticks = 0;
             Changed();
         }
@@ -811,7 +814,11 @@ public sealed partial class RippleRuntime
                 switch (_mode)
                 {
                     case PlaybackMode.Playback:
-                        if (_cursor < _head) return RecomputeNext(renderer);
+                        if (_cursor < _head)
+                        {
+                            for (var k = 1; k < _framesPerTick && _cursor + 1 < _head; k++) RecomputeNext(null);
+                            return RecomputeNext(renderer);
+                        }
                         _mode = PlaybackMode.Paused;
                         _endOfRecording = true;
                         Changed();
@@ -821,6 +828,8 @@ public sealed partial class RippleRuntime
                         return AdvanceLoop(input, renderer);
                     default:
                         _mode = PlaybackMode.Live;
+                        // faster than real time: the extra frames run without drawing
+                        for (var k = 1; k < _framesPerTick; k++) RunLive(input(), null);
                         return RunLive(input(), renderer);
                 }
             }
@@ -864,14 +873,14 @@ public sealed partial class RippleRuntime
         {
             lock (Sync)
             {
-                var speed = SpeedLabel(1f / _ticksPerFrame);
+                var speed = SpeedLabel(_framesPerTick > 1 ? _framesPerTick : 1f / _ticksPerFrame);
                 return _mode switch
                 {
-                    PlaybackMode.Live => _ticksPerFrame == 1 ? null : $"LIVE {speed}",
+                    PlaybackMode.Live => _ticksPerFrame == 1 && _framesPerTick == 1 ? null : $"LIVE {speed}",
                     PlaybackMode.Paused => $"PAUSED · frame {_cursor}" + (_endOfRecording ? " · End of recording" : _loop is not null ? $" · loop {_loop.From}–{_loop.To}" : ""),
                     PlaybackMode.Playback => $"PLAYBACK {speed} · click to take control",
                     PlaybackMode.Loop when _loop is not null => $"LOOP {_loop.From}–{_loop.To} · iteration {_loop.Iteration}" +
-                        (_loop.Recording ? " · recording" : " · click to re-record") + (_ticksPerFrame == 1 ? "" : $" · {speed}"),
+                        (_loop.Recording ? " · recording" : " · click to re-record") + (_ticksPerFrame == 1 && _framesPerTick == 1 ? "" : $" · {speed}"),
                     _ => null,
                 };
             }
@@ -880,6 +889,7 @@ public sealed partial class RippleRuntime
 
     public static string SpeedLabel(float speed) => speed switch
     {
+        >= 1.5f => $"{speed:0}×",
         >= 0.99f => "1×",
         >= 0.49f => "½×",
         >= 0.24f => "¼×",
@@ -893,7 +903,7 @@ public sealed partial class RippleRuntime
         {
             var frames = Records().Select(r => new HistoryFrame(r.Frame, r.Trace?.DurationMs ?? 0, r.CodeVersion,
                 r.Stale || (r.Frame > _cursor && r.CodeVersion != CodeVersion), r.Diverged is { Count: > 0 })).ToList();
-            return new HistoryInfo(Oldest, _head, _cursor, _mode, 1f / _ticksPerFrame, _loop?.Info, _cut, _divergence,
+            return new HistoryInfo(Oldest, _head, _cursor, _mode, _framesPerTick > 1 ? _framesPerTick : 1f / _ticksPerFrame, _loop?.Info, _cut, _divergence,
                 _endOfRecording, CodeVersion, frames);
         }
     }

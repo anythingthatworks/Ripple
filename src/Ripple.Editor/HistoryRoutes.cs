@@ -42,7 +42,7 @@ internal static class HistoryRoutes
                     break;
                 case "speed":
                     if (Double(body, "scale") is not { } scale || !runtime.SetSpeed((float)scale))
-                        return Results.BadRequest(Error("Expected { \"action\": \"speed\", \"scale\": 1 | 0.5 | 0.25 | 0.1 }.", runtime));
+                        return Results.BadRequest(Error("Expected { \"action\": \"speed\", \"scale\": 8 | 4 | 2 | 1 | 0.5 | 0.25 | 0.1 }.", runtime));
                     break;
                 case "loop":
                     if (!runtime.SetLoop(Long(body, "from"), Long(body, "to")))

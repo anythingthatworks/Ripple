@@ -88,6 +88,7 @@ public partial class Main : Node3D
         _units = new UnitsView();
         AddChild(_units);
         _units.Init(_terrain, _net);
+        _units.ShowHitboxes = _showHitboxesAtStart;
         _overview = new Camera3D { Far = 9000, Fov = 60 };
         AddChild(_overview);
         _overview.Current = true;
@@ -156,6 +157,7 @@ public partial class Main : Node3D
             return;
         }
         if (e is InputEventKey k && k.Pressed && !k.Echo && k.Keycode == Key.Escape) Input.MouseMode = Input.MouseModeEnum.Visible;
+        if (e is InputEventKey f3 && f3.Pressed && !f3.Echo && f3.Keycode == Key.F3) _units.ShowHitboxes = !_units.ShowHitboxes; // draw every hit box
         if (e is InputEventMouseMotion mm) _mouseDelta += mm.Relative;
     }
 
@@ -326,6 +328,10 @@ public partial class Main : Node3D
         _player.Command(pc);
         _camera = Out<CameraCmd>("Camera");
         _vehicle.Command(vc, _camera.ChaseYaw);
+        // the local player and the vehicle as the AI's rounds see them (UnitsView draws those rounds stopping there)
+        var me = _net.Me();
+        _units.LocalPlayer = mounted || me == null || me.Down ? null : _player.GlobalPosition;
+        _units.LocalVehicle = _vehicle.Visible ? (_vehicle.GlobalPosition, -_vehicle.Rotation.Y) : null;
         _hudView = Out<HudView>("Hud");
 
         var place = Out<Place>("Teleport");
@@ -344,7 +350,7 @@ public partial class Main : Node3D
         if (volley.At != _tracersAt)
         {
             _tracersAt = volley.At;
-            foreach (var t in volley.Lines) _units.LocalTracer(G(t.From), G(t.To), t.Cannon);
+            foreach (var t in volley.Lines) _units.LocalTracer(G(t.From), G(t.To), t.Cannon, t.Impact);
         }
         var mount = Out<Sent>("MountSent");
         if (mount.At != _mountAt) { _mountAt = mount.At; foreach (var a in mount.Actions) _net.SendAction(a); }

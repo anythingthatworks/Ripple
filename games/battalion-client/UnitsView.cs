@@ -31,9 +31,8 @@ public partial class UnitsView : Node3D
     private float _clock;
 
     // shots
-    private sealed class Tracer { public Vector3 A, B; public float T0, Life; public Color C; public bool Arc; }
-    private readonly List<Tracer> _tracers = new();
     private ImmediateMesh _lines;
+    private MultiMesh _tracerMesh;
     private readonly List<(MeshInstance3D Mesh, float T0)> _blasts = new();
 
     public void Init(Terrain terrain, NetClient net)
@@ -45,6 +44,13 @@ public partial class UnitsView : Node3D
             _alive[k] = AddMulti(MeshFor(k), false);
             _dead[k] = AddMulti(MeshFor(k), true);
         }
+        _tracerMesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = new BoxMesh { Size = Vector3.One }, InstanceCount = 4096, VisibleInstanceCount = 0 };
+        AddChild(new MultiMeshInstance3D
+        {
+            Multimesh = _tracerMesh,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, Transparency = BaseMaterial3D.TransparencyEnum.Alpha },
+        });
         _lines = new ImmediateMesh();
         AddChild(new MeshInstance3D
         {
@@ -205,7 +211,7 @@ public partial class UnitsView : Node3D
                     _markers[key] = l;
                 }
                 var mine = pl.Client == _net.MyId;
-                l.Text = mine ? "25bc YOU" : $"25bc {pl.Name}";
+                l.Text = mine ? "▼ YOU" : $"▼ {pl.Name}";
                 l.Modulate = mine ? new Color(1f, 0.9f, 0.3f) : new Color(0.7f, 0.9f, 1f);
                 l.GlobalPosition = new Vector3(pl.X, _terrain.HeightAt(pl.X, pl.Z) + 25, pl.Z);
                 seen.Add(key);
@@ -239,78 +245,202 @@ public partial class UnitsView : Node3D
             if (!seen.Contains(id)) { _players[id].Node.QueueFree(); _players.Remove(id); }
     }
 
-    /// <summary>Where a platoon (or player, or vehicle) is now, for shots: one of its alive bodies, else its centre.</summary>
-    public Vector3? UnitPoint(int unitId, int salt)
+    // ------------------------------------------------------------------ hit boxes (the server's SegHit, same shapes)
+
+    private readonly List<(int Id, int Side, string Kind, Vector3 P, float Yaw)> _boxes = new();
+
+    /// <summary>The local player's feet (null while mounted or down) and the players' vehicle (position, yaw clockwise from north).</summary>
+    public Vector3? LocalPlayer;
+    public (Vector3 P, float Yaw)? LocalVehicle;
+
+    /// <summary>Draws every hit box (F3).</summary>
+    public bool ShowHitboxes;
+
+    /// <summary>Everything a round can hit, where it is drawn this frame: bodies (by body id), players and the vehicle (-1).</summary>
+    private void CollectBoxes()
     {
-        Track best = null;
-        var k = 0;
-        foreach (var tr in _tracks.Values)
-        {
-            if (tr.Platoon != unitId || !tr.Alive) continue;
-            if (best == null || (salt + k++) % 3 == 0) best = tr;
-        }
-        if (best != null) return best.Now + new Vector3(0, best.Kind == "Inf" ? 1.3f : 2f, 0);
-        foreach (var p in _net.Players.Values) if (p.Id == unitId) return new Vector3(p.X, p.Y + 1.4f, p.Z);
-        foreach (var v in _net.Vehicles.Values) if (v.Id == unitId) return new Vector3(v.X, _terrain.HeightAt(v.X, v.Z) + 2.5f, v.Z);
-        if (_net.Units.TryGetValue(unitId, out var u)) return new Vector3(u.X, _terrain.HeightAt(u.X, u.Z) + 1.5f, u.Z);
-        return null;
+        _boxes.Clear();
+        foreach (var (id, tr) in _tracks) if (tr.Alive) _boxes.Add((id, tr.Side, tr.Kind, tr.Now, tr.Yaw));
+        foreach (var p in _net.Players.Values)
+            if (p.Client != _net.MyId && p.Seat == 0 && !p.Down) _boxes.Add((-1, 0, "Player", new Vector3(p.X, p.Y, p.Z), 0));
+        if (LocalPlayer is { } me) _boxes.Add((-1, 0, "Player", me, 0));
+        if (LocalVehicle is { } v) _boxes.Add((-1, 0, "Ifv", v.P, v.Yaw));
     }
+
+    private static (Vector3 Half, float Up) BoxOf(string kind) => kind switch
+    {
+        "Tank" => (new Vector3(1.7f, 1.2f, 3.3f), 1.2f),
+        "Art" => (new Vector3(1.6f, 1.5f, 3.4f), 1.5f),
+        "Ifv" => (new Vector3(1.75f, 1.05f, 3.3f), 1.3f),
+        _ => (new Vector3(1.2f, 1.2f, 3.1f), 1.2f),
+    };
+
+    private static bool IsSoldier(string kind) => kind is "Inf" or "Player";
+
+    /// <summary>Where along a→b (0..1) it first enters the hit box of kind at p facing yaw, or -1 (the server's SegHit).</summary>
+    public static float SegHit(string kind, Vector3 p, float yaw, Vector3 a, Vector3 b)
+    {
+        if (IsSoldier(kind)) return SegCapsule(a, b, p + new Vector3(0, 0.25f, 0), p + new Vector3(0, 1.6f, 0), 0.4f);
+        var (h, up) = BoxOf(kind);
+        float s = Mathf.Sin(yaw), c = Mathf.Cos(yaw);
+        Vector3 L(Vector3 q)
+        {
+            var r = q - p;
+            return new Vector3(r.X * c + r.Z * s, r.Y - up, -r.X * s + r.Z * c);
+        }
+        return SegBox(L(a), L(b), h);
+    }
+
+    private static float SegBox(Vector3 a, Vector3 b, Vector3 h)
+    {
+        float t0 = 0, t1 = 1;
+        var d = b - a;
+        for (var k = 0; k < 3; k++)
+        {
+            var o = a[k];
+            var v = d[k];
+            var e = h[k];
+            if (Math.Abs(v) < 1e-6f)
+            {
+                if (o < -e || o > e) return -1;
+                continue;
+            }
+            var ta = (-e - o) / v;
+            var tb = (e - o) / v;
+            if (ta > tb) (ta, tb) = (tb, ta);
+            t0 = Math.Max(t0, ta);
+            t1 = Math.Min(t1, tb);
+            if (t0 > t1) return -1;
+        }
+        return t0;
+    }
+
+    private static float SegCapsule(Vector3 p1, Vector3 q1, Vector3 p2, Vector3 q2, float r)
+    {
+        var d1 = q1 - p1;
+        var d2 = q2 - p2;
+        var rr = p1 - p2;
+        var a = d1.Dot(d1);
+        var e = d2.Dot(d2);
+        var f = d2.Dot(rr);
+        if (a < 1e-9f) return p1.DistanceSquaredTo(p2 + d2 * Math.Clamp(f / e, 0, 1)) <= r * r ? 0 : -1;
+        var c = d1.Dot(rr);
+        var b = d1.Dot(d2);
+        var den = a * e - b * b;
+        var s = den > 1e-9f ? Math.Clamp((b * f - c * e) / den, 0, 1) : 0;
+        var t = (b * s + f) / e;
+        if (t < 0) { t = 0; s = Math.Clamp(-c / a, 0, 1); }
+        else if (t > 1) { t = 1; s = Math.Clamp((b - c) / a, 0, 1); }
+        var dist2 = (p1 + d1 * s).DistanceSquaredTo(p2 + d2 * t);
+        if (dist2 > r * r) return -1;
+        return Math.Max(0, s - Mathf.Sqrt(r * r - dist2) / Mathf.Sqrt(a));
+    }
+
+    /// <summary>
+    /// The nearest enemy body a ray hits within maxDist, by the hit boxes: soldiers as upright capsules, vehicles as boxes the
+    /// size of their models. Returns the body id (or -1) and the distance.
+    /// </summary>
+    public (int Body, float Dist) RayHit(Vector3 o, Vector3 dir, float maxDist, int mySide)
+    {
+        var best = -1;
+        var bt = 2f;
+        var b = o + dir * maxDist;
+        foreach (var (id, tr) in _tracks)
+        {
+            if (!tr.Alive || tr.Side == mySide) continue;
+            var t = SegHit(tr.Kind, tr.Now, tr.Yaw, o, b);
+            if (t >= 0 && t < bt) { bt = t; best = id; }
+        }
+        return (best, best >= 0 ? bt * maxDist : maxDist);
+    }
+
+    // ------------------------------------------------------------------ rounds
+
+    /// <summary>A stretch of a round's flight to draw for a moment (Life seconds).</summary>
+    private sealed class Streak { public Vector3 A, B; public float T0, Life, Width; public Color C; }
+    private readonly List<Streak> _streaks = new();
+
+    /// <summary>A round the server fired (an AI's), flown here too so it can be seen: it stops at the ground or a hit box.</summary>
+    private sealed class Shell { public Vector3 P, V; public float Age; public string Kind; public int Side; }
+    private readonly List<Shell> _shells = new();
+
+    /// <summary>Where the newest round the server fired left from, and where it was headed (for the harness camera).</summary>
+    public (Vector3 From, Vector3 Toward)? LastLaunch;
+
+    /// <summary>Rounds in flight and tracer streaks drawn this frame (for the harness log).</summary>
+    public int ShellsInFlight => _shells.Count;
+    public int TracersDrawn => _tracerMesh.VisibleInstanceCount;
+    private static readonly Vector3 Gravity = new(0, -9.8f, 0);
 
     private void UpdateFx()
     {
+        var dt = (float)GetProcessDeltaTime();
         foreach (var fx in _net.NewFx)
         {
-            var a = UnitPoint(fx.From, (int)(fx.T * 10));
-            if (a == null) continue;
-            if (fx.Kind == "art")
-            {
-                var c = _terrain.HexCenter(fx.ToTile);
-                var b = new Vector3(c.X, _terrain.HeightAt(c.X, c.Z), c.Z);
-                _tracers.Add(new Tracer { A = a.Value, B = b, T0 = _clock, Life = 1.6f, C = new Color(1, 0.8f, 0.5f), Arc = true });
-                SpawnBlast(b, 1.0f, 14);
-            }
-            else
-            {
-                var b = UnitPoint(fx.To, (int)(fx.T * 7) + 1);
-                if (b == null) continue;
-                var col = fx.Side == 0 ? new Color(0.6f, 0.8f, 1f) : new Color(1f, 0.6f, 0.45f);
-                _tracers.Add(new Tracer { A = a.Value, B = b.Value, T0 = _clock, Life = 0.35f, C = col });
-                if (fx.Kind == "cannon") SpawnBlast(b.Value, 0f, 3);
-            }
+            _shells.Add(new Shell { P = fx.P, V = fx.V, Kind = fx.Kind, Side = fx.Side });
+            if (fx.Kind != "art") LastLaunch = (fx.P, fx.P + fx.V * 0.4f);
         }
         _net.NewFx.Clear();
+        CollectBoxes();
+        for (var i = _shells.Count - 1; i >= 0; i--)
+        {
+            var s = _shells[i];
+            var a = s.P;
+            var b = a + s.V * dt + Gravity * (0.5f * dt * dt);
+            var len = a.DistanceTo(b);
+            var best = 2f;
+            var n = Math.Max(1, (int)Math.Ceiling(len / 8));
+            for (var k = 1; k <= n; k++)
+            {
+                var q = a.Lerp(b, k / (float)n);
+                if (q.Y < _terrain.HeightAt(q.X, q.Z)) { best = (k - 0.5f) / n; break; }
+            }
+            var mid = (a + b) * 0.5f;
+            var reach = len * 0.5f + 8;
+            foreach (var box in _boxes)
+            {
+                if (box.Side == s.Side || box.P.DistanceSquaredTo(mid) > reach * reach) continue;
+                var t = SegHit(box.Kind, box.P, box.Yaw, a, b);
+                if (t >= 0 && t < best) best = t;
+            }
+            s.Age += dt;
+            var end = best <= 1 ? a.Lerp(b, best) : b;
+            var col = s.Kind == "art" ? new Color(1f, 0.75f, 0.35f) : s.Side == 0 ? new Color(0.6f, 0.8f, 1f) : new Color(1f, 0.55f, 0.4f);
+            _streaks.Add(new Streak { A = a, B = end, T0 = _clock, Life = s.Kind == "art" ? 0.12f : 0.06f, Width = s.Kind == "art" ? 0.9f : s.Kind == "tank" ? 0.45f : 0.22f, C = col });
+            if (best <= 1)
+            {
+                if (s.Kind == "art") SpawnBlast(end, 0, 14);
+                else if (s.Kind == "tank") SpawnBlast(end, 0, 4);
+                _shells.RemoveAt(i);
+                continue;
+            }
+            s.P = b;
+            s.V += Gravity * dt;
+            if (s.Age > 15 || s.P.Y < -100) _shells.RemoveAt(i);
+        }
+
+        // tracers: glowing streaks with real thickness, so they can be seen from far off
+        _streaks.RemoveAll(t => _clock - t.T0 > t.Life);
+        var shown = 0;
+        foreach (var t in _streaks)
+        {
+            if (shown >= _tracerMesh.InstanceCount) break;
+            var d = t.B - t.A;
+            var len = d.Length();
+            if (len < 0.01f) continue;
+            var dir = d / len;
+            var basis = Basis.LookingAt(dir, Math.Abs(dir.Y) > 0.99f ? Vector3.Right : Vector3.Up).Scaled(new Vector3(t.Width, t.Width, len));
+            _tracerMesh.SetInstanceTransform(shown, new Transform3D(basis, (t.A + t.B) * 0.5f));
+            var alpha = Math.Clamp(1 - (_clock - t.T0) / (t.Life + 0.001f), 0, 1);
+            _tracerMesh.SetInstanceColor(shown++, new Color(t.C.R, t.C.G, t.C.B, 0.35f + 0.65f * alpha));
+        }
+        _tracerMesh.VisibleInstanceCount = shown;
 
         _lines.ClearSurfaces();
-        _tracers.RemoveAll(t => _clock - t.T0 > t.Life + (t.Arc ? 0.9f : 0));
-        if (_tracers.Count > 0)
+        if (ShowHitboxes)
         {
             _lines.SurfaceBegin(Mesh.PrimitiveType.Lines);
-            foreach (var t in _tracers)
-            {
-                var age = _clock - t.T0;
-                var alpha = Math.Clamp(1 - age / (t.Life + 0.001f), 0, 1);
-                if (t.Arc)
-                {
-                    var k = Math.Clamp(age / 0.9f, 0, 1);
-                    var steps = 16;
-                    for (var i = 0; i < steps; i++)
-                    {
-                        var u0 = i / (float)steps * k;
-                        var u1 = (i + 1) / (float)steps * k;
-                        _lines.SurfaceSetColor(new Color(t.C.R, t.C.G, t.C.B, 0.7f * Math.Max(0.2f, alpha)));
-                        _lines.SurfaceAddVertex(Arc(t.A, t.B, u0));
-                        _lines.SurfaceSetColor(new Color(t.C.R, t.C.G, t.C.B, 0.7f * Math.Max(0.2f, alpha)));
-                        _lines.SurfaceAddVertex(Arc(t.A, t.B, u1));
-                    }
-                }
-                else
-                {
-                    _lines.SurfaceSetColor(new Color(t.C.R, t.C.G, t.C.B, alpha));
-                    _lines.SurfaceAddVertex(t.A);
-                    _lines.SurfaceSetColor(new Color(t.C.R, t.C.G, t.C.B, alpha * 0.3f));
-                    _lines.SurfaceAddVertex(t.B);
-                }
-            }
+            foreach (var box in _boxes) DrawBox(box.Kind, box.P, box.Yaw, box.Side == 0 ? new Color(0.4f, 0.7f, 1f) : new Color(1f, 0.45f, 0.35f));
             _lines.SurfaceEnd();
         }
 
@@ -321,18 +451,31 @@ public partial class UnitsView : Node3D
             if (age < 0) { m.Visible = false; continue; }
             m.Visible = true;
             if (age > 1.2f) { m.QueueFree(); _blasts.RemoveAt(i); continue; }
-            var s = 1 + age * 6;
-            m.Scale = new Vector3(s, s, s);
+            var sc = 1 + age * 6;
+            m.Scale = new Vector3(sc, sc, sc);
             ((StandardMaterial3D)m.MaterialOverride).AlbedoColor = new Color(1, 0.6f, 0.2f, Math.Clamp(1 - age / 1.2f, 0, 1) * 0.8f);
         }
     }
 
-    private static Vector3 Arc(Vector3 a, Vector3 b, float u)
+    /// <summary>A hit box as lines: the box of a vehicle, or a soldier's capsule as a box around it.</summary>
+    private void DrawBox(string kind, Vector3 p, float yaw, Color col)
     {
-        var p = a.Lerp(b, u);
-        p.Y += Mathf.Sin(u * Mathf.Pi) * Math.Max(40, a.DistanceTo(b) * 0.35f);
-        return p;
+        var (h, up) = IsSoldier(kind) ? (new Vector3(0.4f, 0.875f, 0.4f), 0.925f) : BoxOf(kind);
+        float s = Mathf.Sin(yaw), c = Mathf.Cos(yaw);
+        Vector3 W(float x, float y, float z) => p + new Vector3(x * c - z * s, y + up, x * s + z * c);
+        var corners = new Vector3[8];
+        for (var k = 0; k < 8; k++) corners[k] = W((k & 1) == 0 ? -h.X : h.X, (k & 2) == 0 ? -h.Y : h.Y, (k & 4) == 0 ? -h.Z : h.Z);
+        _lines.SurfaceSetColor(col);
+        foreach (var (i, j) in Edges)
+        {
+            _lines.SurfaceSetColor(col);
+            _lines.SurfaceAddVertex(corners[i]);
+            _lines.SurfaceSetColor(col);
+            _lines.SurfaceAddVertex(corners[j]);
+        }
     }
+
+    private static readonly (int, int)[] Edges = [(0, 1), (2, 3), (4, 5), (6, 7), (0, 2), (1, 3), (4, 6), (5, 7), (0, 4), (1, 5), (2, 6), (3, 7)];
 
     /// <summary>A flash and fireball at p, delay seconds from now.</summary>
     public void SpawnBlast(Vector3 p, float delay, float radius)
@@ -348,58 +491,10 @@ public partial class UnitsView : Node3D
         _blasts.Add((m, _clock + delay));
     }
 
-    /// <summary>A tracer for a shot fired here (the local player's), shown at once.</summary>
-    public void LocalTracer(Vector3 a, Vector3 b, bool cannon)
+    /// <summary>A stretch of one of the local player's rounds, drawn for a moment; where it hit something, the cannon flashes.</summary>
+    public void LocalTracer(Vector3 a, Vector3 b, bool cannon, bool impact)
     {
-        _tracers.Add(new Tracer { A = a, B = b, T0 = _clock, Life = cannon ? 0.5f : 0.25f, C = cannon ? new Color(1, 0.9f, 0.4f) : new Color(1, 1, 0.7f) });
-        if (cannon) SpawnBlast(b, 0, 4);
-    }
-
-    /// <summary>
-    /// The nearest enemy body a ray hits within maxDist: soldiers as upright capsules, vehicles as spheres. Returns the body
-    /// id (or -1) and the distance.
-    /// </summary>
-    public (int Body, float Dist) RayHit(Vector3 o, Vector3 dir, float maxDist, int mySide)
-    {
-        var best = -1;
-        var bd = maxDist;
-        foreach (var (id, tr) in _tracks)
-        {
-            if (!tr.Alive || tr.Side == mySide) continue;
-            float d;
-            if (tr.Kind == "Inf")
-            {
-                d = RayCapsule(o, dir, tr.Now + new Vector3(0, 0.3f, 0), tr.Now + new Vector3(0, 1.6f, 0), 0.45f);
-            }
-            else
-            {
-                d = RaySphere(o, dir, tr.Now + new Vector3(0, 1.5f, 0), 3.2f);
-            }
-            if (d >= 0 && d < bd) { bd = d; best = id; }
-        }
-        return (best, bd);
-    }
-
-    private static float RaySphere(Vector3 o, Vector3 d, Vector3 c, float r)
-    {
-        var oc = o - c;
-        var b = oc.Dot(d);
-        var cc = oc.Dot(oc) - r * r;
-        var h = b * b - cc;
-        if (h < 0) return -1;
-        var t = -b - Mathf.Sqrt(h);
-        return t >= 0 ? t : -1;
-    }
-
-    private static float RayCapsule(Vector3 o, Vector3 d, Vector3 a, Vector3 b, float r)
-    {
-        // distance between the ray and the segment ab, sampled: cheap and good enough for programmer art
-        var best = -1f;
-        for (var i = 0; i <= 4; i++)
-        {
-            var t = RaySphere(o, d, a.Lerp(b, i / 4f), r);
-            if (t >= 0 && (best < 0 || t < best)) best = t;
-        }
-        return best;
+        _streaks.Add(new Streak { A = a, B = b, T0 = _clock, Life = cannon ? 0.08f : 0.05f, Width = cannon ? 0.3f : 0.12f, C = cannon ? new Color(1, 0.9f, 0.4f) : new Color(1, 1, 0.7f) });
+        if (cannon && impact) SpawnBlast(b, 0, 4);
     }
 }

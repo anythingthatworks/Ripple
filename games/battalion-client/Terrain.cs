@@ -11,7 +11,8 @@ namespace Battalion;
 public partial class Terrain : Node3D
 {
     public const float LevelHeight = 9f;
-    public const float Cell = 5f;
+    /// <summary>Grid spacing of the heightfield: a twentieth of a hex (the server's GroundY uses the same grid).</summary>
+    public float Cell { get; private set; } = 5f;
     private static readonly Color[] ElevCol =
     [
         new(0.66f, 0.73f, 0.51f), new(0.73f, 0.71f, 0.49f), new(0.66f, 0.58f, 0.44f), new(0.56f, 0.48f, 0.37f), new(0.46f, 0.39f, 0.31f),
@@ -36,6 +37,7 @@ public partial class Terrain : Node3D
         _flagList.Clear();
         Map = map;
         _hm = map.HexMeters;
+        Cell = _hm / 20;
         var n = map.W * map.H;
         _centerH = new float[n];
         for (var t = 0; t < n; t++)
@@ -143,6 +145,7 @@ public partial class Terrain : Node3D
     private void RasterRoads()
     {
         _roadCell = new bool[_gw * _gd];
+        var reach = Cell <= 5 ? 1 : 0; // roads about 15 m wide
         for (var k = 0; k + 1 < Map.RoadLinks.Length; k += 2)
         {
             var a = HexCenter(Map.RoadLinks[k]);
@@ -151,8 +154,8 @@ public partial class Terrain : Node3D
             for (var s = 0f; s <= len; s += 2)
             {
                 var p = a.Lerp(b, s / Math.Max(1, len));
-                for (var dj = -1; dj <= 1; dj++)
-                    for (var di = -1; di <= 1; di++)
+                for (var dj = -reach; dj <= reach; dj++)
+                    for (var di = -reach; di <= reach; di++)
                     {
                         int i = (int)(p.X / Cell) + di, j = (int)(p.Z / Cell) + dj;
                         if (i >= 0 && j >= 0 && i < _gw && j < _gd) _roadCell[j * _gw + i] = true;
@@ -278,14 +281,15 @@ public partial class Terrain : Node3D
         {
             if (!Map.Forest[t]) continue;
             var c = HexCenter(t);
-            for (var k = 0; k < 34; k++)
+            var perHex = (int)(34 * _hm * _hm / 10000); // as dense as ever whatever the hex size
+            for (var k = 0; k < perHex; k++)
             {
                 var ang = H01(t, k) * Mathf.Tau;
-                var rad = Mathf.Sqrt(H01(t, k + 100)) * _hm * 0.55f;
+                var rad = Mathf.Sqrt(H01(t, k + 1000)) * _hm * 0.55f;
                 var x = c.X + Mathf.Cos(ang) * rad;
                 var z = c.Z + Mathf.Sin(ang) * rad;
-                var s = 0.8f + H01(t, k + 200) * 0.7f;
-                var basis = Basis.Identity.Scaled(new Vector3(s, s * (0.9f + H01(t, k + 300) * 0.5f), s));
+                var s = 0.8f + H01(t, k + 2000) * 0.7f;
+                var basis = Basis.Identity.Scaled(new Vector3(s, s * (0.9f + H01(t, k + 3000) * 0.5f), s));
                 pts.Add(new Transform3D(basis, new Vector3(x, HeightAt(x, z), z)));
             }
         }
@@ -355,12 +359,13 @@ public partial class Terrain : Node3D
             switch (Map.Feat[t])
             {
                 case "City":
-                    for (var k = 0; k < 9; k++)
+                    var blocks = (int)(9 * _hm * _hm / 10000); // as dense as ever whatever the hex size
+                    for (var k = 0; k < blocks; k++)
                     {
-                        var x = c.X + (H01(t, k) - 0.5f) * _hm * 0.75f;
-                        var z = c.Z + (H01(t, k + 50) - 0.5f) * _hm * 0.75f;
-                        var size = new Vector3(8 + H01(t, k + 1) * 10, 6 + H01(t, k + 2) * 14, 8 + H01(t, k + 3) * 10);
-                        Building(new Vector3(x, HeightAt(x, z), z), size, new Color(0.55f, 0.53f, 0.5f).Lerp(new Color(0.7f, 0.6f, 0.5f), H01(t, k + 4)));
+                        var x = c.X + (H01(t, 10 * k) - 0.5f) * _hm * 0.75f;
+                        var z = c.Z + (H01(t, 10 * k + 5) - 0.5f) * _hm * 0.75f;
+                        var size = new Vector3(8 + H01(t, 10 * k + 1) * 10, 6 + H01(t, 10 * k + 2) * 14, 8 + H01(t, 10 * k + 3) * 10);
+                        Building(new Vector3(x, HeightAt(x, z), z), size, new Color(0.55f, 0.53f, 0.5f).Lerp(new Color(0.7f, 0.6f, 0.5f), H01(t, 10 * k + 4)));
                     }
                     break;
                 case "Factory":

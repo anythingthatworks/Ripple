@@ -1,4 +1,5 @@
-// Direct fire at the best visible enemy in range, from exact positions (halfway between hexes counts half a hex).
+// Direct fire at the best visible enemy in range, from exact positions (halfway between hexes counts half a hex): every
+// body of the platoon fires a round at it (LaunchRounds).
 void DirectFire(World w, ref UnitState u)
 {
     var t = Tc(w, u.Type);
@@ -18,10 +19,7 @@ void DirectFire(World w, ref UnitState u)
     if (best < 0) return;
     ref var target = ref w.U[best];
     var assault = u.Type == UnitType.Inf && u.P.Kind == "assault" && UDist(w, u, target) <= 1;
-    w.Fx.Add(new FxRec(w.T, "shot", u.Id, target.Id, target.Tile, u.Side));
-    AddScar(w, target.Tile, w.C.ScarHit);
-    Degrade(w, target.Tile, w.C.HitVeg);
-    ApplyHit(w, ref u, ref target, ComputeDamage(w, u, target, assault, false, false) * DamageScale(target.Type));
+    w.Fx.Add(new FxRec(w.T, "shot", u.Id, target.Id, target.Tile, u.Side, assault, false, false)); // rounds: the damage lands when they hit (LandImpacts)
     u.Cool = t.FireCooldown * (1 + u.Supp);
     u.Supply -= t.AmmoCost;
     u.LastFired = w.T;

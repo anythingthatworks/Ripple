@@ -8,14 +8,18 @@ namespace Battalion;
 /// <summary>
 /// Playtest tooling (not gameplay): `--log file` writes a status line every 2 s and every new battle event,
 /// `--shot-every s --shot-prefix path` saves screenshots, `--quit-after s` ends the run, and `--shot file.png --shot-after s
-/// [--quit-after-shots]` takes three screenshots 4 s apart. The bot itself (`--bot`) is part of the client's Ripple program.
+/// [--quit-after-shots]` takes three screenshots 4 s apart, `--watch-fight 1` points a camera along the closest
+/// pair of enemies (where rounds fly), and `--hitboxes 1` draws the hit boxes. The bot itself (`--bot`) is part of the client's Ripple program.
 /// </summary>
 public partial class Main
 {
     private string _logPath, _shotPrefix, _shotPath;
     private float _shotEvery, _quitAfter, _shotT, _logT, _shotAfter = 10;
     private int _shotN, _shots;
-    private bool _quitAfterShots;
+    private bool _quitAfterShots, _watchFight, _showHitboxesAtStart;
+    private Camera3D _watchCam;
+    private Vector3 _watchAt, _watchFrom;
+    private float _watchT;
     private string _lastEvent = "";
 
     private void HarnessArgs(string[] args)
@@ -32,6 +36,8 @@ public partial class Main
             if (args[i] == "--quit-after") _quitAfter = F();
             if (args[i] == "--shot") _shotPath = v;
             if (args[i] == "--shot-after") _shotAfter = F();
+            if (args[i] == "--watch-fight") _watchFight = v == "1";
+            if (args[i] == "--hitboxes") _showHitboxesAtStart = v == "1";
         }
         if (_logPath != null) File.WriteAllText(_logPath, $"client {_name} bot '{_bot}'\n");
     }
@@ -43,6 +49,7 @@ public partial class Main
 
     private void HarnessFrame(float dt)
     {
+        if (_watchFight) WatchFight(dt);
         if (_net.Events.Length > 0 && _net.Events[0] != _lastEvent)
         {
             foreach (var e in _net.Events.TakeWhile(e => e != _lastEvent).Reverse()) Log("event: " + e);
@@ -60,7 +67,7 @@ public partial class Main
             var s = _net.Sides;
             Log($"seat {(me.Seat == 0 ? "foot" : me.Seat == 1 ? "driver" : "gunner")} pos ({pos.X:0},{pos.Y:0},{pos.Z:0}) hp {me.Health:0}{(me.Down ? " DOWN" : "")} " +
                 $"ifv {(veh == null ? "-" : veh.Down ? "DOWN" : $"{veh.Health:0}")} speed {(me.Seat == 1 ? _vehicle.Velocity.Length() : _player.Velocity.Length()):0.0} " +
-                $"nearest enemy {(nearest.Kind == null ? "-" : $"{nearest.Kind} {nearest.D:0} m")} shots {R.GetGlobal("ShotsFired")} hits {R.GetGlobal("ShotsHit")} " +
+                $"nearest enemy {(nearest.Kind == null ? "-" : $"{nearest.Kind} {nearest.D:0} m")} rounds {_units.ShellsInFlight} tracers {_units.TracersDrawn} shots {R.GetGlobal("ShotsFired")} hits {R.GetGlobal("ShotsHit")} " +
                 (s.Length == 2 ? $"| blue k{s[0].Kills} l{s[0].Losses} c{s[0].Caps} red k{s[1].Kills} l{s[1].Losses} c{s[1].Caps}" : ""));
         }
         if (_shotEvery > 0)
@@ -81,5 +88,38 @@ public partial class Main
             if (_shots == 3 && _quitAfterShots) GetTree().Quit();
         }
         if (_quitAfter > 0 && _clock > _quitAfter) { Log("quit"); GetTree().Quit(); }
+    }
+
+    /// <summary>A camera 30 m behind the blue body closest to a red one, looking at the red one (picked again every 3 s).</summary>
+    private void WatchFight(float dt)
+    {
+        if (_watchCam == null)
+        {
+            _watchCam = new Camera3D { Fov = 60, Far = 6000 };
+            AddChild(_watchCam);
+        }
+        _watchT -= dt;
+        if (_watchT <= 0 || (_watchT < 2 && _units.LastLaunch != null))
+        {
+            _watchT = 3;
+            var blue = _net.Bodies.Values.Where(b => b.Alive && b.Side == 0).ToList();
+            var red = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1).ToList();
+            var best = float.MaxValue;
+            foreach (var a in blue)
+                foreach (var b in red)
+                {
+                    var d = (a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z);
+                    if (d < best) { best = d; _watchFrom = new Vector3(a.X, 0, a.Z); _watchAt = new Vector3(b.X, 0, b.Z); }
+                }
+            if (_units.LastLaunch is { } shot) { _watchFrom = shot.From; _watchAt = shot.Toward; _units.LastLaunch = null; }
+        }
+        if (_terrain?.Map == null) return;
+        var at = new Vector3(_watchAt.X, _terrain.HeightAt(_watchAt.X, _watchAt.Z) + 2, _watchAt.Z);
+        var back = (_watchFrom - _watchAt) with { Y = 0 };
+        back = back.LengthSquared() < 1 ? Vector3.Back : back.Normalized();
+        var from = _watchFrom + back * 30;
+        _watchCam.GlobalPosition = new Vector3(from.X, _terrain.HeightAt(from.X, from.Z) + 14, from.Z);
+        _watchCam.LookAt(at, Vector3.Up);
+        _watchCam.MakeCurrent();
     }
 }

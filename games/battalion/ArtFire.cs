@@ -1,4 +1,4 @@
-// A set-up battery fires on its focus, its planned target, or the best target in range: shells land on the target's
+// A set-up battery fires on its focus, its planned target, or the best target in range: a shell from each gun arcs onto the target's
 // last-known hex (unseen targets take UnseenAccuracy × damage), splash the neighbours, and an unseen battery is heard.
 void ArtFire(World w, ref UnitState u)
 {
@@ -17,27 +17,15 @@ void ArtFire(World w, ref UnitState u)
     if (c is null) return;
     var impact = c.Tile;
     var unseen = !c.Seen;
-    AddScar(w, impact, w.C.ScarArt);
-    foreach (var n in w.M.Nb[impact]) AddScar(w, n, w.C.ScarArtSplash);
-    Degrade(w, impact, w.C.ArtVeg);
     u.Volleys++;
     if (u.Volleys >= w.C.ScootAfter && u.Volleys % w.C.ScootAfter == 0) Trigger(w, ref u, "volleys fired", $"{u.Volleys} volleys from {Tn(w, u.Tile)}");
     u.Cool = art.FireCooldown * (1 + u.Supp);
     u.Supply -= art.AmmoCost;
     u.LastFired = w.T;
     u.Revealed = true;
-    w.Fx.Add(new FxRec(w.T, "art", u.Id, c.Id, impact, u.Side));
     var e = w.F[1 - u.Side];
     var seenByE = e.Contacts.TryGetValue(u.Id, out var mine) && mine.Seen;
-    for (var j = 0; j < w.U.Length; j++)
-    {
-        ref var v = ref w.U[j];
-        if (!v.Alive || v.Side == u.Side) continue;
-        var d = UDistT(w, v, impact);
-        if (d > 1) continue;
-        if (!seenByE) v.LastUnseenArtT = w.T;
-        ApplyHit(w, ref u, ref v, ComputeDamage(w, u, v, false, d >= 0.5f, unseen) * DamageScale(v.Type));
-    }
+    w.Fx.Add(new FxRec(w.T, "art", u.Id, c.Id, impact, u.Side, false, unseen, !seenByE)); // shells: they land later (LandImpacts)
     if (!seenByE)
     {
         var side = u.Side;

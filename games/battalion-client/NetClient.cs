@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using System.Text.Json;
 using LiteNetLib;
+using Vector3 = Godot.Vector3;
 
 namespace Battalion;
 
@@ -56,7 +57,8 @@ public sealed class FxView
 {
     public float T;
     public string Kind = "";
-    public int From, To, ToTile, Side;
+    public int Side;
+    public Vector3 P, V;
 }
 
 /// <summary>
@@ -211,7 +213,7 @@ public sealed class NetClient : INetEventListener
             {
                 var t = F(x, "T");
                 if (t <= _lastFxT) continue;
-                NewFx.Add(new FxView { T = t, Kind = S(x, "Kind"), From = I(x, "From"), To = I(x, "To"), ToTile = I(x, "ToTile"), Side = I(x, "Side") });
+                NewFx.Add(new FxView { T = t, Kind = S(x, "Kind"), Side = I(x, "Side"), P = new Vector3(F(x, "PX"), F(x, "PY"), F(x, "PZ")), V = new Vector3(F(x, "VX"), F(x, "VY"), F(x, "VZ")) });
                 maxT = Math.Max(maxT, t);
             }
             _lastFxT = maxT;

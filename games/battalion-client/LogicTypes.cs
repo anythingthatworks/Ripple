@@ -32,7 +32,7 @@ public sealed record PlayerCmd(V3 Velocity, bool Jump, float Yaw, float Pitch, b
 public sealed record VehicleCmd(bool Drive, bool Gun, float Speed, float Yaw, float TurretYaw, float TurretPitch);
 public sealed record CameraCmd(string Mode, float PlayerFov, float GunnerFov, float ChaseYaw);
 public sealed record Place(float At, float X, float Z);
-public sealed record Tracer(V3 From, V3 To, bool Cannon);
+public sealed record Tracer(V3 From, V3 To, bool Cannon, bool Impact);
 public sealed record Volley(float At, ImmutableArray<Tracer> Lines);
 public sealed record HudView(string Text, string Center, bool HitMark, float Flash, string Events);
 public sealed record ClientAction(string Kind, long Target, V3 Point, V3 Direction, float Value);

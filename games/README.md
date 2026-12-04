@@ -27,9 +27,12 @@ Controls:
 - Gunner: the mouse aims, and the left button fires the 25 mm cannon, which hurts armour and splashes infantry.
 - Tab toggles the overview: the whole battlefield with every platoon labelled. Esc frees the mouse, and a click captures it again.
 - Rifles do nothing to armour (tanks, SPGs, the IFV); use the IFV's cannon. Players inside the IFV can only be hurt through it.
+- Every shot is a round that flies (rifle 800 m/s, cannon 1100 m/s) and drops under gravity: aim a little high far off.
+- **F3** draws every hit box: soldiers are upright capsules, vehicles boxes the size of their models.
 
 Playtesting with bots: add `--bot driver|gunner|rifle` after `--` on a client's command line (plus `--log file.txt`,
-`--shot-every 30 --shot-prefix path/name`, `--quit-after 420`). The driver takes the IFV toward the nearest enemy and holds at
+`--shot-every 30 --shot-prefix path/name`, `--quit-after 420`; `--watch-fight 1` points the camera along the nearest firefight,
+`--hitboxes 1` starts with F3 on). The driver takes the IFV toward the nearest enemy and holds at
 gun range, the gunner shoots, and the rifleman walks to the front; they use the same controls a person does.
 
 ## How the server works
@@ -38,9 +41,24 @@ gun range, the gunner shoots, and the rifleman walks to the front; they use the 
 - the map generator, vision and contacts, threat maps, triggers and response chains, and objective choice;
 - movement, direct and artillery fire, sound ranging, logistics, the economy and capture.
 
-Platoons field full bodies: infantry 9 soldiers, tanks 4, SPG batteries 4. Each body takes its place in its platoon's
-formation, and a platoon fields ceil(strength × bodies) of them. Players hit bodies, so each rifle hit takes damage ÷ bodies
-off its platoon. Damage the AI deals to a player or the IFV is scaled up from platoon damage to one body (×9 and ×4).
+The battlefield is 40 × 26 hexes of 200 m (8 × 4.5 km); unit speeds are in hexes a second, halved when the hexes doubled.
+
+Platoons field full bodies: infantry 9 soldiers, tanks 4, SPG batteries 4. Each body moves on its own toward its place in
+the platoon's formation (`BodiesTick`, `BodyStep`): soldiers walk, vehicles turn at about 45° a second and drive along
+their hull (reversing to a place close behind), and the formation itself wheels toward the platoon's heading, so nothing
+jumps across the field when a platoon turns. A platoon fields ceil(strength × bodies) of them, and the fallen stay where
+they fell.
+
+All fire is rounds. When a platoon fires, each of its living bodies fires one round, carrying its share of the volley's
+damage (`LaunchRounds`): rifles and tank guns at one body of the target, leading it, with a scatter that grows with range
+and suppression; artillery shells arc onto the target hex with a scatter of a fifth of a hex (a third, unseen). `Clock`
+moves the rounds every frame (`FlyRounds`) against the ground (`GroundY`, the same heightfield clients draw) and the hit
+boxes (`Hitboxes`, `SegHit`: every body, player on foot and the IFV, where clients draw them). A round that hits does the
+testbed's damage at the next fire phase (`LandImpacts`): to the unit it hit and that body's health, or, for a shell,
+to everyone within a hex of where it landed. A round that misses does nothing. Clients fly the same rounds to draw
+them (`NetFx`), and fly the players' own rounds themselves, casting each frame's step as a ray against the same hit boxes.
+Players hit bodies, so each rifle hit takes damage ÷ bodies off its platoon. Damage the AI deals to a player or the IFV is
+scaled up from platoon damage to one body (×9 and ×4).
 
 Each phase of the testbed's tick runs as a Ripple reaction on its own frame (`Rising EconomyNow`, `EconomyNow => Phase == 0`). At 20 frames a second, a tick is 10 frames
 (0.5 s), so every phase sees the previous phase's results, as in the testbed. In order:

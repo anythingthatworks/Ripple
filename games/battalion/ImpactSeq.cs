@@ -1,0 +1,1 @@
+long ImpactSeq = 0;

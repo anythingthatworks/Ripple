@@ -1,4 +1,4 @@
-// Map generator settings (testbed C.map, scaled to a 40×26 map of 100 m hexes).
+// Map generator settings (testbed C.map, scaled to a 40×26 map of 200 m hexes: Config.HexMeters).
 record MapCfg
 {
     public int W { get; init; } = 40;

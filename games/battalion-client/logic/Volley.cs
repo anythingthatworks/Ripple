@@ -1,2 +1,2 @@
-// Tracers to draw, stamped with when they were fired (the host draws each stamp once).
+// Stretches of rounds in flight to draw, stamped with the frame (the host draws each stamp once).
 record Volley(float At, ImmutableArray<Tracer> Lines);

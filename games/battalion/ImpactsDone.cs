@@ -1,0 +1,1 @@
+long ImpactsDone = 0;

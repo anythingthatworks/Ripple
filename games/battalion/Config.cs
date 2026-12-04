@@ -9,7 +9,7 @@ record Config
     public float RepathInterval { get; init; } = 4;
     public float BlockRepath { get; init; } = 3;
     public float NoSupplySpeed { get; init; } = 0.5f;
-    public float HexMeters { get; init; } = 100;
+    public float HexMeters { get; init; } = 200;
     // threat
     public float ThScale { get; init; } = 2.5f;
     public int ThApproach { get; init; } = 3;

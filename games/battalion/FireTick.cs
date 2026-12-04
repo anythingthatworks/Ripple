@@ -1,17 +1,24 @@
-// Phase 6: trucks overrun, player hits land, every AI unit fires. The destroyed are removed (players and the vehicle are
-// only downed).
+// Phase 6: trucks overrun, player hits and the rounds that hit land, every AI unit fires (its rounds take off: Launched,
+// and clients get them in NetFx). The destroyed are removed (players and the vehicle are only downed).
 void FireTick(Rising FireNow)
 {
     if (Winner >= 0 || Map.N == 0 || Economy.Length < 2) return;
     var w = MakeWorld(Map, Settings, Battle, AllUnits);
-    FirePhase(w, Shots, ShotsDone);
+    var lost = new System.Collections.Generic.SortedDictionary<int, float>();
+    foreach (var (body, hp) in FirePhase(w, Shots, ShotsDone, Impacts, ImpactsDone)) lost[body] = (lost.TryGetValue(body, out var hadB) ? hadB : 0) + hp;
     foreach (var s in Shots)
     {
         if (s.Seq <= ShotsDone || s.Body < 0) continue;
-        var b = new Entity(s.Body);
-        if (Body.Has(b) && !(w.C.Types[(int)Unit[new Entity(s.Target)]].Hard && !s.Cannon)) Body[b] = Body[b] with { Hp = Body[b].Hp - s.Damage };
+        var target = new Entity(s.Target);
+        if (Unit.Has(target) && !(w.C.Types[(int)Unit[target]].Hard && !s.Cannon)) lost[s.Body] = (lost.TryGetValue(s.Body, out var hadS) ? hadS : 0) + s.Damage;
+    }
+    foreach (var (id, hp) in lost)
+    {
+        var b = new Entity(id);
+        if (Body.Has(b)) Body[b] = Body[b] with { Hp = Body[b].Hp - hp };
     }
     if (Shots.Length > 0) ShotsDone = Shots.Max(s => s.Seq);
+    if (Impacts.Length > 0 && Impacts.Max(i => i.Seq) != ImpactsDone) ImpactsDone = Impacts.Max(i => i.Seq);
     foreach (var u in w.U)
     {
         var e = new Entity(u.Id);
@@ -36,6 +43,13 @@ void FireTick(Rising FireNow)
     Forest = Keep(Forest, w.Forest);
     Shattered = Keep(Shattered, w.Shattered);
     Wreck = Keep(Wreck, w.Wreck);
-    NetFx = w.Fx.ToImmutable();
+    // the bodies are 70% of the way to this tick's places in the fire phase (Clock)
+    var (rounds, fx) = LaunchRounds(w, Hitboxes, RoundSeq, 0.7f);
+    if (rounds.Length > 0)
+    {
+        Launched = rounds;
+        RoundSeq = rounds[^1].Seq;
+    }
+    NetFx = fx;
     Events = MergeEvents(Events, w.Log);
 }

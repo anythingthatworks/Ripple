@@ -11,6 +11,5 @@ void PlayerHit(World w, int shooterId, int targetId, float damage, bool cannon)
     var dmg = damage / Math.Max(1, tt.Bodies) * (t.Type == UnitType.Player ? 1 : 1);
     a.LastFired = w.T;
     a.Revealed = true;
-    w.Fx.Add(new FxRec(w.T, cannon ? "cannon" : "shot", a.Id, t.Id, t.Tile, a.Side));
     ApplyHit(w, ref a, ref t, dmg);
 }

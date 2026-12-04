@@ -1,2 +1,2 @@
-// The shots of the last fire phase, for clients to draw.
-[Output] ImmutableArray<FxRec> NetFx = ImmutableArray<FxRec>.Empty;
+// The rounds the last fire phase fired, for clients to fly and draw.
+[Output] ImmutableArray<RoundFx> NetFx = ImmutableArray<RoundFx>.Empty;

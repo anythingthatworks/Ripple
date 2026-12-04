@@ -31,7 +31,7 @@ void NewBattle(HexMap Map)
     CapT = zerosF;
     Shots = ImmutableArray<PlayerShot>.Empty;
     ShotsDone = ShotSeq;
-    NetFx = ImmutableArray<FxRec>.Empty;
+    NetFx = ImmutableArray<RoundFx>.Empty;
 
     var start = StartTile(Map);
     var p = HexCenter(Map, c.HexMeters, start);

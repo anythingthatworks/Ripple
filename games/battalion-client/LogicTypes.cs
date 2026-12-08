@@ -28,7 +28,7 @@ public sealed record RayHit(RayQuery Query, float Distance, int Body, string Bod
 public sealed record HostArgs(string Name, string Bot);
 
 // ---- outputs (the host reads them)
-public sealed record PlayerCmd(V3 Velocity, bool Jump, float Yaw, float Pitch, bool OnFoot);
+public sealed record PlayerCmd(V3 Velocity, bool Jump, float Yaw, float Pitch, bool OnFoot, int Tool);
 public sealed record VehicleCmd(bool Drive, bool Gun, float Speed, float Yaw, float TurretYaw, float TurretPitch);
 public sealed record CameraCmd(string Mode, float PlayerFov, float GunnerFov, float ChaseYaw);
 public sealed record Place(float At, float X, float Z);

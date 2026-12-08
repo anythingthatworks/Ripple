@@ -1,4 +1,4 @@
 // What the player wants this frame. Move: X right, Y forward. Look: mouse movement. Aim with AimYawTo/AimPitchTo turns the
-// view (or turret) straight to those angles (the bot aims that way).
+// view (or turret) straight to those angles (the bot aims that way). Tool: 1 or 2 picks what the soldier holds (0: no change).
 record Controls(Vector2 Move, bool Sprint, bool Jump, bool Brake, bool Fire, bool Zoom, bool Mount, bool Overview, Vector2 Look,
-    bool Aim, float AimYawTo, float AimPitchTo);
+    bool Aim, float AimYawTo, float AimPitchTo, int Tool = 0);

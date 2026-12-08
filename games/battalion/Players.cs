@@ -1,6 +1,6 @@
 // Every frame: connected clients become player soldiers at the start (and leave when they disconnect); their positions
 // come from their clients; they mount the vehicle (first in drives, the next takes the turret) and dismount; the hits they
-// report wait in Shots for the next fire phase.
+// report wait in Shots for the next fire phase; their rangefinder marks go out to every client.
 void Players(ImmutableArray<NetClient> Clients)
 {
     if (Map.N == 0) return;
@@ -61,10 +61,16 @@ void Players(ImmutableArray<NetClient> Clients)
             if (crew.Gunner == ci.Id) crew = crew with { Gunner = -1 };
         }
         int seat = crew.Driver == ci.Id ? 1 : crew.Gunner == ci.Id ? 2 : 0;
+        LaserMark mark = Laser.Has(e) ? Laser[e] : new LaserMark(0, default, default, 0);
         foreach (ClientAction a in ci.Actions)
         {
             switch (a.Kind)
             {
+                case "laser":
+                    if (down || seat != 0) break;
+                    mark = new LaserMark(mark.Seq + 1, a.Point - a.Direction * a.Value, a.Point, a.Value);
+                    Laser[e] = mark;
+                    break;
                 case "mount":
                     if (!hasVeh || vehDown || down || seat != 0) break;
                     if (crew.Driver < 0) { crew = crew with { Driver = ci.Id }; seat = 1; }
@@ -99,7 +105,7 @@ void Players(ImmutableArray<NetClient> Clients)
         if (seat == 2 && hasVeh) vs = vs with { TurretYaw = ci.AimYaw, TurretPitch = ci.AimPitch };
         Pose[e] = new PlayerPose(ci.Position, ci.Yaw, ci.Pitch, seat);
         float health = Strength.Has(e) ? Strength[e] : 100;
-        NetPlayer[e] = new NetPlayerView(ci.Id, ci.Name, ci.Position.X, ci.Position.Y, ci.Position.Z, ci.Yaw, ci.Pitch, health, down, seat, hasVeh ? veh.Id : -1);
+        NetPlayer[e] = new NetPlayerView(ci.Id, ci.Name, ci.Position.X, ci.Position.Y, ci.Position.Z, ci.Yaw, ci.Pitch, health, down, seat, hasVeh ? veh.Id : -1, mark);
     }
     if (hasVeh)
     {

@@ -55,7 +55,7 @@ public partial class Main : Node3D
     private RInput _keys = RInput.Empty;
     private Vector2 _mouseDelta;
     private ImmutableArray<RayHit> _answers = ImmutableArray<RayHit>.Empty;
-    private float _teleportAt = -99, _mountAt = -99, _hitsAt = -99, _tracersAt = -99;
+    private float _teleportAt = -99, _mountAt = -99, _hitsAt = -99, _laserAt = -99, _tracersAt = -99;
     private HudView _hudView = new("", "", false, 0, "");
     private CameraCmd _camera = new("overview", 75, 55, 0);
 
@@ -104,6 +104,9 @@ public partial class Main : Node3D
         AddChild(_units);
         _units.Init(_terrain, _net);
         _units.ShowHitboxes = _showHitboxesAtStart;
+        LaserView lasers = new LaserView();
+        AddChild(lasers);
+        lasers.Init(_net);
         // F1: the debug camera (fly, pick entities for the server's editor, run its clock)
         _spectator = new RippleTools.RippleSpectator
         {
@@ -433,6 +436,8 @@ public partial class Main : Node3D
         if (mount.At != _mountAt) { _mountAt = mount.At; foreach (ClientAction a in mount.Actions) _net.SendAction(a); }
         Sent hits = Out<Sent>("HitsSent");
         if (hits.At != _hitsAt) { _hitsAt = hits.At; foreach (ClientAction a in hits.Actions) _net.SendAction(a); }
+        Sent laser = Out<Sent>("LaserSent");
+        if (laser.At != _laserAt && laser.At >= 0) { _laserAt = laser.At; foreach (ClientAction a in laser.Actions) _net.SendAction(a); }
         _sendT -= 1f / 60;
         if (_sendT <= 0)
         {

@@ -49,6 +49,10 @@ public sealed class PlayerView
     public string Name = "";
     public float X, Y, Z, Yaw, Pitch, Health;
     public bool Down;
+    // the newest rangefinder mark (LaserSeq 0: none yet)
+    public int LaserSeq;
+    public Godot.Vector3 LaserFrom, LaserTo;
+    public float LaserDistance;
 }
 
 public sealed class VehicleView
@@ -303,6 +307,12 @@ public sealed class NetClient : INetEventListener
                 JsonElement v = p.Value;
                 pl.Client = I(v, "Client"); pl.Name = S(v, "Name"); pl.X = F(v, "X"); pl.Y = F(v, "Y"); pl.Z = F(v, "Z"); pl.Yaw = F(v, "Yaw");
                 pl.Pitch = F(v, "Pitch"); pl.Health = F(v, "Health"); pl.Down = B(v, "Down"); pl.Seat = I(v, "Seat"); pl.Vehicle = I(v, "Vehicle");
+                if (v.TryGetProperty("Laser", out JsonElement mark) && mark.ValueKind == JsonValueKind.Object)
+                {
+                    pl.LaserSeq = I(mark, "Seq"); pl.LaserDistance = F(mark, "Distance");
+                    if (mark.TryGetProperty("From", out JsonElement lf)) pl.LaserFrom = new Godot.Vector3(F(lf, "X"), F(lf, "Y"), F(lf, "Z"));
+                    if (mark.TryGetProperty("To", out JsonElement lt)) pl.LaserTo = new Godot.Vector3(F(lt, "X"), F(lt, "Y"), F(lt, "Z"));
+                }
             }
             foreach (int id in new List<int>(Players.Keys)) if (!seen.Contains(id)) Players.Remove(id);
         }

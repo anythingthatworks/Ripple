@@ -1,7 +1,9 @@
 // The playtesting bot. Every frame it decides its controls the way a person would: the driver walks to the IFV, gets in,
 // waits for a gunner, drives at the nearest enemy and holds once it can see one within 450 m; the gunner gets in once there
 // is a driver and shoots the nearest enemy it can see; the rifleman (and a bot without its vehicle) walks to the front and
-// shoots soldiers it can see within 350 m. Four times a second it asks which of the nearest enemies it can see.
+// shoots soldiers it can see within 350 m ("lase": marks any enemy it can see within 1.5 km with the rangefinder instead,
+// and on the way there ranges the ground ahead every three seconds).
+// Four times a second it asks which of the nearest enemies it can see.
 void BotPlay(Written<long> FrameCount)
 {
     if (Args.Bot == "") return;
@@ -39,16 +41,17 @@ void BotPlay(Written<long> FrameCount)
                 c = c with { Move = new Vector2(0, 1), Sprint = true, Aim = true, AimYawTo = YawTo(Body.Player, Body.Vehicle), AimPitchTo = 0 };
             else if (!(Args.Bot == "gunner" && vehOk && toVeh < 150))
             {
-                (EnemyBody target, float _) = NearestEnemy(Server.Enemies, Body.Player, 350, seen, true, true);
+                (EnemyBody target, float _) = NearestEnemy(Server.Enemies, Body.Player, Args.Bot == "lase" ? 1500 : 350, seen, true, Args.Bot != "lase");
                 if (target is not null)
                 {
                     float jitter = ChaosRange(-0.005f, 0.005f, FrameCount.Value);
-                    c = c with { Aim = true, AimYawTo = YawTo(Body.Eye, target.Position) + jitter, AimPitchTo = PitchTo(Body.Eye, target.Position + Vector3.UnitY * Drop(Vector3.Distance(Body.Eye, target.Position), 800)) + jitter, Zoom = true, Fire = true };
+                    c = c with { Aim = true, AimYawTo = YawTo(Body.Eye, target.Position) + jitter, AimPitchTo = PitchTo(Body.Eye, target.Position + Vector3.UnitY * Drop(Vector3.Distance(Body.Eye, target.Position), 800)) + jitter, Zoom = true, Fire = true, Tool = Args.Bot == "lase" ? 2 : 1 };
                 }
                 else
                 {
                     (EnemyBody any, float _) = NearestEnemy(Server.Enemies, Body.Player, 99999, seen, false, false);
                     if (any is not null) c = c with { Move = new Vector2(0, 1), Sprint = true, Aim = true, AimYawTo = YawTo(Body.Player, any.Position), AimPitchTo = 0 };
+                    if (any is not null && Args.Bot == "lase") c = c with { AimPitchTo = -0.05f, Tool = 2, Fire = t % 3 < 0.3f }; // on the way: ranges the ground ahead
                 }
             }
         }

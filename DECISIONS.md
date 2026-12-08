@@ -1147,3 +1147,6 @@ reads `BlackHole.Count`) shows it once, on the right, like any variable it both 
   only when part of the view is off screen, and stops when an edge of the view reaches the pane's edge. Past All
   (the whole program, names kept readable) the wheel goes one step further, **Fit**: the whole program on screen,
   however small that makes the names. Clear goes straight to Fit.
+- **Lines between pins.** With two or more anchors in view (the selection and the pinned blocks), the lines on a path
+  of drawn lines, in their direction, from one anchor to another are drawn in color and on top; every other line is
+  gray context. With no pins, lines touching the selection are the colored ones, as before.

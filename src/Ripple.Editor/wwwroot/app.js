@@ -1385,6 +1385,34 @@ function itemOf(id) {
   return null;
 }
 
+/**
+ * The drawn lines that run between the anchors (the selection and every pinned block in view), when there are two or
+ * more: each lies on a path of drawn lines, in their direction, from one anchor to another. Drawn in color, on top.
+ */
+function linksBetweenAnchors(plan) {
+  const anchors = [plan.center, ...[...S.pinned].flatMap((id) => [id, junctionKey(id)])].filter((k) => k && plan.nodes.has(k));
+  const unique = [...new Set(anchors)];
+  if (unique.length < 2) return new Set();
+  const forward = new Map(), backward = new Map();
+  const add = (m, a, b) => { if (!m.has(a)) m.set(a, []); m.get(a).push(b); };
+  for (const l of plan.links) { add(forward, l.from, l.to); add(backward, l.to, l.from); }
+  const reach = (start, next) => {
+    const seen = new Set([start]);
+    for (let frontier = [start]; frontier.length;) {
+      const step = [];
+      for (const k of frontier) for (const m of next.get(k) ?? []) if (!seen.has(m)) { seen.add(m); step.push(m); }
+      frontier = step;
+    }
+    return seen;
+  };
+  const from = new Map(unique.map((a) => [a, reach(a, forward)]));  // what each anchor leads to
+  const to = new Map(unique.map((a) => [a, reach(a, backward)]));   // what leads to each anchor
+  const out = new Set();
+  for (const l of plan.links)
+    if (unique.some((a) => from.get(a).has(l.from) && unique.some((b) => b !== a && to.get(b).has(l.to)))) out.add(l);
+  return out;
+}
+
 function drawView(plan, options = {}) {
   const { nodes, links } = plan;
   const previous = S.plan;
@@ -1475,11 +1503,15 @@ function drawView(plan, options = {}) {
   // touching wherever they run together (ports and channels), so they have no casing: one would paint over its
   // neighbors.
   const focused = (l) => l.from === plan.center || l.to === plan.center;
-  [...links].sort((p, q) => focused(p) - focused(q)).forEach((l) => {
+  const between = linksBetweenAnchors(plan);
+  const rankOf = (l) => (between.has(l) ? 2 : focused(l) ? 1 : 0); // drawn in this order, so the between lines are on top
+  [...links].sort((p, q) => rankOf(p) - rankOf(q)).forEach((l) => {
     const a = nodes.get(l.from);
     // Routed by routeCables; every line has rounded corners.
     const d = roundedPath(l.points);
-    const path = svgEl('path', { class: `edge link ${l.kind} ${focused(l) ? 'focus' : 'context'}`, d });
+    // With lines between anchors, those are the colored ones; every other line is context.
+    const look = between.size ? (between.has(l) ? 'focus between' : 'context') : focused(l) ? 'focus' : 'context';
+    const path = svgEl('path', { class: `edge link ${l.kind} ${look}`, d });
     path.dataset.tone = l.tone;
     path.style.setProperty('--c', `var(--${l.tone})`);
     if (l.keys.some((k) => S.edgesByKey.get(k)?.kind === 'next')) path.classList.add('deferred'); // next frame: dashed

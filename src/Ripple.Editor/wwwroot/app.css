@@ -418,6 +418,7 @@ body.show-variables .vars-hidden, body.show-functions .fns-hidden { display: non
 .link.write, .link.selected, .link.added, .link.frame-read, .link.frame-write, .link.focus-read, .link.focus-write { stroke-width: 2; }
 .link.context { stroke: var(--edge-strong); stroke-opacity: .28; }
 .link.focus { stroke-opacity: .85; }
+.link.between { stroke-opacity: 1; } /* runs between the selection and a pin, or two pins */
 .link.hl, .link.selected, .link.added, .link.frame-read, .link.frame-write { stroke-opacity: 1 !important; }
 
 /* Pins: pinned nodes stay on screen. */

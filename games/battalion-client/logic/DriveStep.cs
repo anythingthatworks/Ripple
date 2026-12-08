@@ -7,10 +7,10 @@
     else if (c.Move.Y < 0) speed = Toward(speed, -MaxBack, (speed > 0 ? Brake : Accel) * dt);
     else speed = Toward(speed, 0, 3f * dt);
     if (c.Brake) speed = Toward(speed, 0, Brake * 2 * dt);
-    var steer = -c.Move.X;
+    float steer = -c.Move.X;
     yaw += steer * TurnRate * Math.Clamp(MathF.Abs(speed) / 5f, 0.35f, 1f) * (speed < -0.1f ? -1 : 1) * dt;
-    var next = at + Forward(yaw) * speed * dt * 4;
-    var dry = Drivable(water, at.X, at.Z);
+    Vector3 next = at + Forward(yaw) * speed * dt * 4;
+    bool dry = Drivable(water, at.X, at.Z);
     if (dry && !Drivable(water, next.X, next.Z)) speed = 0;
     if (!dry) speed = Math.Clamp(speed, -4, 4);
     return (speed, yaw);

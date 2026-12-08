@@ -2,8 +2,8 @@
 Vector2 BlackHolePull(Vector2 position, Vector2 center, float mass)
 {
     const float Softening = 40f;
-    var offset = center - position;
-    var distanceSquared = offset.LengthSquared();
+    Vector2 offset = center - position;
+    float distanceSquared = offset.LengthSquared();
     if (distanceSquared < 0.0001f) return Vector2.Zero;
     return Vector2.Normalize(offset) * mass / (distanceSquared + Softening * Softening);
 }

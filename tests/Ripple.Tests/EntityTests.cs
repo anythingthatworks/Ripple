@@ -14,7 +14,7 @@ public class EntityTests
         void On(bool KeySpace)
         {
             if (!KeySpace) return;
-            var e = Spawn();
+            Entity e = Spawn();
             Position[e] = new Vector2(0, 0);
             Velocity[e] = new Vector2(60, 0);
         }
@@ -60,7 +60,7 @@ public class EntityTests
     public void SpawningFunctionCanReadBackItsOwnPendingWrites()
     {
         using var rt = Run.Start(Position, "float Read = 0;",
-            "void On(Written<bool> Started) { var e = Spawn(); Position[e] = new Vector2(4, 0); Read = Position[e].X + (Position.Has(e) ? 1 : 0); }");
+            "void On(Written<bool> Started) { Entity e = Spawn(); Position[e] = new Vector2(4, 0); Read = Position[e].X + (Position.Has(e) ? 1 : 0); }");
         rt.Frame();
         Assert.Equal(5f, rt.GetGlobal<float>("Read"));
     }
@@ -84,7 +84,7 @@ public class EntityTests
     [Fact]
     public void SpawnAndDestroyInTheSameInstantNeverBecomesLive()
     {
-        using var rt = Run.Start(Position, "void On(Written<bool> Started) { var e = Spawn(); Position[e] = Vector2.One; Destroy(e); }");
+        using var rt = Run.Start(Position, "void On(Written<bool> Started) { Entity e = Spawn(); Position[e] = Vector2.One; Destroy(e); }");
         rt.Frames(2);
         Assert.Empty(rt.EntitiesWith("Position"));
         Assert.Empty(rt.Entities.Live);
@@ -94,7 +94,7 @@ public class EntityTests
     public void RemoveAppliesAtTheEndOfTheInstant()
     {
         using var rt = Run.Start(Position, Velocity, "bool HadAfter = false;",
-            "void On(Written<float> DeltaTime) { foreach (var (e, v) in Velocity) { Velocity.Remove(e); HadAfter = Velocity.Has(e); } }");
+            "void On(Written<float> DeltaTime) { foreach ((Entity e, Vector2 v) in Velocity) { Velocity.Remove(e); HadAfter = Velocity.Has(e); } }");
         var e = rt.SpawnNow(Comps(("Position", V(0, 0)), ("Velocity", V(1, 0))));
         rt.Frame();
         Assert.True(rt.GetGlobal<bool>("HadAfter"));                        // reads see the start of the instant
@@ -106,7 +106,7 @@ public class EntityTests
     public void AddingAComponentToALiveEntityCommits()
     {
         using var rt = Run.Start(Position, "Component<bool> Tagged;",
-            "void On(Written<float> DeltaTime) { foreach (var (e, p) in Position) if (p.X > 0) Tagged[e] = true; }");
+            "void On(Written<float> DeltaTime) { foreach ((Entity e, Vector2 p) in Position) if (p.X > 0) Tagged[e] = true; }");
         var e = rt.SpawnNow(Comps(("Position", V(1, 0))));
         rt.Frame();
         Assert.Contains(e, rt.EntitiesWith("Tagged"));

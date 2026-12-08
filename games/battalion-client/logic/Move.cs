@@ -1,9 +1,9 @@
 // Every frame: looking and aiming, zoom, the body's wished velocity on foot, and the IFV's speed and heading when driving.
 void Move(Written<float> DeltaTime)
 {
-    var dt = DeltaTime.Value;
-    var c = Wants;
-    var seat = Seat;
+    float dt = DeltaTime.Value;
+    Controls c = Wants;
+    int seat = Seat;
     if (!Overview)
     {
         if (seat == 0)

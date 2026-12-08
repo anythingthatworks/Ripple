@@ -52,9 +52,9 @@ public class RuntimeCoreTests
     public void PerEntityDefinitionsFollowTheirComponentsAndCanBeIterated()
     {
         using var rt = Run.Start("Component<Vector2> Velocity;", "float Speed(in Vector2 Velocity) => Velocity.Length();", "float Total = 0;",
-            "void On(Written<bool> Started) { for (var i = 1; i <= 2; i++) { var e = Spawn(); Velocity[e] = new Vector2(3 * i, 4 * i); } }",
+            "void On(Written<bool> Started) { for (int i = 1; i <= 2; i++) { Entity e = Spawn(); Velocity[e] = new Vector2(3 * i, 4 * i); } }",
             "void On(Written<float> DeltaTime, ref Vector2 Velocity) { Velocity *= 2; }",
-            "void On(Written<long> FrameCount) { var t = 0f; foreach (var (e, s) in Speed) t += s; Total = t; }");
+            "void On(Written<long> FrameCount) { float t = 0f; foreach ((Entity e, float s) in Speed) t += s; Total = t; }");
         rt.Frame();                                  // spawned: Speed applies from the end of the instant
         var ids = rt.EntitiesWith("Speed").ToList();
         Assert.Equal([5f, 10f], ids.Select(e => rt.GetComponent<float>("Speed", e)));
@@ -67,7 +67,7 @@ public class RuntimeCoreTests
     public void AdditiveDefinitionsSumTheirPartsInKeyOrder()
     {
         using var rt = Run.Start("Component<Vector2> Spot;", "Component<bool> Big;",
-            "void On(Written<bool> Started) { var a = Spawn(); Spot[a] = Vector2.One; var b = Spawn(); Spot[b] = Vector2.Zero; Big[b] = true; }",
+            "void On(Written<bool> Started) { Entity a = Spawn(); Spot[a] = Vector2.One; Entity b = Spawn(); Spot[b] = Vector2.Zero; Big[b] = true; }",
             "DrawList Screen => Text(\"title\", 0, 0, 10, Color.White);",
             "DrawList Screen(in Vector2 Spot) => Circle(Spot, 1, Color.Red);",
             "DrawList Screen(in Vector2 Spot, in bool Big) => Circle(Spot, 9, Color.Blue);");
@@ -173,7 +173,7 @@ public class RuntimeCoreTests
     public void SpawnedComponentsAndDefinitionsFireInTheNextInstantExactlyOnce()
     {
         using var rt = Run.Start("Component<int> Hp;", "bool Healthy(in int Hp) => Hp > 0;", "int HpRuns = 0;", "int HealthyRuns = 0;", "long HpFrame = -1;",
-            "void On(bool KeySpace) { if (!KeySpace) return; var e = Spawn(); Hp[e] = 5; }",
+            "void On(bool KeySpace) { if (!KeySpace) return; Entity e = Spawn(); Hp[e] = 5; }",
             "void On(Entity e, Written<int> Hp) { HpRuns += 1; HpFrame = FrameCount; }",
             "void On(Entity e, bool Healthy) { HealthyRuns += 1; }");
         rt.Frame();

@@ -5,12 +5,12 @@ void RebuildOcc(World w)
     Array.Clear(w.Occ);
     Array.Clear(w.OccMask);
     Array.Clear(w.OccMaskL);
-    foreach (var u in w.U)
+    foreach (UnitState u in w.U)
     {
         if (!u.Alive || u.Type == UnitType.Log) continue;
         w.OccMask[u.Tile] |= (byte)(1 << u.Side);
         if (u.Type != UnitType.Player) w.OccMaskL[u.Tile] |= (byte)(1 << u.Side);
-        var o = w.Occ[u.Tile];
+        int o = w.Occ[u.Tile];
         if (o == 0 || (w.U[w.Ix[o]].Moving && !u.Moving)) w.Occ[u.Tile] = u.Id;
     }
 }

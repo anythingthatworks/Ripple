@@ -2,12 +2,12 @@
 void PerceiveTick(Rising PerceiveNow)
 {
     if (Winner >= 0 || Map.N == 0 || Economy.Length < 2) return;
-    var w = MakeWorld(Map, Settings, Battle, AllUnits);
+    World w = MakeWorld(Map, Settings, Battle, AllUnits);
     Perceive(w);
-    foreach (var u in w.U)
+    foreach (UnitState u in w.U)
     {
         if (!u.Alive) continue;
-        var e = new Entity(u.Id);
+        Entity e = new Entity(u.Id);
         Senses[e] = SensesOf(u);
         Mind[e] = MindOf(u);
     }

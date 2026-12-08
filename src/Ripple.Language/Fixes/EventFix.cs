@@ -87,7 +87,7 @@ internal sealed class EventFix : ICodeFix
                     ? string.Join("\n", block.Statements.Select(s => indent + "    " + s.ToString().Replace("\n", "\n    ")))
                     : indent + "    " + loop.Statement;
                 edits.Add((new TextSpan(loop.SpanStart - offset, loop.Span.Length),
-                    $"{{\n{indent}    var {loop.Identifier.Text} = {name}.Value;\n{body}\n{indent}}}"));
+                    $"{{\n{indent}    {type} {loop.Identifier.Text} = {name}.Value;\n{body}\n{indent}}}"));
             }
         }
         return edits.Count == 0 ? null : FixContext.Apply(text, edits);

@@ -1105,3 +1105,9 @@ reads `BlackHole.Count`) shows it once, on the right, like any variable it both 
   to evaluate it, as call replay does. Battalion's `MapView` draws the battlefield.
 - **Look:** the activity dots on the lines and the orange heat glow are gone. Blocks that ran get a soft blue outline that
   fades; line colors are muted.
+- **No `var`** (RP047): Ripple code names its types. Every `var` is an error whose message says which type to write;
+  the quick fix writes it (one, or every `var` in the fragment), and `ripple explicit-types <dir>` rewrites a whole
+  program. Deconstructions become typed tuples (`foreach ((Entity e, Vector2 p) in Position)`, discards included as
+  `Size _`); `ref var` and `out var` are covered. A `var` pattern (`x is var y`) is left alone, since a type there adds
+  a null check. The code the fixes generate is typed too. The C# around Ripple (engine, client, tests) follows the
+  same rule through `.editorconfig` (IDE0008 as an error, enforced on build).

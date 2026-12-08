@@ -3,12 +3,12 @@
 void PlayerHit(World w, int shooterId, int targetId, float damage, bool cannon)
 {
     if (!HasUnit(w, shooterId) || !HasUnit(w, targetId)) return;
-    ref var a = ref Un(w, shooterId);
-    ref var t = ref Un(w, targetId);
+    ref UnitState a = ref Un(w, shooterId);
+    ref UnitState t = ref Un(w, targetId);
     if (a.Side == t.Side) return;
-    var tt = Tc(w, t.Type);
+    TypeCfg tt = Tc(w, t.Type);
     if (tt.Hard && !cannon) return;
-    var dmg = damage / Math.Max(1, tt.Bodies) * (t.Type == UnitType.Player ? 1 : 1);
+    float dmg = damage / Math.Max(1, tt.Bodies) * (t.Type == UnitType.Player ? 1 : 1);
     a.LastFired = w.T;
     a.Revealed = true;
     ApplyHit(w, ref a, ref t, dmg);

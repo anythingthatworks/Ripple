@@ -113,7 +113,7 @@ public class HostIoTests
     public void AViewIsDrawnOnlyWhenAskedNowOrAtARecordedFrame()
     {
         using var rt = Run.Start("int N = 0;", "Component<int> Dot;",
-            $"void Count({Tick}) {{ N += 1; var e = Spawn(); Dot[e] = 1; }}", "[View] string Picture => $\"<svg><text>{N}</text></svg>\";"); // the spawns refresh definitions too
+            $"void Count({Tick}) {{ N += 1; Entity e = Spawn(); Dot[e] = 1; }}", "[View] string Picture => $\"<svg><text>{N}</text></svg>\";"); // the spawns refresh definitions too
         for (var i = 0; i < 6; i++) Step(rt);
         Assert.Null(rt.GetGlobal<string>("Picture"));               // never computed while running
         Assert.Empty(rt.Changes.Of("Picture"));                     // and never in the history
@@ -148,7 +148,7 @@ public class HostIoTests
     [Fact]
     public void TheChangeLogKeepsEveryChangeWithItsWriterAndEntity()
     {
-        using var rt = Run.Start("Component<int> Hp;", "int Spawned = 0;", "void Make(bool Started) { if (Started) { var e = Spawn(); Hp[e] = 10; } }",
+        using var rt = Run.Start("Component<int> Hp;", "int Spawned = 0;", "void Make(bool Started) { if (Started) { Entity e = Spawn(); Hp[e] = 10; } }",
             $"void Hurt({Tick}, ref int Hp) {{ Hp -= 1; }}");
         rt.Frames(6);
         var e = rt.EntitiesWith("Hp")[0].Id;

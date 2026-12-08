@@ -1,15 +1,15 @@
 // The battle as a phase works on it: units sorted by id, sides with their knowledge, the ground, and who stands where.
 World MakeWorld(HexMap m, Config c, BattleState b, ImmutableArray<UnitState> units)
 {
-    var us = units.OrderBy(u => u.Id).ToArray();
-    var maxId = us.Length == 0 ? 0 : us[^1].Id;
-    var ix = Enumerable.Repeat(-1, maxId + 1).ToArray();
-    for (var i = 0; i < us.Length; i++) ix[us[i].Id] = i;
-    var n = m.N;
-    var facs = new FacW[2];
-    for (var f = 0; f < 2; f++)
+    UnitState[] us = units.OrderBy(u => u.Id).ToArray();
+    int maxId = us.Length == 0 ? 0 : us[^1].Id;
+    int[] ix = Enumerable.Repeat(-1, maxId + 1).ToArray();
+    for (int i = 0; i < us.Length; i++) ix[us[i].Id] = i;
+    int n = m.N;
+    FacW[] facs = new FacW[2];
+    for (int f = 0; f < 2; f++)
     {
-        var th = b.Threat.Length > f ? b.Threat[f] : null;
+        ThreatMap th = b.Threat.Length > f ? b.Threat[f] : null;
         facs[f] = new FacW
         {
             F = f,
@@ -24,7 +24,7 @@ World MakeWorld(HexMap m, Config c, BattleState b, ImmutableArray<UnitState> uni
             Base = m.Entries[f][m.Entries[f].Length / 2],
         };
     }
-    var w = new World
+    World w = new World
     {
         M = m, C = c, T = b.T, U = us, Ix = ix, F = facs,
         Forest = b.Forest.Length == n ? b.Forest.ToArray() : m.Forest.ToArray(),

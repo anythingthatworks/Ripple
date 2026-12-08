@@ -139,7 +139,7 @@ internal sealed class MergeReactionsFix : ICodeFix
             }
             // A body that names the entity differently gets the merged name as its own.
             if (entity is not null && m.ParameterList.Parameters.FirstOrDefault(IsEntity)?.Identifier.Text is { } own && own != entity)
-                body = $"var {own} = {entity};\n" + body;
+                body = $"Entity {own} = {entity};\n" + body;
             if (i > 0) sb.Append('\n');
             sb.Append(Reactions.Indent(body)).Append('\n');
         }
@@ -297,7 +297,7 @@ internal sealed class CombineTriggersFix : ICodeFix
         var text = c.Text;
         var method = t.Method;
         var sb = new StringBuilder(text);
-        var unpack = $"\n        var ({string.Join(", ", names)}) = {t.Name};";
+        var unpack = $"\n        {tuple} = {t.Name};";
         if (method.Body is { } body) sb.Insert(body.OpenBraceToken.Span.End - LanguageService.Prefix, unpack.Replace("\n        ", "\n    "));
         foreach (var p in t.Triggers.Skip(1).OrderByDescending(p => p.SpanStart))
         {
@@ -309,7 +309,7 @@ internal sealed class CombineTriggersFix : ICodeFix
         }
         var first = t.Triggers[0];
         sb.Remove(first.SpanStart - LanguageService.Prefix, first.Span.Length).Insert(first.SpanStart - LanguageService.Prefix, $"{tuple} {t.Name}");
-        var reaction = sb.ToString().Replace("\n        var (", "\n    var (");
+        var reaction = sb.ToString().Replace($"\n        {tuple} =", $"\n    {tuple} =");
         var ops = Reactions.Store(c, new Dictionary<string, string> { [t.Name] = definition, [c.Fragment] = reaction });
         return Task.FromResult<CodeActionResult?>(FixContext.Files(ops));
     }

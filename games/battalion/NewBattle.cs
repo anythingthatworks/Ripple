@@ -2,10 +2,10 @@
 // vehicle parked at the start. Players rejoin at the start on the next frame.
 void NewBattle(HexMap Map)
 {
-    foreach (var (e, _) in UnitId) Destroy(e);
-    foreach (var (e, _) in Body) Destroy(e);
-    var n = Map.N;
-    var c = Settings;
+    foreach ((Entity e, int _) in UnitId) Destroy(e);
+    foreach ((Entity e, BodyInfo _) in Body) Destroy(e);
+    int n = Map.N;
+    Config c = Settings;
     SimTime = 0;
     Tick = 0;
     Winner = -1;
@@ -13,8 +13,8 @@ void NewBattle(HexMap Map)
     Events = ["New battle on a new battlefield"];
     Economy = [new Econ { Supply = c.StartSupply, Prod = c.StartProd }, new Econ { Supply = c.StartSupply, Prod = c.StartProd }];
     Contacts = [ImmutableSortedDictionary<int, Contact>.Empty, ImmutableSortedDictionary<int, Contact>.Empty];
-    var zerosI = ImmutableArray.Create(new int[n]);
-    var zerosF = ImmutableArray.Create(new float[n]);
+    ImmutableArray<int> zerosI = ImmutableArray.Create(new int[n]);
+    ImmutableArray<float> zerosF = ImmutableArray.Create(new float[n]);
     Sight = [zerosI, zerosI];
     Threat = [new ThreatMap(zerosF, zerosF, zerosF, zerosF), new ThreatMap(zerosF, zerosF, zerosF, zerosF)];
     Pins = [ImmutableSortedDictionary<int, float>.Empty, ImmutableSortedDictionary<int, float>.Empty];
@@ -24,17 +24,17 @@ void NewBattle(HexMap Map)
     Wreck = ImmutableArray.Create(new byte[n]);
     VegHP = Enumerable.Repeat(1f, n).ToImmutableArray();
     Shattered = ImmutableArray.Create(new bool[n]);
-    var owner = Enumerable.Repeat(-1, n).ToArray();
-    for (var f = 0; f < 2; f++) foreach (var t in Map.Entries[f]) owner[t] = f;
+    int[] owner = Enumerable.Repeat(-1, n).ToArray();
+    for (int f = 0; f < 2; f++) foreach (int t in Map.Entries[f]) owner[t] = f;
     Owner = [.. owner];
     CapF = Enumerable.Repeat(-1, n).ToImmutableArray();
     CapT = zerosF;
     Shots = ImmutableArray<PlayerShot>.Empty;
     ShotsDone = ShotSeq;
 
-    var start = StartTile(Map);
-    var p = HexCenter(Map, c.HexMeters, start);
-    var v = Spawn();
+    int start = StartTile(Map);
+    Vector2 p = HexCenter(Map, c.HexMeters, start);
+    Entity v = Spawn();
     UnitId[v] = v.Id;
     Unit[v] = UnitType.Ifv;
     Side[v] = 0;

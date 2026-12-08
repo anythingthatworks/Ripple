@@ -2,15 +2,15 @@
 // threat, artillery avoids areas it abandoned. stopAdj: any free hex next to the destination will do. Null if none.
 int[] PathFor(World w, UnitState u, int dest, bool stopAdj, bool safeOpt, int start)
 {
-    var c = w.C;
-    var sp = Tc(w, u.Type).Speed;
-    var safe = u.Type == UnitType.Log || safeOpt;
-    var avoidOcc = u.BlockedT > 0;
-    var dz = u.P.Safe;
-    var art = Tc(w, UnitType.Art);
+    Config c = w.C;
+    float sp = Tc(w, u.Type).Speed;
+    bool safe = u.Type == UnitType.Log || safeOpt;
+    bool avoidOcc = u.BlockedT > 0;
+    bool dz = u.P.Safe;
+    TypeCfg art = Tc(w, UnitType.Art);
     float Cost(int a, int b)
     {
-        var cost = MoveCost(w, u.Type, a, b);
+        float cost = MoveCost(w, u.Type, a, b);
         if (float.IsPositiveInfinity(cost)) return cost;
         if (u.Type == UnitType.Log && safe && b != dest && UnsafeFor(w, u.Side, b))
         {

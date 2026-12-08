@@ -4,7 +4,7 @@ void SpawnShip(bool ShipMissing)
 {
     if (!ShipMissing) return;
 
-    var ship = Spawn();
+    Entity ship = Spawn();
     Position[ship] = new Vector2(ScreenWidth * 0.75f, ScreenHeight / 2f);
     Velocity[ship] = Vector2.Zero;
     Rotation[ship] = -MathF.PI / 2;

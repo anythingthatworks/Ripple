@@ -69,7 +69,7 @@ public class AnalyzerTests
     public void InputsAreWorldVariables()
     {
         var a = Analyze(Position,
-            "void On(bool KeySpace) { if (!KeySpace) return; var e = Spawn(); Position[e] = new Vector2(Time, ScreenWidth); }");
+            "void On(bool KeySpace) { if (!KeySpace) return; Entity e = Spawn(); Position[e] = new Vector2(Time, ScreenWidth); }");
         a.AssertClean();
         a.AssertEdges("on KeySpace", reads: ["ScreenWidth", "Time"], writes: ["Position"]);
         Assert.Equal("input", a.Graph.Node("KeySpace")!.World);
@@ -98,7 +98,7 @@ public class AnalyzerTests
     public void PerEntityDefinitionsReadLikeComponents()
     {
         var a = Analyze(Velocity, "float Speed(in Vector2 Velocity) => Velocity.Length();", "bool Fast(in float Speed) => Speed > 10;",
-            "float Top = 0;", $"void On({Tick}) {{ var t = 0f; foreach (var (e, s) in Speed) if (Speed.Has(e)) t = MathF.Max(t, Speed[e]); Top = t; }}",
+            "float Top = 0;", $"void On({Tick}) {{ float t = 0f; foreach ((Entity e, float s) in Speed) if (Speed.Has(e)) t = MathF.Max(t, Speed[e]); Top = t; }}",
             $"void On({Tick}, in bool Fast) {{ }}");
         a.AssertClean();
         Assert.True(a.Graph.Node("Speed")!.PerEntity);
@@ -300,8 +300,8 @@ public class AnalyzerTests
     {
         var a = Analyze(Position, Velocity, "Component<bool> BlackHole;",
             "ImmutableList<Vector2> Holes => BlackHole.Select(h => Position[h.Entity]).ToImmutableList();",
-            "void On(int Wave) { var h = Spawn(); Position[h] = Vector2.Zero; BlackHole[h] = true; }", "int Wave = 0;",
-            $"void On({Tick}, ref Vector2 Velocity, in Vector2 Position) {{ foreach (var h in Holes) Velocity += h - Position; }}",
+            "void On(int Wave) { Entity h = Spawn(); Position[h] = Vector2.Zero; BlackHole[h] = true; }", "int Wave = 0;",
+            $"void On({Tick}, ref Vector2 Velocity, in Vector2 Position) {{ foreach (Vector2 h in Holes) Velocity += h - Position; }}",
             "DrawList Screen(in Vector2 Position, in bool BlackHole) => Circle(Position, 9, Color.Black);");
         a.AssertClean();
         var group = Assert.Single(a.Graph.Groups, g => g.Component == "BlackHole");
@@ -442,7 +442,7 @@ public class AnalyzerTests
     [Fact]
     public void ComponentTablesCannotBeAliased()
     {
-        var a = Analyze(Position, "void On(Written<float> DeltaTime) { var p = Position; }");
+        var a = Analyze(Position, "void On(Written<float> DeltaTime) { Component<Vector2> p = Position; }");
         a.AssertDiagnostic(Codes.ComponentAliasing, "on Written DeltaTime");
     }
 

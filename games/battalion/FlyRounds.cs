@@ -5,13 +5,13 @@
 (ImmutableArray<Round> Flying, ImmutableArray<Impact> Hits, ImmutableArray<Round> Fired, long Seq) FlyRounds(HexMap m, float hm, float tickDt,
     ObstacleGrid obs, ImmutableArray<Round> rounds, ImmutableArray<Hitbox> boxes, float dt, float f, long seq)
 {
-    var next = ImmutableArray.CreateBuilder<Round>();
-    var hits = ImmutableArray.CreateBuilder<Impact>();
-    var fired = ImmutableArray.CreateBuilder<Round>();
-    var g = new Vector3(0, -9.8f, 0);
-    foreach (var round in rounds)
+    ImmutableArray<Round>.Builder next = ImmutableArray.CreateBuilder<Round>();
+    ImmutableArray<Impact>.Builder hits = ImmutableArray.CreateBuilder<Impact>();
+    ImmutableArray<Round>.Builder fired = ImmutableArray.CreateBuilder<Round>();
+    Vector3 g = new Vector3(0, -9.8f, 0);
+    foreach (Round round in rounds)
     {
-        var r = round;
+        Round r = round;
         if (r.Age < 0)
         {
             if (r.Age + dt < 0)
@@ -23,16 +23,16 @@
             r = armed;
             fired.Add(r);
         }
-        var a = r.P;
-        var b = a + r.V * dt + g * (0.5f * dt * dt);
-        var len = Vector3.Distance(a, b);
-        var best = 2f;
+        Vector3 a = r.P;
+        Vector3 b = a + r.V * dt + g * (0.5f * dt * dt);
+        float len = Vector3.Distance(a, b);
+        float best = 2f;
         int unit = -1, body = -1;
-        var solid = false;
-        var n = Math.Max(1, (int)MathF.Ceiling(len / 8));
-        for (var k = 1; k <= n; k++)
+        bool solid = false;
+        int n = Math.Max(1, (int)MathF.Ceiling(len / 8));
+        for (int k = 1; k <= n; k++)
         {
-            var q = Vector3.Lerp(a, b, k / (float)n);
+            Vector3 q = Vector3.Lerp(a, b, k / (float)n);
             if (q.Y < GroundY(m, hm, q.X, q.Z))
             {
                 best = (k - 0.5f) / n;
@@ -40,20 +40,20 @@
                 break;
             }
         }
-        var wall = SegObstacle(obs, a, b);
+        float wall = SegObstacle(obs, a, b);
         if (wall >= 0 && wall < best)
         {
             best = wall;
             solid = true;
         }
-        var mid = (a + b) * 0.5f;
-        var reach = len * 0.5f + 8;
-        foreach (var h in boxes)
+        Vector3 mid = (a + b) * 0.5f;
+        float reach = len * 0.5f + 8;
+        foreach (Hitbox h in boxes)
         {
             if (h.Side == r.Side) continue;
-            var p = Vector3.Lerp(h.From, h.To, f);
+            Vector3 p = Vector3.Lerp(h.From, h.To, f);
             if (Vector3.DistanceSquared(p, mid) > reach * reach) continue;
-            var t = SegHit(h.Kind, p, h.Yaw, a, b);
+            float t = SegHit(h.Kind, p, h.Yaw, a, b);
             if (t < 0 || t >= best) continue;
             best = t;
             unit = h.Unit;
@@ -62,12 +62,12 @@
         }
         if (best <= 1)
         {
-            var at = Vector3.Lerp(a, b, best);
+            Vector3 at = Vector3.Lerp(a, b, best);
             if (r.Kind == "art") hits.Add(new Impact(++seq, r, -1, -1, at));
             else if (!solid) hits.Add(new Impact(++seq, r, unit, body, at));
             continue;
         }
-        var age = r.Age + dt;
+        float age = r.Age + dt;
         if (age > r.Life || b.Y < -100) continue;
         next.Add(r with { P = b, V = r.V + g * dt, Age = age });
     }

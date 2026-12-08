@@ -9,7 +9,7 @@ void SeatChange(Changed<int> Seat)
     }, Time);
     if (Seat.New == 0 && Seat.Old != 0)
     {
-        var y = Body.VehicleYaw;
+        float y = Body.VehicleYaw;
         ExitPlace = new Place(Time, Body.Vehicle.X + MathF.Cos(y) * 3.5f, Body.Vehicle.Z - MathF.Sin(y) * 3.5f);
     }
 }

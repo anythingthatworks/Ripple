@@ -131,7 +131,7 @@ public class HistoryTests(ITestOutputHelper output)
 
         // Structural changes carry over too: spawns at the end of a frame trigger readers of Entities in the next.
         using var spawner = Run.Start("int Count = 0;", "Component<int> Tag;",
-            "void On(Written<float> DeltaTime) { if (FrameCount == 2) { var e = Spawn(); Tag[e] = 1; } Count = Tag.Count; }");
+            "void On(Written<float> DeltaTime) { if (FrameCount == 2) { Entity e = Spawn(); Tag[e] = 1; } Count = Tag.Count; }");
         spawner.Frames(6);
         Assert.Equal(1, spawner.GetGlobal<int>("Count"));
         ReplayFrom(spawner, 2, 3);
@@ -152,7 +152,7 @@ public class HistoryTests(ITestOutputHelper output)
     [Fact]
     public void HiddenStateNextEntityId()
     {
-        using var rt = Run.Start("Component<int> Born;", "void On(Written<float> DeltaTime) { var e = Spawn(); Born[e] = (int)FrameCount; }");
+        using var rt = Run.Start("Component<int> Born;", "void On(Written<float> DeltaTime) { Entity e = Spawn(); Born[e] = (int)FrameCount; }");
         rt.Frames(8);
         var ids = rt.EntitiesWith("Born").Select(e => e.Id).ToList();
         ReplayFrom(rt, 3, 4);
@@ -209,7 +209,7 @@ public class HistoryTests(ITestOutputHelper output)
     {
         // Lists hash by reference, so a hash set of fresh lists iterates in a different order every time it is built.
         using var rt = Run.Start("ImmutableList<int> Order = ImmutableList<int>.Empty;",
-            "void On(Written<float> DeltaTime) { var set = Enumerable.Range(0, 12).Select(i => ImmutableList.Create(i + (int)FrameCount * 0)).ToImmutableHashSet(); Order = set.Select(s => s[0]).ToImmutableList(); }");
+            "void On(Written<float> DeltaTime) { ImmutableHashSet<ImmutableList<int>> set = Enumerable.Range(0, 12).Select(i => ImmutableList.Create(i + (int)FrameCount * 0)).ToImmutableHashSet(); Order = set.Select(s => s[0]).ToImmutableList(); }");
         rt.Frames(6);
         Assert.True(rt.Seek(2));
         rt.Resume();                                                    // playback

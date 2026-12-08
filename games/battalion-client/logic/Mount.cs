@@ -7,7 +7,7 @@ void Mount(bool WantsMount)
         MountSent = new Sent(Time, [new ClientAction("dismount", 0, Vector3.Zero, Vector3.Zero, 0)]);
         return;
     }
-    var v = Server.Vehicle;
+    VehicleInfo v = Server.Vehicle;
     if (v.Exists && !v.Down && Vector3.Distance(Body.Player, Body.Vehicle) < 8)
         MountSent = new Sent(Time, [new ClientAction("mount", v.Id, Vector3.Zero, Vector3.Zero, 0)]);
     else MountNote = new Note("get closer to the vehicle to mount (E)", Time);

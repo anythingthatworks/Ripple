@@ -3,16 +3,16 @@
 // slide from one tick's places to the next over the tick's ten frames, so a round meets them where clients draw them.
 void Clock(Written<float> DeltaTime)
 {
-    var phase = (Phase + 1) % 10;
+    int phase = (Phase + 1) % 10;
     Phase = phase;
-    var fresh = Launched.Where(r => r.Seq > RoundsTaken).ToImmutableArray();
-    var now = FxClock + DeltaTime.Value;
+    ImmutableArray<Round> fresh = Launched.Where(r => r.Seq > RoundsTaken).ToImmutableArray();
+    float now = FxClock + DeltaTime.Value;
     FxClock = now;
-    var recent = NetFx.Where(x => x.T > now - 0.5f).ToImmutableArray();
+    ImmutableArray<RoundFx> recent = NetFx.Where(x => x.T > now - 0.5f).ToImmutableArray();
     if (recent.Length != NetFx.Length) NetFx = recent;
     if (Map.N == 0 || (Rounds.Length == 0 && fresh.Length == 0)) return;
-    var f = phase == 9 ? 1 : (phase + 1) / 10f;
-    var (flying, hits, fired, seq) = FlyRounds(Map, Settings.HexMeters, Settings.TickDt, Obstacles, Rounds.AddRange(fresh), Hitboxes, DeltaTime.Value, f, ImpactSeq);
+    float f = phase == 9 ? 1 : (phase + 1) / 10f;
+    (ImmutableArray<Round> flying, ImmutableArray<Impact> hits, ImmutableArray<Round> fired, long seq) = FlyRounds(Map, Settings.HexMeters, Settings.TickDt, Obstacles, Rounds.AddRange(fresh), Hitboxes, DeltaTime.Value, f, ImpactSeq);
     Rounds = flying;
     if (fresh.Length > 0) RoundsTaken = fresh.Max(r => r.Seq);
     if (fired.Length > 0) NetFx = recent.AddRange(fired.Select(r => new RoundFx(r.Seq, now, r.Kind, r.Side, r.P.X, r.P.Y, r.P.Z, r.V.X, r.V.Y, r.V.Z)));

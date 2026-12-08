@@ -8,6 +8,7 @@ public static class CliApp
         Usage:
           ripple graph <dir> [--json]
           ripple check <dir>
+          ripple explicit-types <dir>   (rewrites every 'var' as the type it stands for, RP047)
           ripple run <dir> [--run-seed N] [--editor] [--port 5050]
           ripple run <dir> --serve [7777] [--tick-rate 20] [--send-every 3] [--editor]   (game server: clients over UDP)
           ripple run <dir> --headless --frames N [--input script.json] [--dump-state out.json] [--run-seed N]
@@ -42,6 +43,24 @@ public static class CliApp
                 var warnings = analysis.Diagnostics.Count(d => d.Severity == Severity.Warning);
                 stdout.WriteLine($"{errors} error(s), {warnings} warning(s).");
                 return errors > 0 ? 1 : 0;
+            }
+            case "explicit-types":
+            {
+                var source = ProgramSource.FromDirectory(dir);
+                var analysis = Analyzer.Analyze(source);
+                var changed = 0;
+                var left = 0;
+                foreach (var fragment in source.Fragments)
+                {
+                    if (!analysis.Trees.TryGetValue(fragment.Name, out var tree)) continue;
+                    var sites = ExplicitTypes.Find(tree.GetRoot(), analysis.Compilation.GetSemanticModel(tree)).ToList();
+                    left += sites.Count(s => s.Replacement is null);
+                    if (sites.All(s => s.Replacement is null)) continue;
+                    File.WriteAllText(fragment.Path, ExplicitTypes.Apply(fragment.Text, sites, Analyzer.WrapperPrefix.Length));
+                    changed++;
+                }
+                stdout.WriteLine($"{changed} fragment(s) rewritten; {left} 'var' left that can't be named.");
+                return 0;
             }
             case "run":
                 return await RunCommand.ExecuteAsync(dir, options, stdout, stderr);

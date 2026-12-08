@@ -5,14 +5,14 @@
 // Mind.Chain records what every node said, for the editor.
 void Decide(World w, ref UnitState u, ImmutableArray<Trig> reasons)
 {
-    var trig = PrimaryTrigger(reasons);
-    var k = MakeCtx(w, u);
-    var notes = ImmutableArray.CreateBuilder<string>();
-    var (plan, holdC) = RunChain(w, ref u, k, trig, notes);
-    var used = trig;
+    string trig = PrimaryTrigger(reasons);
+    Ctx k = MakeCtx(w, u);
+    ImmutableArray<string>.Builder notes = ImmutableArray.CreateBuilder<string>();
+    (PlanState plan, bool holdC) = RunChain(w, ref u, k, trig, notes);
+    string used = trig;
     if (plan is null && !IsPlanning(trig))
     {
-        var pending = reasons.Select(r => r.Kind).FirstOrDefault(IsPlanning) ?? (u.P.Node == "" ? "spawned" : null);
+        string pending = reasons.Select(r => r.Kind).FirstOrDefault(IsPlanning) ?? (u.P.Node == "" ? "spawned" : null);
         if (pending is not null)
         {
             notes.Add($"then {pending}:");
@@ -21,7 +21,7 @@ void Decide(World w, ref UnitState u, ImmutableArray<Trig> reasons)
             if (plan is null) plan = new PlanState { Kind = "wait", Node = "(none)", T = w.T, Why = "no planning node produced a plan" };
         }
     }
-    var kept = false;
+    bool kept = false;
     if (plan is null)
     {
         if (IsPlanning(trig)) plan = new PlanState { Kind = "wait", Node = "(none)", T = w.T, Why = "no planning node produced a plan" };

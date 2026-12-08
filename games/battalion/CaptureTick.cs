@@ -9,12 +9,12 @@ void CaptureTick(Rising CaptureNow)
         if (WonFor >= 30) MapSeed = MapSeed + 1;
         return;
     }
-    var w = MakeWorld(Map, Settings, Battle, AllUnits);
+    World w = MakeWorld(Map, Settings, Battle, AllUnits);
     CapturePhase(w);
-    foreach (var u in w.U)
+    foreach (UnitState u in w.U)
     {
         if (!u.Alive || IsPlayerT(u.Type)) continue;
-        var e = new Entity(u.Id);
+        Entity e = new Entity(u.Id);
         Plan[e] = u.P;
         Mind[e] = MindOf(u);
     }

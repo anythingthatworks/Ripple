@@ -2,8 +2,8 @@
 // every RepathInterval or when blocked; enemy units block hexes, friendly ones only stop a unit parking on theirs.
 void Move(World w, ref UnitState u, float dt)
 {
-    var c = w.C;
-    var p = u.P;
+    Config c = w.C;
+    PlanState p = u.P;
     u.Moving = false;
     if (p.Follow && HasUnit(w, u.Owner)) p = p with { Dest = Un(w, u.Owner).Tile };
     if (p.Dynamic)
@@ -13,11 +13,11 @@ void Move(World w, ref UnitState u, float dt)
     }
     if (p.Track)
     {
-        if (w.F[u.Side].Contacts.TryGetValue(p.Target, out var tc)) p = p with { Dest = tc.Tile };
+        if (w.F[u.Side].Contacts.TryGetValue(p.Target, out Contact tc)) p = p with { Dest = tc.Tile };
         else p = p with { StopAdj = false };
     }
     u.P = p;
-    var dest = p.Dest;
+    int dest = p.Dest;
     if (u.Sidestep && IsMid(u))
     {
         if (StepBlocked(w, u, u.NextTile) || ParkedFriend(w, u, u.NextTile) != 0) { u.Sidestep = false; ResolveMid(w, ref u, dt, dest, true); return; }
@@ -30,19 +30,19 @@ void Move(World w, ref UnitState u, float dt)
     }
     if (IsMid(u))
     {
-        var cont = dest >= 0 && u.HasPath && u.Path.Length > 0 && u.Path[0] == u.NextTile && u.PathDest == dest && !StepBlocked(w, u, u.NextTile);
+        bool cont = dest >= 0 && u.HasPath && u.Path.Length > 0 && u.Path[0] == u.NextTile && u.PathDest == dest && !StepBlocked(w, u, u.NextTile);
         if (!cont) { ResolveMid(w, ref u, dt, dest, false); return; }
     }
     if (dest < 0) { u.HasPath = false; MakeRoom(w, ref u, dt); return; }
     if (!IsMid(u))
     {
-        var arrived = p.StopAdj ? Hdist(w.M, u.Tile, dest) <= 1 && !(Wet(w, u.Tile) && !Wet(w, dest) && !u.DryFail) : u.Tile == dest;
+        bool arrived = p.StopAdj ? Hdist(w.M, u.Tile, dest) <= 1 && !(Wet(w, u.Tile) && !Wet(w, dest) && !u.DryFail) : u.Tile == dest;
         if (arrived) { u.HasPath = false; u.BlockedT = 0; MakeRoom(w, ref u, dt); return; }
     }
     u.RepathT -= dt;
     if (!IsMid(u) && (!u.HasPath || u.PathDest != dest || u.RepathT <= 0 || u.Path.Length == 0))
     {
-        var path = PathFor(w, u, dest, p.StopAdj, p.Kind is "deliver" or "standby", u.Tile);
+        int[] path = PathFor(w, u, dest, p.StopAdj, p.Kind is "deliver" or "standby", u.Tile);
         u.PathDest = dest;
         u.RepathT = c.RepathInterval;
         u.PathFail = path is null;
@@ -51,7 +51,7 @@ void Move(World w, ref UnitState u, float dt)
         if (path is null && p.StopAdj && Wet(w, u.Tile) && Hdist(w.M, u.Tile, dest) <= 1) u.DryFail = true;
         if (path is null || path.Length == 0) return;
     }
-    var nx = u.Path[0];
+    int nx = u.Path[0];
     if (IsMid(u) && nx != u.NextTile) { ResolveMid(w, ref u, dt, dest, false); return; }
     if (nx == dest && !p.StopAdj && u.Type != UnitType.Log && ParkedFriend(w, u, nx) != 0 && !(u.Type == UnitType.Inf && u.MustOccupy && !ParkedInfAt(w, u, nx)))
     {

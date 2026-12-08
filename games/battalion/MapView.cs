@@ -4,51 +4,51 @@
 {
     get
     {
-        var m = Map;
+        HexMap m = Map;
         if (m.N == 0) return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 20\"><text x=\"2\" y=\"14\" fill=\"#888\" font-size=\"10\">no map yet</text></svg>";
         const float r = 10f, w = 17.320508f;
-        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        System.Globalization.CultureInfo inv = System.Globalization.CultureInfo.InvariantCulture;
         string F(float v) => v.ToString("0.#", inv);
         float X(int t) => w * (m.Col[t] + 0.5f * (m.Row[t] & 1)) + w / 2 + 2;
         float Y(int t) => 1.5f * r * m.Row[t] + r + 2;
         string Hex(int t)
         {
-            var (cx, cy) = (X(t), Y(t));
+            (float cx, float cy) = (X(t), Y(t));
             return $"{F(cx)},{F(cy - r)} {F(cx + w / 2)},{F(cy - r / 2)} {F(cx + w / 2)},{F(cy + r / 2)} {F(cx)},{F(cy + r)} {F(cx - w / 2)},{F(cy + r / 2)} {F(cx - w / 2)},{F(cy - r / 2)}";
         }
         string[] sideColor = ["#5b8def", "#e0605a"];
-        var width = w * (m.W + 0.5f) + 4;
-        var height = 1.5f * r * (m.H - 1) + 2 * r + 4;
-        var sb = new System.Text.StringBuilder();
+        float width = w * (m.W + 0.5f) + 4;
+        float height = 1.5f * r * (m.H - 1) + 2 * r + 4;
+        System.Text.StringBuilder sb = new System.Text.StringBuilder();
         sb.Append($"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {F(width)} {F(height)}\" font-family=\"monospace\">");
         sb.Append($"<rect width=\"{F(width)}\" height=\"{F(height)}\" fill=\"#15181d\"/>");
-        for (var t = 0; t < m.N; t++)
+        for (int t = 0; t < m.N; t++)
         {
-            var water = m.Lake[t] || m.River[t];
-            var wood = t < Forest.Length ? Forest[t] : m.Forest[t];
-            var shade = 32 + m.Elev[t] * 6;
-            var fill = water ? "#2b4a66" : wood ? "#2c4632" : $"rgb({shade},{shade + 3},{shade + 8})";
+            bool water = m.Lake[t] || m.River[t];
+            bool wood = t < Forest.Length ? Forest[t] : m.Forest[t];
+            int shade = 32 + m.Elev[t] * 6;
+            string fill = water ? "#2b4a66" : wood ? "#2c4632" : $"rgb({shade},{shade + 3},{shade + 8})";
             sb.Append($"<polygon points=\"{Hex(t)}\" fill=\"{fill}\" stroke=\"#15181d\" stroke-width=\"0.6\"/>");
             if (t < Owner.Length && Owner[t] is 0 or 1)
                 sb.Append($"<polygon points=\"{Hex(t)}\" fill=\"{sideColor[Owner[t]]}\" fill-opacity=\"0.16\"/>");
             if (m.Road[t]) sb.Append($"<circle cx=\"{F(X(t))}\" cy=\"{F(Y(t))}\" r=\"1.2\" fill=\"#8a7a5a\"/>");
         }
-        foreach (var o in m.Objs)
+        foreach (Objective o in m.Objs)
         {
-            foreach (var t in o.Tiles) sb.Append($"<polygon points=\"{Hex(t)}\" fill=\"none\" stroke=\"#d9b35c\" stroke-width=\"1\" stroke-opacity=\"0.7\"/>");
+            foreach (int t in o.Tiles) sb.Append($"<polygon points=\"{Hex(t)}\" fill=\"none\" stroke=\"#d9b35c\" stroke-width=\"1\" stroke-opacity=\"0.7\"/>");
             sb.Append($"<text x=\"{F(X(o.Center))}\" y=\"{F(Y(o.Center) - r - 1)}\" fill=\"#d9b35c\" font-size=\"6\" text-anchor=\"middle\">{o.Kind}</text>");
         }
-        foreach (var u in AllUnits)
+        foreach (UnitState u in AllUnits)
         {
             if (!u.Alive || u.Tile < 0 || u.Tile >= m.N) continue;
-            var (x, y) = (X(u.Tile), Y(u.Tile));
+            (float x, float y) = (X(u.Tile), Y(u.Tile));
             if (u.Moving && u.NextTile >= 0 && u.NextTile < m.N)
             {
                 x += (X(u.NextTile) - x) * u.Prog;
                 y += (Y(u.NextTile) - y) * u.Prog;
             }
-            var c = sideColor[u.Side & 1];
-            var o = u.Strength > 0.5f ? "1" : "0.55";
+            string c = sideColor[u.Side & 1];
+            string o = u.Strength > 0.5f ? "1" : "0.55";
             sb.Append(u.Type switch
             {
                 UnitType.Tank => $"<rect x=\"{F(x - 3.5f)}\" y=\"{F(y - 2.5f)}\" width=\"7\" height=\"5\" fill=\"{c}\" fill-opacity=\"{o}\"/>",

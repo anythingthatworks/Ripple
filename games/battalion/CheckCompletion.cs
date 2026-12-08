@@ -1,10 +1,10 @@
 // "Completed its objective" = the current plan is finished: it gets an objective complete trigger.
 void CheckCompletion(World w, ref UnitState u)
 {
-    var p = u.P;
+    PlanState p = u.P;
     if (p.Done || IsPlayerT(u.Type)) return;
-    var c = w.C;
-    var t = Tc(w, u.Type);
+    Config c = w.C;
+    TypeCfg t = Tc(w, u.Type);
     string why = null;
     if (p.Until >= 0 && w.T >= p.Until) why = "hold time over";
     else if (p.Node == "recover" && !NeedsRecover(w, u)) why = "recovered";
@@ -12,9 +12,9 @@ void CheckCompletion(World w, ref UnitState u)
     else if (p.Target >= 0 && !w.F[u.Side].Contacts.ContainsKey(p.Target)) why = "target gone";
     else if (u.Type == UnitType.Log)
     {
-        var has = HasUnit(w, u.Owner);
-        var o = has ? Un(w, u.Owner) : default;
-        var omax = has ? Tc(w, o.Type).MaxSupply : 0;
+        bool has = HasUnit(w, u.Owner);
+        UnitState o = has ? Un(w, u.Owner) : default;
+        float omax = has ? Tc(w, o.Type).MaxSupply : 0;
         if (p.Kind == "deliver" && (!has || u.Cargo <= 0.01f || o.Supply >= omax - 0.01f)) why = "delivery done";
         else if (p.Kind == "resupply" && u.Cargo >= c.LogCapacity - 0.01f) why = "loaded";
         else if (p.Kind == "standby" && has && (o.Supply < omax * c.LogDeliverBelow || u.Cargo < c.LogCapacity * c.LogReloadFrac)) why = "platoon needs supply";

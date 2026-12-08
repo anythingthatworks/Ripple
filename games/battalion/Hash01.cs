@@ -1,7 +1,7 @@
 // A stable pseudo-random number in 0..1 for (a, k): the scatter of rounds, the same on every replay.
 float Hash01(long a, int k)
 {
-    var x = (uint)(a * 2654435761L) ^ (uint)(k * 40503 + 0x5bd1e995);
+    uint x = (uint)(a * 2654435761L) ^ (uint)(k * 40503 + 0x5bd1e995);
     x ^= x >> 15;
     x *= 2246822519u;
     x ^= x >> 13;

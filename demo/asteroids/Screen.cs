@@ -3,10 +3,10 @@ DrawList Screen
 {
     get
     {
-        var hud = DrawList.Empty + Text(ScoreText, 16, 12, 28, Color.White);
-        for (var i = 0; i < Lives; i++)
+        DrawList hud = DrawList.Empty + Text(ScoreText, 16, 12, 28, Color.White);
+        for (int i = 0; i < Lives; i++)
         {
-            var (nose, left, right) = ShipVertices(new Vector2(26 + i * 22, 62), -MathF.PI / 2);
+            (Vector2 nose, Vector2 left, Vector2 right) = ShipVertices(new Vector2(26 + i * 22, 62), -MathF.PI / 2);
             hud += TriangleLines(nose, left, right, Color.White);
         }
         hud += Text(WaveText, ScreenWidth - MeasureText(WaveText, 20) - 16, 16, 20, Color.Gray);

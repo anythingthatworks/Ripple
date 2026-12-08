@@ -70,7 +70,7 @@ public sealed partial class LanguageService
         new PreviousFix(), new MutableTypeFix(), new FileNameFix(), new MoveDeclarationFix(), new ReservedNameFix(),
         new UnknownNameFix(), new UseChaosFix(), new SortedCollectionFix(), new ExtractHelper(),
         new NoTriggerFix(), new ReadToTriggerFix(), new EventFix(),
-        new MergeReactionsFix(), new BreakLoopFix(), new ConvertToDefinitionFix(), new CombineTriggersFix(),
+        new MergeReactionsFix(), new BreakLoopFix(), new ConvertToDefinitionFix(), new CombineTriggersFix(), new ExplicitTypeFix(),
     ];
 
     /// <summary>The quick fixes and refactorings available for a range of the open fragment (C10).</summary>

@@ -172,6 +172,7 @@ public class HotReloadTests
         demo.Write("on KeyB", "void On(bool KeyB)\n{\n    if (KeyB) Score += Bonus;\n}\n");
         demo.Edit("Wave", "int Wave = 0;", "long Wave = 0;");
         demo.Edit("PlaceBlackHole", "void PlaceBlackHole(int Wave)", "void PlaceBlackHole(long Wave)"); // its trigger parameter follows the new type
+        demo.Edit("StartWave", "int wave = Wave;", "int wave = (int)Wave;"); // an explicitly typed local needs the cast
         Assert.True(host.Reload().Success);
         rt.Frame();
 

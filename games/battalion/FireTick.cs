@@ -3,29 +3,29 @@
 void FireTick(Rising FireNow)
 {
     if (Winner >= 0 || Map.N == 0 || Economy.Length < 2) return;
-    var w = MakeWorld(Map, Settings, Battle, AllUnits);
-    var lost = new System.Collections.Generic.SortedDictionary<int, float>();
-    foreach (var (body, hp) in FirePhase(w, Shots, ShotsDone, Impacts, ImpactsDone)) lost[body] = (lost.TryGetValue(body, out var hadB) ? hadB : 0) + hp;
-    foreach (var s in Shots)
+    World w = MakeWorld(Map, Settings, Battle, AllUnits);
+    System.Collections.Generic.SortedDictionary<int, float> lost = new System.Collections.Generic.SortedDictionary<int, float>();
+    foreach ((int body, float hp) in FirePhase(w, Shots, ShotsDone, Impacts, ImpactsDone)) lost[body] = (lost.TryGetValue(body, out float hadB) ? hadB : 0) + hp;
+    foreach (PlayerShot s in Shots)
     {
         if (s.Seq <= ShotsDone || s.Body < 0) continue;
-        var target = new Entity(s.Target);
-        if (Unit.Has(target) && !(w.C.Types[(int)Unit[target]].Hard && !s.Cannon)) lost[s.Body] = (lost.TryGetValue(s.Body, out var hadS) ? hadS : 0) + s.Damage;
+        Entity target = new Entity(s.Target);
+        if (Unit.Has(target) && !(w.C.Types[(int)Unit[target]].Hard && !s.Cannon)) lost[s.Body] = (lost.TryGetValue(s.Body, out float hadS) ? hadS : 0) + s.Damage;
     }
-    foreach (var (id, hp) in lost)
+    foreach ((int id, float hp) in lost)
     {
-        var b = new Entity(id);
+        Entity b = new Entity(id);
         if (Body.Has(b)) Body[b] = Body[b] with { Hp = Body[b].Hp - hp };
     }
     if (Shots.Length > 0) ShotsDone = Shots.Max(s => s.Seq);
     if (Impacts.Length > 0 && Impacts.Max(i => i.Seq) != ImpactsDone) ImpactsDone = Impacts.Max(i => i.Seq);
-    foreach (var u in w.U)
+    foreach (UnitState u in w.U)
     {
-        var e = new Entity(u.Id);
+        Entity e = new Entity(u.Id);
         if (!u.Alive && !IsPlayerT(u.Type))
         {
             Destroy(e);
-            foreach (var (b, info) in Body) if (info.Platoon == u.Id) Destroy(b);
+            foreach ((Entity b, BodyInfo info) in Body) if (info.Platoon == u.Id) Destroy(b);
             continue;
         }
         Strength[e] = u.Strength;
@@ -40,11 +40,11 @@ void FireTick(Rising FireNow)
     Economy = [w.F[0].E, w.F[1].E];
     Scar = Keep(Scar, w.Scar);
     VegHP = Keep(VegHP, w.VegHP);
-    var forest = Keep(Forest, w.Forest);
+    ImmutableArray<bool> forest = Keep(Forest, w.Forest);
     if (forest != Forest) Forest = forest; // only when a forest is gone: Obstacles is costly to rebuild
     Shattered = Keep(Shattered, w.Shattered);
     Wreck = Keep(Wreck, w.Wreck);
-    var rounds = LaunchRounds(w, Hitboxes, RoundSeq);
+    ImmutableArray<Round> rounds = LaunchRounds(w, Hitboxes, RoundSeq);
     if (rounds.Length > 0)
     {
         Launched = rounds;

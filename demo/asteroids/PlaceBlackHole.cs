@@ -3,10 +3,10 @@ void PlaceBlackHole(int Wave)
 {
     if (Wave >= 2 && BlackHole.Count == 0)
     {
-        var hole = Spawn();
+        Entity hole = Spawn();
         Position[hole] = new Vector2(ScreenWidth / 2f, ScreenHeight / 2f);
         BlackHole[hole] = true;
     }
     if (Wave < 2)
-        foreach (var (hole, _) in BlackHole) Destroy(hole);
+        foreach ((Entity hole, bool _) in BlackHole) Destroy(hole);
 }

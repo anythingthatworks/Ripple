@@ -2,15 +2,15 @@
 void UpkeepTick(Rising UpkeepNow)
 {
     if (Winner >= 0 || Map.N == 0 || Economy.Length < 2) return;
-    var w = MakeWorld(Map, Settings, Battle, AllUnits);
+    World w = MakeWorld(Map, Settings, Battle, AllUnits);
     UpkeepPhase(w);
-    foreach (var u in w.U)
+    foreach (UnitState u in w.U)
     {
-        var e = new Entity(u.Id);
+        Entity e = new Entity(u.Id);
         if (!u.Alive && !IsPlayerT(u.Type))
         {
             Destroy(e);
-            foreach (var (b, info) in Body) if (info.Platoon == u.Id) Destroy(b);
+            foreach ((Entity b, BodyInfo info) in Body) if (info.Platoon == u.Id) Destroy(b);
             continue;
         }
         Strength[e] = u.Strength;

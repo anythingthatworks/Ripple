@@ -80,7 +80,7 @@ public class ChaosTests
     [Theory]
     [InlineData("void On(Written<float> DeltaTime) { X = RandomFloat(); }")]
     [InlineData("void On(Written<float> DeltaTime) { X = RandomRange(0, 1); }")]
-    [InlineData("void On(Written<float> DeltaTime) { foreach (var (e, p) in Position) X = RandomRange(0, 1); }")]
+    [InlineData("void On(Written<float> DeltaTime) { foreach ((Entity e, Vector2 p) in Position) X = RandomRange(0, 1); }")]
     public void RandomBuiltinsAreRP023(string listener)
     {
         var a = Fixture.Analyze("float X = 0;", "Component<Vector2> Position;", listener);
@@ -98,13 +98,13 @@ public class ChaosTests
     }
 
     [Theory]
-    [InlineData("void On(Written<float> DeltaTime) { foreach (var n in Names) Count += n.Length; }", true)]
+    [InlineData("void On(Written<float> DeltaTime) { foreach (string n in Names) Count += n.Length; }", true)]
     [InlineData("void On(Written<float> DeltaTime) { Count = Names.First().Length; }", true)]
     [InlineData("void On(Written<float> DeltaTime) { Count = Names.Count; }", false)]                    // order does not matter
-    [InlineData("void On(Written<float> DeltaTime) { foreach (var k in Lookup.Keys) Count += k.Length; }", true)]
-    [InlineData("void On(Written<float> DeltaTime) { foreach (var n in Ids) Count += n; }", false)]      // ints hash the same in every process
-    [InlineData("void On(Written<float> DeltaTime) { foreach (var n in Tagged) Count += n.Id; }", true)] // a record containing a string
-    [InlineData("void On(Written<float> DeltaTime) { foreach (var n in Sorted) Count += n.Length; }", false)]
+    [InlineData("void On(Written<float> DeltaTime) { foreach (string k in Lookup.Keys) Count += k.Length; }", true)]
+    [InlineData("void On(Written<float> DeltaTime) { foreach (int n in Ids) Count += n; }", false)]      // ints hash the same in every process
+    [InlineData("void On(Written<float> DeltaTime) { foreach (Tag n in Tagged) Count += n.Id; }", true)] // a record containing a string
+    [InlineData("void On(Written<float> DeltaTime) { foreach (string n in Sorted) Count += n.Length; }", false)]
     public void HashOrderedIterationOfUnstableKeysIsRP024(string listener, bool expected)
     {
         var a = Fixture.Analyze("int Count = 0;", "ImmutableHashSet<string> Names = ImmutableHashSet<string>.Empty;",

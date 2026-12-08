@@ -1,6 +1,6 @@
 void ArriveStep(World w, ref UnitState u)
 {
-    var nx = u.NextTile;
+    int nx = u.NextTile;
     if (u.Type != UnitType.Log)
     {
         if (w.Occ[u.Tile] == u.Id) w.Occ[u.Tile] = 0;

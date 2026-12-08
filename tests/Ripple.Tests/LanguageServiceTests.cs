@@ -513,7 +513,7 @@ public class CodeActionTests
         Assert.Contains("(int A, bool B) AAndB => (A, B);", texts["AAndB"]);
         var reaction = texts["on AAndB"];
         Assert.Contains("void On((int A, bool B) AAndB)", reaction);
-        Assert.Contains("var (A, B) = AAndB;", reaction);
+        Assert.Contains("(int A, bool B) = AAndB;", reaction);
         Lang.Analyze(texts).AssertNoErrors();
     }
 
@@ -522,13 +522,13 @@ public class CodeActionTests
     {
         var (service, analysis) = await Start(("Hit", "record Hit(int Points);"), ("Hits", "Event<Hit> Hits;"), ("Score", "int Score = 0;"),
             ("on KeySpace", "void On(bool KeySpace) { if (KeySpace) Hits.Emit(new Hit(5)); }"),
-            ("Count", "void On()\n{\n    foreach (var h in Hits)\n        Score += h.Points;\n}\n"));
+            ("Count", "void On()\n{\n    foreach (Hit h in Hits)\n        Score += h.Points;\n}\n"));
         analysis.AssertDiagnostic(Codes.EventRemoved, "Hits");
         var texts = await ApplyOnly(service, analysis, "Hits", "rp032-event:Hits");
         Assert.Equal("Hit Hits = default;", texts["Hits"]);
         Assert.Contains("if (KeySpace) Hits = new Hit(5);", texts["on KeySpace"]);
         Assert.Contains("void On(Written<Hit> Hits)", texts["on Written Hits"]);   // named after its new key
-        Assert.Contains("var h = Hits.Value;", texts["on Written Hits"]);
+        Assert.Contains("Hit h = Hits.Value;", texts["on Written Hits"]);
         Assert.Contains("Score += h.Points;", texts["on Written Hits"]);
         var after = Lang.Analyze(texts);
         after.AssertNoErrors();
@@ -676,12 +676,26 @@ public class CodeActionTests
     [Fact]
     public async Task SortedFixSwitchesALocalCollection()
     {
-        var count = "void On()\n{\n    var names = ImmutableHashSet.Create(\"b\", \"a\");\n    foreach (var n in names) Total += n.Length;\n}\n";
+        var count = "void On()\n{\n    ImmutableHashSet<string> names = ImmutableHashSet.Create(\"b\", \"a\");\n    foreach (string n in names) Total += n.Length;\n}\n";
         var (service, analysis) = await Start(("Total", "int Total = 0;"), ("Tally", count));
         analysis.AssertDiagnostic(Codes.UnstableOrder, "Tally");
         var texts = await ApplyOnly(service, analysis, "Tally", "rp024-sorted");
         Assert.Contains("ImmutableSortedSet.Create(\"b\", \"a\")", texts["Tally"]);
         AssertFixed(analysis, texts, Codes.UnstableOrder);
+    }
+
+    [Fact]
+    public async Task ExplicitTypeFixWritesTheTypeOfEveryVar()
+    {
+        var text = "void On(Written<float> DeltaTime)\n{\n    var n = 0;\n    foreach (var (e, p) in Position) n += (int)p.X;\n    var (a, _) = (1f, \"x\");\n    Total = n + (int)a;\n}\n";
+        var (service, analysis) = await Start(("Position", Position), ("Total", "int Total = 0;"), ("on Written DeltaTime", text));
+        Assert.Equal(3, analysis.Diagnostics.Count(d => d.Code == Codes.ImplicitType));
+        Assert.Contains(analysis.Diagnostics, d => d.Code == Codes.ImplicitType && d.Message.Contains("'int'"));
+        var texts = await ApplyOnly(service, analysis, "on Written DeltaTime", "rp047-all");
+        Assert.Contains("    int n = 0;", texts["on Written DeltaTime"]);
+        Assert.Contains("foreach ((Entity e, Vector2 p) in Position)", texts["on Written DeltaTime"]);
+        Assert.Contains("(float a, string _) = (1f, \"x\");", texts["on Written DeltaTime"]);
+        AssertFixed(analysis, texts, Codes.ImplicitType);
     }
 
     [Fact]

@@ -27,7 +27,7 @@ public class LocationTests
     [Fact]
     public void AssignmentAndRead()
     {
-        var a = Analyze(Score, Lives, "void On(Written<float> DeltaTime)\n{\n    var x = 1;\n    Lives = Score + x;\n}");
+        var a = Analyze(Score, Lives, "void On(Written<float> DeltaTime)\n{\n    int x = 1;\n    Lives = Score + x;\n}");
         AssertAt(Locations(a, "on Written DeltaTime", "Lives", EdgeKinds.Write), "on Written DeltaTime", 4, "Lives = Score + x;");
         var read = Assert.Single(Locations(a, "Score", "on Written DeltaTime", EdgeKinds.Read));
         Assert.Equal((4, 13), (read.Line, read.Column));
@@ -68,8 +68,8 @@ public class LocationTests
     public void ComponentIndexer()
     {
         var a = Analyze(Position, Velocity, "Entity Target = default;",
-            "void On(Written<float> DeltaTime)\n{\n    var v = Velocity[Target];\n    Position[Target] = v;\n}");
-        AssertAt(Locations(a, "Velocity", "on Written DeltaTime", EdgeKinds.Read), "on Written DeltaTime", 3, "var v = Velocity[Target];");
+            "void On(Written<float> DeltaTime)\n{\n    Vector2 v = Velocity[Target];\n    Position[Target] = v;\n}");
+        AssertAt(Locations(a, "Velocity", "on Written DeltaTime", EdgeKinds.Read), "on Written DeltaTime", 3, "Vector2 v = Velocity[Target];");
         AssertAt(Locations(a, "on Written DeltaTime", "Position", EdgeKinds.Write), "on Written DeltaTime", 4, "Position[Target] = v;");
     }
 
@@ -77,9 +77,9 @@ public class LocationTests
     public void ForeachAndLinq()
     {
         var a = Analyze(Position, Score,
-            "void On(Written<float> DeltaTime)\n{\n    var n = 0;\n    foreach (var (e, p) in Position) n++;\n    Score = n + Position.Count(p => p.Value.X > 0);\n}");
+            "void On(Written<float> DeltaTime)\n{\n    int n = 0;\n    foreach ((Entity e, Vector2 p) in Position) n++;\n    Score = n + Position.Count(p => p.Value.X > 0);\n}");
         var reads = Locations(a, "Position", "on Written DeltaTime", EdgeKinds.Read);
-        AssertAt(reads, "on Written DeltaTime", 4, "foreach (var (e, p) in Position) n++;");
+        AssertAt(reads, "on Written DeltaTime", 4, "foreach ((Entity e, Vector2 p) in Position) n++;");
         AssertAt(reads, "on Written DeltaTime", 5, "Score = n + Position.Count(p => p.Value.X > 0);");
     }
 
@@ -87,8 +87,8 @@ public class LocationTests
     public void SpawnInitializationHasItsOwnEdge()
     {
         var a = Analyze(Position, Velocity,
-            "void On(bool KeySpace)\n{\n    var e = Spawn();\n    Position[e] = Vector2.One;\n}",
-            "void On(bool KeyM)\n{\n    var e = Spawn();\n    Velocity[e] = Vector2.One;\n    foreach (var (old, v) in Velocity) Velocity[old] = v;\n}");
+            "void On(bool KeySpace)\n{\n    Entity e = Spawn();\n    Position[e] = Vector2.One;\n}",
+            "void On(bool KeyM)\n{\n    Entity e = Spawn();\n    Velocity[e] = Vector2.One;\n    foreach ((Entity old, Vector2 v) in Velocity) Velocity[old] = v;\n}");
         var init = Assert.Single(Locations(a, "on KeySpace", "Position", EdgeKinds.SpawnInit));
         Assert.Equal(4, init.Line);
 

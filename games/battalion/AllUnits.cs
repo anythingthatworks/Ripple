@@ -4,8 +4,8 @@ ImmutableArray<UnitState> AllUnits
 {
     get
     {
-        var all = ImmutableArray.CreateBuilder<UnitState>();
-        foreach (var (e, u) in Units)
+        ImmutableArray<UnitState>.Builder all = ImmutableArray.CreateBuilder<UnitState>();
+        foreach ((Entity e, UnitState u) in Units)
         {
             if (Pose.Has(e) && Pose[e].Seat > 0) continue;
             all.Add(u);

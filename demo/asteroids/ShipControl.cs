@@ -5,7 +5,7 @@ void ShipControl(Written<float> DeltaTime, ref float Rotation, ref Vector2 Veloc
     const float Thrust = 250f;
     const float Drag = 0.6f;
 
-    var dt = DeltaTime.Value;
+    float dt = DeltaTime.Value;
     if (KeyLeft) Rotation -= TurnSpeed * dt;
     if (KeyRight) Rotation += TurnSpeed * dt;
     if (KeyUp) Velocity += Heading(Rotation) * Thrust * dt;

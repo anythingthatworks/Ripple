@@ -167,7 +167,7 @@ public sealed class EditorLanguageTests : IAsyncLifetime
         var version = _host.Version;
         var files = Snapshot();
         // Losing a life whenever a ship is missing: Lives → GameOver → ShipMissing → this reaction → Lives.
-        var looped = Text("SpawnShip").Replace("    var ship = Spawn();", "    Lives -= 1;\n    var ship = Spawn();");
+        var looped = Text("SpawnShip").Replace("    Entity ship = Spawn();", "    Lives -= 1;\n    Entity ship = Spawn();");
         var (_, check) = await Post("check", At("SpawnShip", looped, "Lives"));
         Assert.Contains(check["diagnostics"]!.AsArray().Concat(check["otherDiagnostics"]?.AsArray() ?? []), d => d!["code"]!.GetValue<string>() == Codes.TriggerLoop);
         var cycles = check["graphDelta"]!["newCycles"]!.AsArray();

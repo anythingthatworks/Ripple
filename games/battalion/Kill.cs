@@ -5,12 +5,12 @@ void Kill(World w, ref UnitState u, int byId)
     if (!u.Alive) return;
     AddScar(w, u.Tile, w.C.ScarDeath);
     w.Wreck[u.Tile] = (byte)Math.Min(9, w.Wreck[u.Tile] + 1);
-    for (var i = 0; i < w.U.Length; i++) if (w.U[i].Focus == u.Id) w.U[i].Focus = -1;
-    var by = HasUnit(w, byId) ? w.U[w.Ix[byId]] : default;
+    for (int i = 0; i < w.U.Length; i++) if (w.U[i].Focus == u.Id) w.U[i].Focus = -1;
+    UnitState by = HasUnit(w, byId) ? w.U[w.Ix[byId]] : default;
     if (byId > 0 && by.Id > 0)
     {
-        var kf = w.F[by.Side];
-        if (kf.Contacts.TryGetValue(u.Id, out var c) && (c.Seen || by.Type != UnitType.Art)) kf.Contacts.Remove(u.Id);
+        FacW kf = w.F[by.Side];
+        if (kf.Contacts.TryGetValue(u.Id, out Contact c) && (c.Seen || by.Type != UnitType.Art)) kf.Contacts.Remove(u.Id);
     }
     u.Alive = false;
     u.Strength = Math.Min(u.Strength, 0);

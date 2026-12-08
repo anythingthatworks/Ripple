@@ -4,11 +4,11 @@ ImmutableArray<(int Body, float Hp)> FirePhase(World w, ImmutableArray<PlayerSho
 {
     RebuildOcc(w);
     OverrunLogistics(w);
-    foreach (var s in shots) if (s.Seq > done) PlayerHit(w, s.Shooter, s.Target, s.Damage, s.Cannon);
-    var hp = LandImpacts(w, impacts, impactsDone);
-    for (var i = 0; i < w.U.Length; i++)
+    foreach (PlayerShot s in shots) if (s.Seq > done) PlayerHit(w, s.Shooter, s.Target, s.Damage, s.Cannon);
+    ImmutableArray<(int Body, float Hp)> hp = LandImpacts(w, impacts, impactsDone);
+    for (int i = 0; i < w.U.Length; i++)
     {
-        ref var u = ref w.U[i];
+        ref UnitState u = ref w.U[i];
         if (!u.Alive) continue;
         if (u.Type is UnitType.Inf or UnitType.Tank) DirectFire(w, ref u);
         else if (u.Type == UnitType.Art) ArtFire(w, ref u);

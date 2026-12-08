@@ -1,15 +1,15 @@
 // Per-tick perception triggers: a unit that spots a new enemy, and a unit that comes to see a friendly that sees an enemy (rising edge).
 void Perceive(World w)
 {
-    for (var i = 0; i < w.U.Length; i++)
+    for (int i = 0; i < w.U.Length; i++)
     {
-        ref var u = ref w.U[i];
+        ref UnitState u = ref w.U[i];
         if (!u.Alive) continue;
-        var prev = u.SpotPrev;
-        foreach (var id in u.Spot) if (!prev.Contains(id)) Trigger(w, ref u, "sees new enemy", $"#{id}");
+        ImmutableArray<int> prev = u.SpotPrev;
+        foreach (int id in u.Spot) if (!prev.Contains(id)) Trigger(w, ref u, "sees new enemy", $"#{id}");
         u.SpotPrev = u.Spot;
-        var via = 0;
-        foreach (var v in w.U)
+        int via = 0;
+        foreach (UnitState v in w.U)
         {
             if (!v.Alive || v.Side != u.Side || v.Id == u.Id || v.Spot.Length == 0) continue;
             if (u.Type == UnitType.Log && !v.Spot.Any(id => HasUnit(w, id) && Un(w, id).Type != UnitType.Player)) continue;

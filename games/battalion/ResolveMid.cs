@@ -3,8 +3,8 @@
 void ResolveMid(World w, ref UnitState u, float dt, int dest, bool forceBack)
 {
     int a = u.Tile, b = u.NextTile;
-    var canB = !forceBack && Passable(w, u.Type, b) && !StepBlocked(w, u, b);
-    var toB = canB && (dest < 0 ? u.Prog >= 0.5f : Hdist(w.M, b, dest) <= Hdist(w.M, a, dest));
+    bool canB = !forceBack && Passable(w, u.Type, b) && !StepBlocked(w, u, b);
+    bool toB = canB && (dest < 0 ? u.Prog >= 0.5f : Hdist(w.M, b, dest) <= Hdist(w.M, a, dest));
     if (!toB)
     {
         u.Tile = b;

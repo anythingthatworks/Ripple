@@ -122,6 +122,7 @@ public static class Analyzer
             foreach (var (name, member) in _members) Validate(name, member);
             foreach (var (name, member) in _members) ScanApis(name, member);
             foreach (var (name, member) in _members) ScanIterationOrder(name, member);
+            foreach (var (name, member) in _members) ScanImplicitTypes(name, member);
             CheckKeys();
             CheckSetConflicts();
             CheckInputs();
@@ -1169,6 +1170,20 @@ public static class Analyzer
         }
 
         // ------------------------------------------------------------------ hash-ordered iteration (RP024, rule data in HashOrder)
+
+        /// <summary>RP047: Ripple code names its types; every <c>var</c> is an error that says which type to write.</summary>
+        private void ScanImplicitTypes(string fragment, MemberDeclarationSyntax member)
+        {
+            if (_broken.Contains(fragment)) return;
+            var tree = _trees[fragment];
+            foreach (var site in ExplicitTypes.Find(member, Model(fragment)))
+            {
+                var message = site.Replacement is { } r
+                    ? $"Write the type instead of 'var': '{r}'."
+                    : "Write the type instead of 'var' (an anonymous type can't be named: declare a record for it).";
+                Error(Codes.ImplicitType, message, Location.Create(tree, site.Keyword));
+            }
+        }
 
         private void ScanIterationOrder(string fragment, MemberDeclarationSyntax member)
         {

@@ -2,7 +2,7 @@
 void ApplyHit(World w, ref UnitState a, ref UnitState t, float dmg)
 {
     w.F[a.Side].Pin[t.Id] = w.T;
-    var blind = t.Type == UnitType.Log && a.Type == UnitType.Player; // trucks cannot perceive players: only the strength loss
+    bool blind = t.Type == UnitType.Log && a.Type == UnitType.Player; // trucks cannot perceive players: only the strength loss
     a.LastContactT = w.T;
     if (!blind)
     {
@@ -14,7 +14,7 @@ void ApplyHit(World w, ref UnitState a, ref UnitState t, float dmg)
     }
     WitnessHit(w, t, a);
     t.Strength -= dmg;
-    var hits = t.Hits.Insert(0, new HitRec(w.T, a.Id, a.Type, Rnd2(dmg)));
+    ImmutableArray<HitRec> hits = t.Hits.Insert(0, new HitRec(w.T, a.Id, a.Type, Rnd2(dmg)));
     t.Hits = hits.Length > 8 ? hits.RemoveAt(8) : hits;
     if (t.Strength <= 0)
     {

@@ -4,4 +4,4 @@ record HexMap(int W, int H, int N, ImmutableArray<int> Cx, ImmutableArray<int> C
     ImmutableArray<ImmutableArray<int>> Nb, ImmutableArray<byte> Elev, ImmutableArray<bool> Forest, ImmutableArray<bool> River,
     ImmutableArray<bool> Lake, ImmutableArray<bool> Bridge, ImmutableArray<bool> Road, ImmutableArray<Feature> Feat,
     ImmutableHashSet<long> RoadEdges, ImmutableArray<ImmutableArray<int>> Entries, ImmutableArray<int> Pois,
-    ImmutableArray<Objective> Objs, ImmutableArray<int> ObjAt);
+    ImmutableArray<Objective> Objs, ImmutableArray<int> ObjAt, float LevelMeters = 9, float HillMeters = 0, int Seed = 0);

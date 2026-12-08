@@ -61,7 +61,7 @@ public sealed class VehicleView
 public sealed class MapView
 {
     public int W, H, Seed;
-    public float HexMeters;
+    public float HexMeters, LevelMeters = 9, HillMeters;
     public byte[] Elev;
     public bool[] Forest, River, Lake, Bridge, Road;
     public string[] Feat;
@@ -226,7 +226,7 @@ public sealed class NetClient : INetEventListener
                 Forest = Arr(m, "Forest", x => x.GetBoolean()), River = Arr(m, "River", x => x.GetBoolean()),
                 Lake = Arr(m, "Lake", x => x.GetBoolean()), Bridge = Arr(m, "Bridge", x => x.GetBoolean()), Road = Arr(m, "Road", x => x.GetBoolean()),
                 Feat = Arr(m, "Feat", x => x.GetString()), RoadLinks = Arr(m, "RoadLinks", x => x.GetInt32()), Entries = Arr(m, "Entries", x => x.GetInt32()),
-                StartX = F(m, "StartX"), StartZ = F(m, "StartZ"),
+                StartX = F(m, "StartX"), StartZ = F(m, "StartZ"), LevelMeters = F(m, "LevelMeters"), HillMeters = F(m, "HillMeters"),
             };
             MapVersion++;
         }

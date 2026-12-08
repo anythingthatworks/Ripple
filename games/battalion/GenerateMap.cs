@@ -341,5 +341,5 @@ HexMap GenerateMap(int seed, MapCfg P)
     foreach (Objective o in objs) foreach (int t in o.Tiles) objAt[t] = o.Id;
 
     return new HexMap(W, H, N, [.. cx], [.. cz], [.. col], [.. row], nb, [.. elev], [.. forest], [.. river], [.. lake], [.. bridge],
-        [.. road], [.. feat], roadEdges, [[.. bot], [.. top]], poiList, objs.ToImmutable(), [.. objAt]);
+        [.. road], [.. feat], roadEdges, [[.. bot], [.. top]], poiList, objs.ToImmutable(), [.. objAt], P.LevelMeters, P.HillMeters, seed);
 }

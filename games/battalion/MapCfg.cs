@@ -5,6 +5,9 @@ record MapCfg
     public int H { get; init; } = 26;
     public int Entries { get; init; } = 2;
     public float ElevFreq { get; init; } = 0.11f;
+    // Relief: metres per elevation level, and the height of the rolling swells laid over the levels (none on water).
+    public float LevelMeters { get; init; } = 25;
+    public float HillMeters { get; init; } = 45;
     public float PFlat { get; init; } = 0.42f;
     public float PH1 { get; init; } = 0.24f;
     public float PH2 { get; init; } = 0.16f;

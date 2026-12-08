@@ -22,6 +22,7 @@ public partial class Main
     private Vector3 _watchAt, _watchFrom;
     private float _watchT;
     private float _spectateAt = -1, _pickAt = -1;
+    private float _vistaAt = -1;
     private string _lastEvent = "";
 
     private void HarnessArgs(string[] args)
@@ -42,6 +43,7 @@ public partial class Main
             if (args[i] == "--hitboxes") _showHitboxesAtStart = v == "1";
             if (args[i] == "--spectate") _spectateAt = F();
             if (args[i] == "--pick") _pickAt = F();
+            if (args[i] == "--vista") _vistaAt = F();
         }
         if (_logPath != null) File.WriteAllText(_logPath, $"client {_name} bot '{_bot}'\n");
     }
@@ -55,6 +57,7 @@ public partial class Main
     {
         if (_watchFight) WatchFight(dt);
         if (_spectateAt >= 0 && _clock > _spectateAt && _terrain?.Map != null && _net.Bodies.Count > 0) { _spectateAt = -1; SpectateFight(); }
+        if (_vistaAt >= 0 && _clock > _vistaAt && _terrain?.Map != null) { _vistaAt = -1; Vista(); }
         if (_pickAt >= 0 && _clock > _pickAt && _spectator.Active) { _pickAt = -1; PickNearestRed(); }
         if (_net.Events.Length > 0 && _net.Events[0] != _lastEvent)
         {
@@ -147,6 +150,17 @@ public partial class Main
         eye.Y = _terrain.HeightAt(eye.X, eye.Z) + 30;
         _spectator.Enter(new Transform3D(Basis.Identity, eye).LookingAt(at, Vector3.Up));
         Log($"spectating from ({eye.X:0},{eye.Y:0},{eye.Z:0}) toward #{r.Id}");
+    }
+
+    /// <summary>--vista s: the debug camera high over a corner of the map, looking across it (to judge the relief).</summary>
+    private void Vista()
+    {
+        Vector3 centre = new Vector3(_terrain.Width / 2, 0, _terrain.Depth / 2);
+        centre.Y = _terrain.HeightAt(centre.X, centre.Z);
+        Vector3 eye = new Vector3(_terrain.Width * 0.08f, 0, _terrain.Depth * 0.95f);
+        eye.Y = _terrain.HeightAt(eye.X, eye.Z) + 120;
+        _spectator.Enter(new Transform3D(Basis.Identity, eye).LookingAt(centre, Vector3.Up));
+        Log($"vista from ({eye.X:0},{eye.Y:0},{eye.Z:0})");
     }
 
     /// <summary>--pick s: a left click on the red body nearest the debug camera that is in view.</summary>

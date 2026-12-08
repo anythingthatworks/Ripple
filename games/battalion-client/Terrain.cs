@@ -10,7 +10,8 @@ namespace Battalion;
 /// </summary>
 public partial class Terrain : Node3D
 {
-    public const float LevelHeight = 9f;
+    /// <summary>Metres per elevation level (the server's MapCfg.LevelMeters).</summary>
+    public float LevelHeight { get; private set; } = 9f;
     /// <summary>Grid spacing of the heightfield: a twentieth of a hex (the server's GroundY uses the same grid).</summary>
     public float Cell { get; private set; } = 5f;
     private static readonly Color[] ElevCol =
@@ -38,6 +39,7 @@ public partial class Terrain : Node3D
         Map = map;
         _hm = map.HexMeters;
         Cell = _hm / 20;
+        LevelHeight = map.LevelMeters;
         int n = map.W * map.H;
         _centerH = new float[n];
         for (int t = 0; t < n; t++)
@@ -68,22 +70,46 @@ public partial class Terrain : Node3D
         return _centerH[r * Map.W + c];
     }
 
-    /// <summary>Height blended between hex centres (bilinear over the skewed lattice of centres).</summary>
-    private float SmoothHeight(float x, float z)
+    /// <summary>A hex centre's share of the rolling hills: none on rivers, lakes and bridges, so water stays level.</summary>
+    private float HillWeight(int r, int c)
+    {
+        r = Math.Clamp(r, 0, Map.H - 1);
+        c = Math.Clamp(c, 0, Map.W - 1);
+        return Map.River[r * Map.W + c] ? 0f : 1f;
+    }
+
+    /// <summary>The server's Hills: broad swells from 0 to HillMeters, different on every map.</summary>
+    private float Hills(float x, float z)
+    {
+        if (Map.HillMeters == 0) return 0;
+        double s = Map.Seed * 0.7311;
+        double a = Math.Sin(x / 160.0 + s) * Math.Cos(z / 130.0 - s * 1.3);
+        double b = Math.Sin((x + z) / 290.0 + s * 2.1) * Math.Sin((x - z) / 230.0 + 0.4);
+        double c = Math.Sin(x / 70.0 + z / 90.0 + s * 0.6);
+        double v = a * 0.55 + b * 0.45 + c * 0.15;
+        return (float)(Math.Clamp((v + 1.15) / 2.3, 0, 1) * Map.HillMeters);
+    }
+
+    /// <summary>Height blended between hex centres (smoothstep over the skewed lattice of centres), plus the hills there.</summary>
+    private float SmoothHeight(float x, float z) => SmoothHeight(x, z, out _);
+
+    private float SmoothHeight(float x, float z, out float hills)
     {
         float f = z / (_hm * 0.8660254f);
         int r0 = (int)Math.Floor(f);
         float t = f - r0;
-        float RowH(int r)
+        (float H, float W) RowH(int r)
         {
             float xr = x / _hm - 0.5f * (((r % 2) + 2) % 2);
             int c = (int)Math.Floor(xr);
             float fa = xr - c;
             fa = fa * fa * (3 - 2 * fa);
-            return Mathf.Lerp(CenterH(r, c), CenterH(r, c + 1), fa);
+            return (Mathf.Lerp(CenterH(r, c), CenterH(r, c + 1), fa), Mathf.Lerp(HillWeight(r, c), HillWeight(r, c + 1), fa));
         }
         t = t * t * (3 - 2 * t);
-        float h = Mathf.Lerp(RowH(r0), RowH(r0 + 1), t);
+        (float H, float W) low = RowH(r0), high = RowH(r0 + 1);
+        hills = Mathf.Lerp(low.W, high.W, t) * Hills(x, z);
+        float h = Mathf.Lerp(low.H, high.H, t) + hills;
         if (_roadCell != null)
         {
             int i = (int)(x / Cell), j = (int)(z / Cell);
@@ -167,6 +193,8 @@ public partial class Terrain : Node3D
     private Color GroundColor(int i, int j, float h)
     {
         float x = i * Cell, z = j * Cell;
+        SmoothHeight(x, z, out float hills);
+        h -= hills; // coloured by elevation level, not by the swells over it
         int t = HexAt(x, z);
         Color c = ElevCol[Math.Clamp((int)Math.Round(Math.Max(0, h) / LevelHeight), 0, 4)];
         if (Map.Forest[t]) c = c.Lerp(new Color(0.2f, 0.36f, 0.18f), 0.6f);

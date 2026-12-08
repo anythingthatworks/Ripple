@@ -975,11 +975,13 @@ function planView(degree, { layout = true } = {}) {
   // are all drawn, wherever its neighbours sit: they are placed for the selection, so a pin's connections often run
   // within a column or back to the left (through the return trays).
   const pinFlows = around.map(([, fromPin]) => fromPin);
-  // Reads are shown between nodes already in view, never followed.
+  // Reads are shown between nodes already in view, never followed, and only on one side of the selection: a line from
+  // something upstream straight to something downstream does not run through the selection, so it is not drawn.
+  const bypasses = (l) => degrees.get(l.from) < 0 && degrees.get(l.to) > 0;
   const links = model.links.filter((l) => whole || visible.has(l.from) && visible.has(l.to)
     && ((center && columnOf.get(l.to) === columnOf.get(l.from) + 1 && isDegreeStep(degrees, l, degree))
       || pinFlows.some((f) => isDegreeStep(f, l, degree))
-      || (l.kind === 'read' && columnOf.get(l.to) > columnOf.get(l.from))));
+      || (l.kind === 'read' && columnOf.get(l.to) > columnOf.get(l.from) && !bypasses(l))));
   // Connections leading out of view: counted per node and side, drawn as short stubs.
   const hiddenOut = new Map();
   const hiddenIn = new Map();

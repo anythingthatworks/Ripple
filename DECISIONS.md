@@ -1127,3 +1127,7 @@ reads `BlackHole.Count`) shows it once, on the right, like any variable it both 
 - **Ribbon ports.** A block's lines enter and leave side by side, 5 px apart, in a band at its middle, and fan out once
   clear of it; a block grows only when that band outgrows it. The `=` / `+` merge marks are gone: a write that adds
   (`+=`) is a dotted line, a write that sets is solid (dashes already mean "next frame").
+- **Only lines through the selection.** A read from something upstream of the selection straight to something
+  downstream of it is no longer drawn: it does not run through what is being inspected. (Steps of the degree count
+  already ran through it; only these reads did not. On battalion at 2 degrees this removes 57 lines around
+  EconomyTick, 10 around Strength.)

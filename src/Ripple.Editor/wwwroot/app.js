@@ -563,13 +563,50 @@ const WHOLE_GRAPH = 1000;
 const MORE_PORT = '$more';
 
 /**
- * Height of a port on one side of a node. Ports sit PORT_GAP apart in a band centered on the node, so the lines on one
- * side enter or leave side by side, like ribbon cable, and fan out once clear of it.
+ * Height of a port on one side of a node. The lines on one side enter or leave exactly side by side, each as wide as it
+ * is drawn and touching its neighbors, like ribbon cable, in a band centered on the node; they fan out once clear of it.
+ * The widths match app.css: lines that cause a run (triggers, writes, definitions) HEAVY_W, reads READ_W.
  */
-const PORT_GAP = 5;
-const portY = (n, list, port) => (list.includes(port) ? n.y + (list.indexOf(port) - (list.length - 1) / 2) * PORT_GAP : n.y);
-/** How tall the band of ports on one side of a node is, with room for the lines' width. */
-const portBand = (n, side) => Math.max(0, (side === 'out' ? n.outs : n.ins).length - 1) * PORT_GAP + 4;
+const HEAVY_W = 2.8, READ_W = 1;
+const MORE_W = 1; // the stub for connections out of view
+/** Each port's width on one side of a node, in its order: the widest line through it. */
+const portWidths = (n, list) => list.map((p) => (list === n.outs ? n.outW : n.inW)?.get(p) ?? MORE_W);
+const portY = (n, list, port) => {
+  const i = list.indexOf(port);
+  if (i < 0) return n.y;
+  const ws = portWidths(n, list);
+  const total = ws.reduce((s, w) => s + w, 0);
+  return n.y - total / 2 + ws.slice(0, i).reduce((s, w) => s + w, 0) + ws[i] / 2;
+};
+/** How tall the band of ports on one side of a node is, with a little room either side. */
+const portBand = (n, side) => portWidths(n, side === 'out' ? n.outs : n.ins).reduce((s, w) => s + w, 0) + 2;
+
+/**
+ * Moves each column, as one piece, level with what it connects to: working outward from the selection, a column is
+ * centered on the blocks it links to in the next column in. Columns otherwise keep the heights of the whole-program
+ * layout, which can put a second-degree column hundreds of pixels above or below the selection.
+ */
+function alignColumns(nodes, links, centerKey) {
+  const center = nodes.get(centerKey);
+  if (!center) return;
+  const columns = [];
+  for (const n of nodes.values()) (columns[n.col] ??= []).push(n);
+  const avg = (ys) => ys.reduce((s, y) => s + y, 0) / ys.length;
+  const outward = columns.map((_, k) => k).filter((k) => columns[k] && k !== center.col)
+    .sort((a, b) => Math.abs(a - center.col) - Math.abs(b - center.col));
+  for (const k of outward) {
+    const inner = k < center.col ? k + 1 : k - 1;
+    const ys = [];
+    for (const l of links) {
+      const a = nodes.get(l.from), b = nodes.get(l.to);
+      if (!a || !b) continue;
+      if (a.col === k && b.col === inner) ys.push(b.y);
+      if (b.col === k && a.col === inner) ys.push(a.y);
+    }
+    const shift = (ys.length ? avg(ys) : center.y) - avg(columns[k].map((n) => n.y));
+    for (const n of columns[k]) n.y += shift;
+  }
+}
 
 const NODE_GAP = 26; // vertical space between blocks in a column
 
@@ -856,7 +893,7 @@ const layoutBudget = (nodes) => (nodes.size > 30 ? 600 : 180);
  * Orders every column by the rules (D106) and routes the lines; returns what the camera must frame. Each candidate is
  * routed and scored on the real lines: crossings, then the trigger rule, then the change-rate rank.
  */
-function arrangeColumns(nodes, links) {
+function arrangeColumns(nodes, links, center) {
   const started = performance.now();
   const budget = layoutBudget(nodes);
   for (const n of nodes.values()) n.rate = changeRate(n);
@@ -915,6 +952,7 @@ function arrangeColumns(nodes, links) {
   }
   restore(bestYs);
   staggerColumns(nodes); // the order is chosen on single columns; crowded ones then split into two
+  alignColumns(nodes, links, center); // then each column moves level with the selection
   const final = evaluate();
   S.layoutScore = { crossings: final.crossings, triggerViolations: final.triggers, rankInversions: final.rank, ms: Math.round(performance.now() - started) };
   return final.extents;
@@ -1012,11 +1050,14 @@ function planView(degree, { layout = true } = {}) {
     if (hiddenOut.has(key)) n.outs.push(MORE_PORT);
     if (hiddenIn.has(key)) n.ins.push(MORE_PORT);
   }
+  // Each port is as wide as the widest line through it (see portY).
+  for (const n of nodes.values()) { n.inW = new Map(); n.outW = new Map(); }
+  const widen = (m, port, l) => m.set(port, Math.max(m.get(port) ?? 0, l.kind === 'read' ? READ_W : HEAVY_W));
+  for (const l of links) { widen(nodes.get(l.from).outW, l.outPort, l); widen(nodes.get(l.to).inW, l.inPort, l); }
   for (const n of nodes.values()) {
-    const most = Math.max(n.ins.length, n.outs.length);
-    // Ports are a tight band (PORT_GAP apart); a block grows only when its band outgrows it, ellipses a little more for
-    // the curve.
-    const band = Math.max(0, most - 1) * PORT_GAP;
+    // Ports are a band of touching lines; a block grows only when its band outgrows it, ellipses a little more for the
+    // curve.
+    const band = Math.max(portBand(n, 'in'), portBand(n, 'out'));
     if (n.type === 'junction') n.h = Math.max(n.h, band + 12);
     else n.h = Math.max(n.h, band + (isEllipse(n) ? 26 : 18));
   }
@@ -1026,7 +1067,7 @@ function planView(degree, { layout = true } = {}) {
   const shift = Math.max(0, ...[...columnOf.values()].map((c) => -c));
   for (const n of nodes.values()) Object.assign(n, { col: columnOf.get(n.key) + shift, y: columns.y.get(n.key) });
   if (!layout) return { degree, nodes, links, canGrow, missingPins, unshownPins, center };
-  const extents = arrangeColumns(nodes, links);
+  const extents = arrangeColumns(nodes, links, center);
   const view = readableView([...nodes.values(), ...extents], nodes.get(center));
   return { degree, columns: new Set(columnOf.values()).size, mode: model.mode, center, adj, nodes, links, hiddenOut, hiddenIn, view, canGrow, missingPins, unshownPins };
 }
@@ -1294,6 +1335,25 @@ function simplifyPolyline(pts) {
 }
 
 
+/** The polyline with `cut` taken off each end (null if nothing is left). */
+function trimEnds(pts, cut) {
+  const along = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+  const trim = (list) => {
+    const out = [...list];
+    let left = cut;
+    while (out.length > 1) {
+      const len = Math.hypot(out[1][0] - out[0][0], out[1][1] - out[0][1]);
+      if (len > left) { out[0] = along(out[0], out[1], left / len); return out; }
+      left -= len;
+      out.shift();
+    }
+    return null;
+  };
+  const front = trim(pts);
+  const both = front && trim(front.reverse());
+  return both && both.length > 1 ? both.reverse() : null;
+}
+
 /** The same corners, rounded. */
 function roundedPath(pts, radius = 7) {
   let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
@@ -1423,7 +1483,10 @@ function drawView(plan, options = {}) {
     const a = nodes.get(l.from);
     // Routed by routeCables; every line has rounded corners.
     const d = roundedPath(l.points);
-    $('edges').append(svgEl('path', { class: 'link-casing', d }));
+    // The casing stops short of both ends: where lines meet a block they touch side by side, and a casing there would
+    // paint over the neighbors.
+    const cased = trimEnds(l.points, CHANNEL_PAD);
+    if (cased) $('edges').append(svgEl('path', { class: 'link-casing', d: roundedPath(cased) }));
     const path = svgEl('path', { class: `edge link ${l.kind} ${focused(l) ? 'focus' : 'context'}`, d });
     path.dataset.tone = l.tone;
     path.style.setProperty('--c', `var(--${l.tone})`);

@@ -1124,10 +1124,15 @@ reads `BlackHole.Count`) shows it once, on the right, like any variable it both 
   not its whole height: the column takes about half the height. Sub-columns sit 12 px apart; columns stay at least 24 (cables 5 apart, 10 from the blocks).
   The order (D106) is chosen on single columns, then split. A third sub-column was considered and left out: every
   block's band must stay clear of its neighbors in all the other sub-columns, so it adds width without saving height.
-- **Ribbon ports.** A block's lines enter and leave side by side, 5 px apart, in a band at its middle, and fan out once
+- **Ribbon ports.** A block's lines enter and leave touching, each port as wide as its line (2.8 px for a cause, 1 for a
+  read; the widths no longer change with focus), in a band at its middle, and fan out once
   clear of it; a block grows only when that band outgrows it. The `=` / `+` merge marks are gone: a write that adds
   (`+=`) is a dotted line, a write that sets is solid (dashes already mean "next frame").
 - **Only lines through the selection.** A read from something upstream of the selection straight to something
   downstream of it is no longer drawn: it does not run through what is being inspected. (Steps of the degree count
   already ran through it; only these reads did not. On battalion at 2 degrees this removes 57 lines around
   EconomyTick, 10 around Strength.)
+- **Columns level with the selection.** Columns used to keep their heights from the whole-program layout, which put
+  Supply's second-degree columns up to 650 px above or below it. Working outward from the selection, each column now
+  moves as one piece to center on what it links to in the next column in (its order is kept). Line casings stop short
+  of both ends, so touching lines are not painted over where they meet a block.

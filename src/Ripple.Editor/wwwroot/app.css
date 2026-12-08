@@ -399,18 +399,12 @@ body.show-variables .vars-hidden, body.show-functions .fns-hidden { display: non
 .legend div.vars-hidden, .legend div.fns-hidden { grid-column: span 2; }
 .spacer { flex: 1; }
 
-.link { stroke: var(--c, var(--edge-strong)); stroke-opacity: .45; stroke-width: 1.15; }
-/* REACTIONS_SPEC 8.2: heavy means causes (a trigger, a definition reading a variable, a write), thin means uses (a read,
-   the value at the start of the instant), dashed means next frame, dotted means a write that adds. The widths do not
-   change with focus: where lines meet a block they touch side by side, and app.js spaces them by these widths
-   (HEAVY_W, READ_W). */
-.link.trigger, .link.defines, .link.write, .link.next { stroke-width: 2.8; }
-.link.read { stroke-width: 1; }
-.link.focus.trigger, .link.focus.defines, .link.focus.write, .link.focus.next { stroke-width: 2.8; }
-.link.focus.read { stroke-width: 1; }
+.link { stroke: var(--c, var(--edge-strong)); stroke-opacity: .45; stroke-width: 2; }
+/* Every line is 2 px (LINE_W in app.js): lines that run together touch, like ribbon cable. What a line means is in
+   where it meets a block (causes above reads), dashed means next frame, dotted means a write that adds. */
 .link.deferred, .link.next { stroke-dasharray: 7 5; stroke-linecap: butt; }
 .link.adds { stroke-dasharray: 0.1 4; stroke-linecap: round; } /* a write that adds (+=): dotted */
-.link.hl { stroke: var(--focus) !important; stroke-width: 2.2px !important; opacity: 1; }
+.link.hl { stroke: var(--focus) !important; stroke-width: 2px !important; opacity: 1; }
 .link-hit { fill: none; stroke: transparent; stroke-width: 9; cursor: pointer; pointer-events: stroke; }
 .edge.stub { stroke: var(--edge-strong); stroke-dasharray: 2 2; }
 .node.junction .shape { fill: var(--node-fill); stroke: var(--node-stroke-strong); stroke-width: 1.5; }
@@ -419,11 +413,10 @@ body.show-variables .vars-hidden, body.show-functions .fns-hidden { display: non
 .node.junction:hover .junction-label, .node.junction.inspected .junction-label { fill: var(--text); }
 .link.hl, .link.selected, .link.added, .link.frame-read, .link.frame-write, .link.focus-read, .link.focus-write { stroke-opacity: 1; }
 
-/* Readability: each line runs on a casing in the background color, so a crossing line is cut clear of the one
-   beneath; lines that do not touch the inspected node are faded context. */
-.link-casing { fill: none; stroke: var(--bg); stroke-width: 5; stroke-linejoin: round; pointer-events: none; }
+/* Lines that do not touch the inspected node are faded context. Highlights change color, never width (lines touch). */
+.link.write, .link.selected, .link.added, .link.frame-read, .link.frame-write, .link.focus-read, .link.focus-write { stroke-width: 2; }
 .link.context { stroke: var(--edge-strong); stroke-opacity: .28; }
-.link.focus { stroke-opacity: .85; stroke-width: 1.6; }
+.link.focus { stroke-opacity: .85; }
 .link.hl, .link.selected, .link.added, .link.frame-read, .link.frame-write { stroke-opacity: 1 !important; }
 
 /* Pins: pinned nodes stay on screen. */

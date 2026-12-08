@@ -563,23 +563,14 @@ const WHOLE_GRAPH = 1000;
 const MORE_PORT = '$more';
 
 /**
- * Height of a port on one side of a node. The lines on one side enter or leave exactly side by side, each as wide as it
- * is drawn and touching its neighbors, like ribbon cable, in a band centered on the node; they fan out once clear of it.
- * The widths match app.css: lines that cause a run (triggers, writes, definitions) HEAVY_W, reads READ_W.
+ * Height of a port on one side of a node. Every line is LINE_W wide (app.css), and the lines on one side enter or leave
+ * exactly side by side, touching, like ribbon cable, in a band centered on the node; they fan out once clear of it.
+ * Lines that cause a run (triggers, writes, definitions) sit above lines that only read (orderPorts).
  */
-const HEAVY_W = 2.8, READ_W = 1;
-const MORE_W = 1; // the stub for connections out of view
-/** Each port's width on one side of a node, in its order: the widest line through it. */
-const portWidths = (n, list) => list.map((p) => (list === n.outs ? n.outW : n.inW)?.get(p) ?? MORE_W);
-const portY = (n, list, port) => {
-  const i = list.indexOf(port);
-  if (i < 0) return n.y;
-  const ws = portWidths(n, list);
-  const total = ws.reduce((s, w) => s + w, 0);
-  return n.y - total / 2 + ws.slice(0, i).reduce((s, w) => s + w, 0) + ws[i] / 2;
-};
+const LINE_W = 2;
+const portY = (n, list, port) => (list.includes(port) ? n.y + (list.indexOf(port) - (list.length - 1) / 2) * LINE_W : n.y);
 /** How tall the band of ports on one side of a node is, with a little room either side. */
-const portBand = (n, side) => portWidths(n, side === 'out' ? n.outs : n.ins).reduce((s, w) => s + w, 0) + 2;
+const portBand = (n, side) => (side === 'out' ? n.outs : n.ins).length * LINE_W + 2;
 
 /**
  * Moves each column, as one piece, level with what it connects to: working outward from the selection, a column is
@@ -836,7 +827,11 @@ function pullLayout(nodes, links) {
   }
 }
 
-/** Orders each block's ports by the height of what they connect to, to reduce crossings; a trigger enters on top (D102). */
+/**
+ * Orders each block's ports. On both sides, lines that cause a run (a trigger, a write, a definition) are above lines
+ * that only read, so width no longer has to tell them apart; a trigger enters at the very top (D102). Within each, by
+ * the height of what they connect to, to reduce crossings.
+ */
 function orderPorts(nodes, links) {
   const avg = (xs) => xs.reduce((s, x) => s + x, 0) / (xs.length || 1);
   for (const n of nodes.values()) {
@@ -844,11 +839,15 @@ function orderPorts(nodes, links) {
     const inY = (p) => avg(links.filter((l) => l.to === n.key && l.inPort === p).map((l) => nodes.get(l.from).y));
     // Connections out of view take the top port on their side, below a reaction's trigger (D102).
     const more = (p) => (p === MORE_PORT ? -Infinity : 0);
-    // A variable's right side: what it triggers on top, what only reads it below (7.2).
-    const readOnly = (p) => (links.some((l) => l.from === n.key && l.outPort === p && l.kind !== 'read') ? 0 : 1);
-    n.outs.sort((a, b) => more(a) - more(b) || readOnly(a) - readOnly(b) || outY(a) - outY(b) || a.localeCompare(b));
-    const trigger = (p) => (links.some((l) => l.to === n.key && l.inPort === p && (l.kind === 'trigger' || l.kind === 'next')) ? 0 : 1);
-    n.ins.sort((a, b) => trigger(a) - trigger(b) || more(a) - more(b) || inY(a) - inY(b) || a.localeCompare(b));
+    // Out: what it triggers or writes on top, what only reads it below (7.2).
+    const readOut = (p) => (links.some((l) => l.from === n.key && l.outPort === p && l.kind !== 'read') ? 0 : 1);
+    n.outs.sort((a, b) => more(a) - more(b) || readOut(a) - readOut(b) || outY(a) - outY(b) || a.localeCompare(b));
+    // In: the trigger first, then the other causes, then reads.
+    const rank = (p) => {
+      const kinds = links.filter((l) => l.to === n.key && l.inPort === p).map((l) => l.kind);
+      return kinds.some((k) => k === 'trigger' || k === 'next') ? 0 : kinds.some((k) => k !== 'read') ? 1 : 2;
+    };
+    n.ins.sort((a, b) => Math.min(rank(a), 1) - Math.min(rank(b), 1) || more(a) - more(b) || rank(a) - rank(b) || inY(a) - inY(b) || a.localeCompare(b));
   }
 }
 
@@ -1050,10 +1049,6 @@ function planView(degree, { layout = true } = {}) {
     if (hiddenOut.has(key)) n.outs.push(MORE_PORT);
     if (hiddenIn.has(key)) n.ins.push(MORE_PORT);
   }
-  // Each port is as wide as the widest line through it (see portY).
-  for (const n of nodes.values()) { n.inW = new Map(); n.outW = new Map(); }
-  const widen = (m, port, l) => m.set(port, Math.max(m.get(port) ?? 0, l.kind === 'read' ? READ_W : HEAVY_W));
-  for (const l of links) { widen(nodes.get(l.from).outW, l.outPort, l); widen(nodes.get(l.to).inW, l.inPort, l); }
   for (const n of nodes.values()) {
     // Ports are a band of touching lines; a block grows only when its band outgrows it, ellipses a little more for the
     // curve.
@@ -1079,7 +1074,7 @@ function planView(degree, { layout = true } = {}) {
 // Lines that run right to left return through a tray above or below the blocks (shortest runs innermost, so returns
 // nest instead of crossing). Channels widen to fit their cables.
 
-const TRACK = 5;          // spacing between parallel cables
+const TRACK = LINE_W;     // spacing between cables running together (vertical runs, lanes, trays): touching
 const CHANNEL_PAD = 10;   // room between a column of blocks and its nearest cable
 const MIN_CHANNEL = 24;   // the narrowest gap between two columns, twice SUB_GAP
 const TRAY_GAP = 22;      // distance from the blocks to the innermost return cable
@@ -1183,7 +1178,7 @@ function routeCables(nodes, links) {
     const ends = [net.y1, ...net.links.filter((l) => !l.tray).map((l) => l.y2)].sort((a, b) => a - b);
     const want = ends[Math.floor(ends.length / 2)];
     let best = want, bestCost = Infinity;
-    for (let step = 0; step < 400; step++) {
+    for (let step = 0; step < 1600; step++) {
       // Every height further out costs at least its distance: once that reaches the best, nothing further can beat it.
       if (Math.ceil(step / 2) * TRACK * 0.05 >= bestCost) break;
       const y = want + Math.ceil(step / 2) * TRACK * (step % 2 ? -1 : 1);
@@ -1335,25 +1330,6 @@ function simplifyPolyline(pts) {
 }
 
 
-/** The polyline with `cut` taken off each end (null if nothing is left). */
-function trimEnds(pts, cut) {
-  const along = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
-  const trim = (list) => {
-    const out = [...list];
-    let left = cut;
-    while (out.length > 1) {
-      const len = Math.hypot(out[1][0] - out[0][0], out[1][1] - out[0][1]);
-      if (len > left) { out[0] = along(out[0], out[1], left / len); return out; }
-      left -= len;
-      out.shift();
-    }
-    return null;
-  };
-  const front = trim(pts);
-  const both = front && trim(front.reverse());
-  return both && both.length > 1 ? both.reverse() : null;
-}
-
 /** The same corners, rounded. */
 function roundedPath(pts, radius = 7) {
   let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
@@ -1476,17 +1452,14 @@ function drawView(plan, options = {}) {
 
   // ---- lines
   const groups = new Map(); // group -> paths, for hover highlighting
-  // Lines touching the inspected node are drawn last and at full strength; the rest are context, faded. Each line
-  // sits on a casing in the background color, so where lines cross, the upper one is cut clear of the lower.
+  // Lines touching the inspected node are drawn last and at full strength; the rest are context, faded. Lines run
+  // touching wherever they run together (ports and channels), so they have no casing: one would paint over its
+  // neighbors.
   const focused = (l) => l.from === plan.center || l.to === plan.center;
   [...links].sort((p, q) => focused(p) - focused(q)).forEach((l) => {
     const a = nodes.get(l.from);
     // Routed by routeCables; every line has rounded corners.
     const d = roundedPath(l.points);
-    // The casing stops short of both ends: where lines meet a block they touch side by side, and a casing there would
-    // paint over the neighbors.
-    const cased = trimEnds(l.points, CHANNEL_PAD);
-    if (cased) $('edges').append(svgEl('path', { class: 'link-casing', d: roundedPath(cased) }));
     const path = svgEl('path', { class: `edge link ${l.kind} ${focused(l) ? 'focus' : 'context'}`, d });
     path.dataset.tone = l.tone;
     path.style.setProperty('--c', `var(--${l.tone})`);

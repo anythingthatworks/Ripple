@@ -1136,3 +1136,8 @@ reads `BlackHole.Count`) shows it once, on the right, like any variable it both 
   Supply's second-degree columns up to 650 px above or below it. Working outward from the selection, each column now
   moves as one piece to center on what it links to in the next column in (its order is kept). Line casings stop short
   of both ends, so touching lines are not painted over where they meet a block.
+- **One width; causes above reads.** Every line is 2 px. Width no longer tells a cause (trigger, write, definition)
+  from a read: where lines meet a block, causes enter and leave above reads (a trigger at the very top, D102). Lines
+  touch wherever they run together, not only at ports: vertical runs in the channels, lanes passing a column and the
+  return trays are all one line-width apart (`TRACK = LINE_W`). Casings are gone, since one would paint over its
+  touching neighbors; highlights change color, never width.

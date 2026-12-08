@@ -261,7 +261,8 @@ public sealed class NetClient : INetEventListener
     private void ReadTables(JsonElement root)
     {
         var t = root.GetProperty("tables");
-        if (t.TryGetProperty("NetBody", out var bodies))
+        // the server's Placed: every body's slide over this tick (From → To, FromYaw → Yaw)
+        if (t.TryGetProperty("Placed", out var bodies))
         {
             var seen = new HashSet<int>();
             foreach (var p in bodies.EnumerateObject())
@@ -270,9 +271,10 @@ public sealed class NetClient : INetEventListener
                 seen.Add(id);
                 if (!Bodies.TryGetValue(id, out var b)) Bodies[id] = b = new BodyView { Id = id };
                 var v = p.Value;
-                b.Kind = S(v, "Kind"); b.Side = I(v, "Side"); b.X = F(v, "X"); b.Z = F(v, "Z"); b.Yaw = F(v, "Yaw");
+                b.Kind = S(v, "Kind"); b.Side = I(v, "Side"); b.Yaw = F(v, "Yaw"); b.FromYaw = F(v, "FromYaw");
                 b.Alive = B(v, "Alive"); b.Platoon = I(v, "Platoon"); b.Pose = I(v, "Pose");
-                b.FromX = v.TryGetProperty("FromX", out _) ? F(v, "FromX") : b.X; b.FromZ = v.TryGetProperty("FromZ", out _) ? F(v, "FromZ") : b.Z; b.FromYaw = v.TryGetProperty("FromYaw", out _) ? F(v, "FromYaw") : b.Yaw;
+                if (v.TryGetProperty("To", out var to)) { b.X = F(to, "X"); b.Z = F(to, "Z"); }
+                if (v.TryGetProperty("From", out var from)) { b.FromX = F(from, "X"); b.FromZ = F(from, "Z"); }
             }
             foreach (var id in new List<int>(Bodies.Keys)) if (!seen.Contains(id)) Bodies.Remove(id);
         }

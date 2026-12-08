@@ -97,7 +97,7 @@ The phases work on a `World` view built from the components (`Units`, `Battle`) 
 - **what it is doing:** look at its `Plan` (kind, node, why).
 
 The `[Output]` variables are replicated to clients:
-- tables `NetBody`, `NetUnit`, `NetPlayer` and `NetVehicle`;
+- tables `Placed` (every body, which rounds also hit), `NetUnit`, `NetPlayer` and `NetVehicle`;
 - globals `NetMap`, `NetOwner`, `NetStatus` and `NetFx`.
 
 Clients arrive in the `[Input] ImmutableArray<NetClient> Clients` (the server's own `NetClient` and `ClientAction` records); the

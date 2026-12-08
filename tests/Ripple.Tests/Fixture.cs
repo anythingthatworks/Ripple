@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Ripple.Compiler;
 using Ripple.Core;
 
 namespace Ripple.Tests;
@@ -13,18 +14,18 @@ public static class Fixture
     /// </summary>
     public static ProgramSource Source(params string[] fragments)
     {
-        var names = new List<string>();
-        foreach (var f in fragments)
+        List<string> names = new List<string>();
+        foreach (string f in fragments)
         {
-            var name = NameOf(f);
+            string name = NameOf(f);
             while (names.Contains(name)) name += "_";
             names.Add(name);
         }
-        var first = Analyzer.Analyze(ProgramSource.FromFragments(names.Zip(fragments, KeyValuePair.Create)));
-        var renamed = new List<string>();
-        foreach (var name in names)
+        ProgramAnalysis first = Analyzer.Analyze(ProgramSource.FromFragments(names.Zip(fragments, KeyValuePair.Create)));
+        List<string> renamed = new List<string>();
+        foreach (string name in names)
         {
-            var expected = first.ExpectedFragmentNames.GetValueOrDefault(name, name);
+            string expected = first.ExpectedFragmentNames.GetValueOrDefault(name, name);
             renamed.Add(renamed.Contains(expected) || names.Contains(expected) && expected != name ? name : expected);
         }
         return ProgramSource.FromFragments(renamed.Zip(fragments, KeyValuePair.Create));
@@ -34,8 +35,8 @@ public static class Fixture
 
     public static string NameOf(string fragment)
     {
-        var tree = CSharpSyntaxTree.ParseText(Analyzer.WrapperPrefix + fragment + Analyzer.WrapperSuffix);
-        var wrapper = tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>().First();
+        Microsoft.CodeAnalysis.SyntaxTree tree = CSharpSyntaxTree.ParseText(Analyzer.WrapperPrefix + fragment + Analyzer.WrapperSuffix);
+        ClassDeclarationSyntax wrapper = tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>().First();
         return wrapper.Members.FirstOrDefault() switch
         {
             FieldDeclarationSyntax f => f.Declaration.Variables[0].Identifier.Text,
@@ -57,7 +58,7 @@ public static class Fixture
 
     public static RippleDiagnostic AssertDiagnostic(this ProgramAnalysis a, string code, string? fragment = null)
     {
-        var match = a.Diagnostics.FirstOrDefault(d => d.Code == code && (fragment is null || d.Fragment == fragment));
+        RippleDiagnostic? match = a.Diagnostics.FirstOrDefault(d => d.Code == code && (fragment is null || d.Fragment == fragment));
         Assert.True(match is not null, $"Expected {code}{(fragment is null ? "" : " in " + fragment)} but got:\n" + string.Join("\n", a.Diagnostics));
         return match!;
     }
@@ -67,7 +68,7 @@ public static class Fixture
 
     public static void AssertEdges(this ProgramAnalysis a, string listener, string[]? reads = null, string[]? writes = null)
     {
-        var l = a.Listeners[listener];
+        ListenerDecl l = a.Listeners[listener];
         if (reads is not null) Assert.Equal(reads.OrderBy(x => x, StringComparer.Ordinal), l.Reads);
         if (writes is not null) Assert.Equal(writes.OrderBy(x => x, StringComparer.Ordinal), l.Writes);
     }
@@ -78,7 +79,7 @@ public static class Run
 {
     public static Ripple.Compiler.CompiledProgram Compile(params string[] fragments)
     {
-        var result = Ripple.Compiler.ProgramCompiler.Compile(Fixture.Source(fragments));
+        CompileResult result = Ripple.Compiler.ProgramCompiler.Compile(Fixture.Source(fragments));
         Assert.True(result.Success, "Compilation failed:\n" + string.Join("\n", result.Diagnostics));
         return result.Program!;
     }
@@ -93,6 +94,6 @@ public static class Run
 
     public static void Frames(this Ripple.Runtime.RippleRuntime rt, int count)
     {
-        for (var i = 0; i < count; i++) rt.Frame();
+        for (int i = 0; i < count; i++) rt.Frame();
     }
 }

@@ -49,39 +49,39 @@ public sealed class Mangler
     /// <summary>Plans the internal names for a program: fragment name → its text. The order of names numbers the fragments.</summary>
     public static Mangler Plan(IEnumerable<KeyValuePair<string, string>> fragments)
     {
-        var list = fragments.OrderBy(f => f.Key, StringComparer.Ordinal).ToList();
-        var members = list.Select(f => (f.Key, Member: Member(f.Value))).ToList();
+        List<KeyValuePair<string, string>> list = fragments.OrderBy(f => f.Key, StringComparer.Ordinal).ToList();
+        List<(string Key, MemberDeclarationSyntax? Member)> members = list.Select(f => (f.Key, Member: Member(f.Value))).ToList();
 
         // Additive globals: Screen, a name with a property definition and other parts, or any name defined more than once.
-        var shapes = members.Select(x => x.Member switch
+        List<string> shapes = members.Select(x => x.Member switch
         {
             PropertyDeclarationSyntax p when IsDefinitionProperty(p) => p.Identifier.Text,
             MethodDeclarationSyntax m when !IsVoid(m) && m.ParameterList.Parameters.Count > 0 &&
                                            m.ParameterList.Parameters.All(p => p.Modifiers.Count == 1 && p.Modifiers[0].IsKind(SyntaxKind.InKeyword)) => m.Identifier.Text,
             _ => null,
         }).OfType<string>().ToList();
-        var additive = shapes.GroupBy(n => n).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+        HashSet<string> additive = shapes.GroupBy(n => n).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
         additive.Add("Screen");
 
         // Per-entity variables: components, then (to a fixed point) per-entity definitions over them.
-        var perEntity = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (_, m) in members)
+        HashSet<string> perEntity = new HashSet<string>(StringComparer.Ordinal);
+        foreach ((string _, MemberDeclarationSyntax? m) in members)
             if (m is FieldDeclarationSyntax { Declaration.Type: GenericNameSyntax { Identifier.Text: "Component" } } f && f.Declaration.Variables.Count == 1)
                 perEntity.Add(f.Declaration.Variables[0].Identifier.Text);
-        for (var changed = true; changed;)
+        for (bool changed = true; changed;)
         {
             changed = false;
-            foreach (var (_, m) in members)
+            foreach ((string _, MemberDeclarationSyntax? m) in members)
                 if (m is MethodDeclarationSyntax method && !additive.Contains(method.Identifier.Text) && IsPerEntityShape(method, perEntity) && perEntity.Add(method.Identifier.Text))
                     changed = true;
         }
 
 
-        var mangler = new Mangler();
-        for (var i = 0; i < members.Count; i++)
+        Mangler mangler = new Mangler();
+        for (int i = 0; i < members.Count; i++)
         {
-            var (fragment, member) = members[i];
-            var shaped = member switch
+            (string? fragment, MemberDeclarationSyntax? member) = members[i];
+            ShapedDeclaration shaped = member switch
             {
                 MethodDeclarationSyntax { Identifier.Text: "On" } m when IsVoid(m) =>
                     new ShapedDeclaration(fragment, DeclarationShape.Reaction, "On", null, [], Mangle("On", i), Start(m.Identifier)),
@@ -102,7 +102,7 @@ public sealed class Mangler
     /// <summary>A fragment's text with its declaration's identifier replaced by the internal name (same length).</summary>
     public string Apply(string fragment, string text)
     {
-        if (!_byFragment.TryGetValue(fragment, out var d) || d.Mangled is null || d.IdentifierStart < 0) return text;
+        if (!_byFragment.TryGetValue(fragment, out ShapedDeclaration? d) || d.Mangled is null || d.IdentifierStart < 0) return text;
         if (d.IdentifierStart + d.Name.Length > text.Length || text.Substring(d.IdentifierStart, d.Name.Length) != d.Name) return text;
         return string.Concat(text.AsSpan(0, d.IdentifierStart), d.Mangled, text.AsSpan(d.IdentifierStart + d.Name.Length));
     }
@@ -111,8 +111,8 @@ public sealed class Mangler
     public string Unmangle(string text)
     {
         if (_original.Count == 0 || !text.Any(c => c >= First && c < First + 20000)) return text;
-        var sb = new StringBuilder(text);
-        foreach (var (mangled, original) in _original.OrderByDescending(m => m.Key.Length)) sb.Replace(mangled, original);
+        StringBuilder sb = new StringBuilder(text);
+        foreach ((string? mangled, string? original) in _original.OrderByDescending(m => m.Key.Length)) sb.Replace(mangled, original);
         return sb.ToString();
     }
 
@@ -122,13 +122,13 @@ public sealed class Mangler
     /// </summary>
     public string DeclarationsTree(IEnumerable<string> stateNames)
     {
-        var state = stateNames.ToHashSet(StringComparer.Ordinal);
-        var sb = new StringBuilder("partial class RippleProgram\n{\n");
-        foreach (var group in _byFragment.Values.Where(d => d.Shape is not (DeclarationShape.Other or DeclarationShape.Reaction))
+        HashSet<string> state = stateNames.ToHashSet(StringComparer.Ordinal);
+        StringBuilder sb = new StringBuilder("partial class RippleProgram\n{\n");
+        foreach (IGrouping<string, ShapedDeclaration>? group in _byFragment.Values.Where(d => d.Shape is not (DeclarationShape.Other or DeclarationShape.Reaction))
                      .GroupBy(d => d.Name).OrderBy(g => g.Key, StringComparer.Ordinal))
         {
             if (group.Key == "Screen" || state.Contains(group.Key)) continue;
-            var first = group.First();
+            ShapedDeclaration first = group.First();
             sb.AppendLine(first.Shape == DeclarationShape.PerEntityDefinition
                 ? $"    private Component<{first.Type}> {group.Key};"
                 : $"    private {first.Type} {group.Key};");
@@ -143,7 +143,7 @@ public sealed class Mangler
 
     private static MemberDeclarationSyntax? Member(string text)
     {
-        var members = CSharpSyntaxTree.ParseText(Analyzer.WrapperPrefix + text + Analyzer.WrapperSuffix, RoslynSetup.ParseOptions)
+        SyntaxList<MemberDeclarationSyntax>? members = CSharpSyntaxTree.ParseText(Analyzer.WrapperPrefix + text + Analyzer.WrapperSuffix, RoslynSetup.ParseOptions)
             .GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>().FirstOrDefault()?.Members;
         return members is { Count: 1 } ? members.Value[0] : null;
     }

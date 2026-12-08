@@ -1,4 +1,6 @@
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 using Ripple.Core;
 
 namespace Ripple.Language.Fixes;
@@ -18,7 +20,7 @@ internal sealed class ReservedNameFix : ICodeFix
     {
         if (id != Id) return Task.FromResult<CodeActionResult?>(null);
         // The client runs its rename UI at this position (line:column of the declared name).
-        var result = Position(c) is { } p
+        CodeActionResult result = Position(c) is { } p
             ? new CodeActionResult([], [], new Dictionary<string, string>(), Command: $"rename:{p.Line}:{p.Column}")
             : CodeActionResult.Fail("There is no declaration to rename here.");
         return Task.FromResult<CodeActionResult?>(result);
@@ -26,7 +28,7 @@ internal sealed class ReservedNameFix : ICodeFix
 
     private static (int Line, int Column)? Position(FixContext c)
     {
-        var identifier = RippleSymbols.TopMember(c.Root, LanguageService.Prefix) switch
+        SyntaxToken identifier = RippleSymbols.TopMember(c.Root, LanguageService.Prefix) switch
         {
             MethodDeclarationSyntax m => m.Identifier,
             BaseTypeDeclarationSyntax t => t.Identifier,
@@ -34,7 +36,7 @@ internal sealed class ReservedNameFix : ICodeFix
             _ => default,
         };
         if (identifier.Text.Length == 0) return null;
-        var position = c.FragmentText.Lines.GetLinePosition(identifier.SpanStart - LanguageService.Prefix);
+        LinePosition position = c.FragmentText.Lines.GetLinePosition(identifier.SpanStart - LanguageService.Prefix);
         return (position.Line + 1, position.Character + 1);
     }
 }

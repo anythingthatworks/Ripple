@@ -20,23 +20,23 @@ public sealed class ProgramSource
     /// <summary>Loads every <c>*.cs</c> file in a flat program directory. Subdirectories are an error.</summary>
     public static ProgramSource FromDirectory(string directory)
     {
-        var full = System.IO.Path.GetFullPath(directory);
-        var diagnostics = new List<RippleDiagnostic>();
+        string full = System.IO.Path.GetFullPath(directory);
+        List<RippleDiagnostic> diagnostics = new List<RippleDiagnostic>();
         if (!System.IO.Directory.Exists(full))
         {
             diagnostics.Add(new(Severity.Error, Codes.SubdirectoryNotAllowed, $"Program directory '{full}' does not exist."));
             return new ProgramSource(full, [], diagnostics);
         }
 
-        foreach (var sub in System.IO.Directory.GetDirectories(full))
+        foreach (string sub in System.IO.Directory.GetDirectories(full))
         {
-            var name = System.IO.Path.GetFileName(sub);
+            string name = System.IO.Path.GetFileName(sub);
             if (name.StartsWith('.')) continue; // hidden tool directories such as .git
             diagnostics.Add(new(Severity.Error, Codes.SubdirectoryNotAllowed,
                 $"Subdirectory '{name}' is not allowed: a Ripple program is a flat directory of fragments. Move its files up into '{System.IO.Path.GetFileName(full)}'."));
         }
 
-        var fragments = System.IO.Directory.GetFiles(full, "*.cs")
+        List<Fragment> fragments = System.IO.Directory.GetFiles(full, "*.cs")
             .OrderBy(p => p, StringComparer.Ordinal)
             .Select(p => new Fragment(System.IO.Path.GetFileNameWithoutExtension(p), ReadShared(p), p))
             .ToList();
@@ -54,12 +54,12 @@ public sealed class ProgramSource
     /// <summary>Reads a file that an editor may still be writing.</summary>
     private static string ReadShared(string path)
     {
-        for (var attempt = 0; ; attempt++)
+        for (int attempt = 0; ; attempt++)
         {
             try
             {
-                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                using var reader = new StreamReader(stream);
+                using FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using StreamReader reader = new StreamReader(stream);
                 return reader.ReadToEnd();
             }
             catch (IOException) when (attempt < 5)

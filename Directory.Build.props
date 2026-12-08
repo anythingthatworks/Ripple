@@ -1,0 +1,6 @@
+<Project>
+  <!-- Code-style rules in .editorconfig (such as "no var") fail the build, not just the IDE. -->
+  <PropertyGroup>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+</Project>

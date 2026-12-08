@@ -15,34 +15,34 @@ public sealed partial class RippleRuntime
     private void NewWrite(WriteKey key, IVariable variable)
     {
         _writes[key] = new WriteState(variable, CommittedValue(variable, key.Entity));
-        if (!_writtenKeys.TryGetValue(key.Variable, out var keys)) _writtenKeys[key.Variable] = keys = [];
+        if (!_writtenKeys.TryGetValue(key.Variable, out List<WriteKey>? keys)) _writtenKeys[key.Variable] = keys = [];
         keys.Add(key);
     }
 
     /// <summary>Records a definition's new value for a variable or entry (no happening: definitions are not written).</summary>
     private void Define(IVariable target, int? entity, object? value)
     {
-        var key = new WriteKey(target.Name, entity);
+        WriteKey key = new WriteKey(target.Name, entity);
         if (!_writes.ContainsKey(key)) NewWrite(key, target);
         _writes[key].Add(new Contrib(DefinitionWriter, -1, false, value, null));
     }
 
     private void RunDefinition(DefinitionStep step)
     {
-        var d = step.Decl;
+        DefinitionDecl d = step.Decl;
         if (IsView(d.Variable)) return; // computed only when the editor asks (EvaluateView)
-        var forced = _forced.ContainsKey(new WriteKey(d.Variable, null));
+        bool forced = _forced.ContainsKey(new WriteKey(d.Variable, null));
         if (!forced && !d.Reads.Any(_dirty.Contains)) return;
         _definitionDepth[d.Variable] = d.Reads.Select(VariableDepth).DefaultIfEmpty(0).Max();
         if (CallTrace.On) CallTrace.Invocation($"define {d.Variable}");
         _recomputed.Add(d.Variable);
-        var changed = false;
+        bool changed = false;
         _readSettled = true;
         try
         {
             if (step.Evaluate is { } evaluate)
             {
-                var value = Normalize(d, evaluate());
+                object? value = Normalize(d, evaluate());
                 if (!Equals(CommittedValue(step.Target, null), value))
                 {
                     Define(step.Target, null, value);
@@ -51,10 +51,10 @@ public sealed partial class RippleRuntime
             }
             else if (step.EvaluateFor is { } evaluateFor && step.Domain is { } domain)
             {
-                var table = (ComponentTable)step.Target;
-                foreach (var e in domain())
+                ComponentTable table = (ComponentTable)step.Target;
+                foreach (Entity e in domain())
                 {
-                    var value = evaluateFor(e);
+                    object? value = evaluateFor(e);
                     if (Equals(CommittedValue(table, e.Id), value) && table.HasLive(e.Id)) continue;
                     Define(table, e.Id, value);
                     changed = true;
@@ -92,10 +92,10 @@ public sealed partial class RippleRuntime
     {
         // After a host edit only what depends on the edited variables is recomputed, following the schedule (definitions
         // come after what they read), so a definition that rebuilds an expensive or reference-typed value is left alone.
-        var dirty = changed is null ? null : new HashSet<string>(changed, StringComparer.Ordinal);
-        foreach (var step in _steps.OfType<DefinitionStep>())
+        HashSet<string>? dirty = changed is null ? null : new HashSet<string>(changed, StringComparer.Ordinal);
+        foreach (DefinitionStep step in _steps.OfType<DefinitionStep>())
         {
-            var d = step.Decl;
+            DefinitionDecl d = step.Decl;
             if (IsView(d.Variable)) continue;
             if (dirty is not null)
             {
@@ -106,21 +106,21 @@ public sealed partial class RippleRuntime
             {
                 if (step.Evaluate is { } evaluate)
                 {
-                    var old = CommittedValue(step.Target, null);
-                    var value = Normalize(d, evaluate());
+                    object? old = CommittedValue(step.Target, null);
+                    object? value = Normalize(d, evaluate());
                     ((IGlobal)step.Target).Committed = value;
                     if (deliver && (initialized.Contains(d.Variable) || !Equals(old, value)))
                         DeliverDefinitionChange(new PendingTrigger(d.Variable, null, initialized.Contains(d.Variable) ? null : old, value, Init, Write: false, Change: true));
                 }
                 else if (step.EvaluateFor is { } evaluateFor && step.Domain is { } domain)
                 {
-                    var table = (ComponentTable)step.Target;
-                    var values = new List<KeyValuePair<int, object?>>();
-                    foreach (var e in domain())
+                    ComponentTable table = (ComponentTable)step.Target;
+                    List<KeyValuePair<int, object?>> values = new List<KeyValuePair<int, object?>>();
+                    foreach (Entity e in domain())
                     {
-                        var value = evaluateFor(e);
+                        object? value = evaluateFor(e);
                         values.Add(KeyValuePair.Create(e.Id, value));
-                        var had = table.Live.TryGetValue(e.Id, out var old);
+                        bool had = table.Live.TryGetValue(e.Id, out object? old);
                         if (deliver && (!had || !Equals(old, value)))
                             DeliverDefinitionChange(new PendingTrigger(d.Variable, e.Id, had ? old : null, value, Init, Write: false, Change: true));
                     }
@@ -140,13 +140,13 @@ public sealed partial class RippleRuntime
     /// </summary>
     private void DeliverDefinitionChange(PendingTrigger change)
     {
-        var existing = _pending.FindIndex(p => p.Writer == Init && !p.Write && p.Variable == change.Variable && p.Entity == change.Entity);
+        int existing = _pending.FindIndex(p => p.Writer == Init && !p.Write && p.Variable == change.Variable && p.Entity == change.Entity);
         if (existing < 0)
         {
             _pending.Add(change);
             return;
         }
-        var merged = _pending[existing] with { New = change.New };
+        PendingTrigger merged = _pending[existing] with { New = change.New };
         if (merged.Old is not null && Equals(merged.Old, merged.New)) _pending.RemoveAt(existing);
         else _pending[existing] = merged;
     }
@@ -169,22 +169,22 @@ public sealed partial class RippleRuntime
     /// </summary>
     private void UpdateDefinitionDomains(List<PendingTrigger> next, HashSet<string> changed, IEnumerable<string> membership)
     {
-        var touched = new HashSet<string>(membership, StringComparer.Ordinal);
+        HashSet<string> touched = new HashSet<string>(membership, StringComparer.Ordinal);
         if (touched.Count > 0) touched.Add(BuiltinNames.Entities);
         if (touched.Count == 0) return;
-        foreach (var step in _steps.OfType<DefinitionStep>())
+        foreach (DefinitionStep step in _steps.OfType<DefinitionStep>())
         {
-            var d = step.Decl;
+            DefinitionDecl d = step.Decl;
             if (IsView(d.Variable)) continue;
-            var stale = d.Reads.Any(touched.Contains);
+            bool stale = d.Reads.Any(touched.Contains);
             try
             {
                 if (step.Evaluate is { } evaluate)
                 {
                     if (!stale) continue;
-                    var global = (IGlobal)step.Target;
-                    var old = global.Committed;
-                    var value = Normalize(d, evaluate());
+                    IGlobal global = (IGlobal)step.Target;
+                    object? old = global.Committed;
+                    object? value = Normalize(d, evaluate());
                     if (Equals(old, value)) continue;
                     global.Committed = value;
                     next.Add(new PendingTrigger(d.Variable, null, old, value, DefinitionWriter, Write: false, Change: true));
@@ -193,20 +193,20 @@ public sealed partial class RippleRuntime
                 }
                 else if (step.EvaluateFor is { } evaluateFor && step.Domain is { } domain)
                 {
-                    var table = (ComponentTable)step.Target;
-                    var members = domain();
-                    var current = members.Select(e => e.Id).ToHashSet();
-                    var any = false;
-                    foreach (var id in table.LiveIds.Where(id => !current.Contains(id)).ToList())
+                    ComponentTable table = (ComponentTable)step.Target;
+                    IReadOnlyList<Entity> members = domain();
+                    HashSet<int> current = members.Select(e => e.Id).ToHashSet();
+                    bool any = false;
+                    foreach (int id in table.LiveIds.Where(id => !current.Contains(id)).ToList())
                     {
                         table.Purge(id);
                         any = true;
                     }
-                    foreach (var e in members)
+                    foreach (Entity e in members)
                     {
-                        var had = table.Live.TryGetValue(e.Id, out var old);
+                        bool had = table.Live.TryGetValue(e.Id, out object? old);
                         if (had && !stale) continue;
-                        var value = evaluateFor(e);
+                        object? value = evaluateFor(e);
                         if (had && Equals(old, value)) continue;
                         table.SetLiveDirect(e.Id, value);
                         next.Add(new PendingTrigger(d.Variable, e.Id, had ? old : null, value, had ? DefinitionWriter : Spawned, Write: false, Change: true));
@@ -229,7 +229,7 @@ public sealed partial class RippleRuntime
 
     /// <summary>The deepest invocation that wrote a variable this instant (0 for the world and deliveries).</summary>
     private int VariableDepth(string variable) =>
-        _writtenKeys.TryGetValue(variable, out var keys) ? keys.Select(k => DepthOf(_writes[k], variable)).DefaultIfEmpty(0).Max() : 0;
+        _writtenKeys.TryGetValue(variable, out List<WriteKey>? keys) ? keys.Select(k => DepthOf(_writes[k], variable)).DefaultIfEmpty(0).Max() : 0;
 
     private int DepthOf(WriteState w, string variable) =>
         w.Contributions.Count == 0 ? 0 : w.Contributions.Max(c => c.Invocation >= 0 ? _depths[c.Invocation] : _definitionDepth.GetValueOrDefault(variable));
@@ -240,7 +240,7 @@ public sealed partial class RippleRuntime
 
     bool IWriteSink.TrySettled(IVariable variable, int? entity, out object? value)
     {
-        if (_writes.TryGetValue(new WriteKey(variable.Name, entity), out var w))
+        if (_writes.TryGetValue(new WriteKey(variable.Name, entity), out WriteState? w))
         {
             value = w.Settled;
             return true;
@@ -251,8 +251,8 @@ public sealed partial class RippleRuntime
 
     IEnumerable<KeyValuePair<int, object?>> IWriteSink.SettledEntries(IVariable table)
     {
-        if (!_writtenKeys.TryGetValue(table.Name, out var keys)) yield break;
-        foreach (var key in keys)
+        if (!_writtenKeys.TryGetValue(table.Name, out List<WriteKey>? keys)) yield break;
+        foreach (WriteKey key in keys)
             if (key.Entity is int id && Entities.IsLive(id)) yield return KeyValuePair.Create(id, _writes[key].Settled);
     }
 }

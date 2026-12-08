@@ -33,11 +33,11 @@ public static class RaylibHost
 
     private static (Key, RlKey)[] BuildKeyMap()
     {
-        var map = new List<(Key, RlKey)>();
-        foreach (var key in Enum.GetValues<Key>())
+        List<(Key, RlKey)> map = new List<(Key, RlKey)>();
+        foreach (Key key in Enum.GetValues<Key>())
         {
             if (key == Key.None) continue;
-            if (Enum.TryParse<RlKey>(key.ToString(), out var rl)) map.Add((key, rl));
+            if (Enum.TryParse<RlKey>(key.ToString(), out RlKey rl)) map.Add((key, rl));
         }
         return map.ToArray();
     }
@@ -49,12 +49,12 @@ public static class RaylibHost
         RL.InitWindow(runtime.ScreenWidth, runtime.ScreenHeight, options.Title);
         runtime.TextMeasure = (text, size) => RL.MeasureText(text, size);
         RL.SetTargetFPS(60);
-        var renderer = new RaylibRenderer();
+        RaylibRenderer renderer = new RaylibRenderer();
         if (options.ScreenshotDirectory is not null) System.IO.Directory.CreateDirectory(options.ScreenshotDirectory);
 
-        var frame = 0;
+        int frame = 0;
         // Keys pressed on ticks that run no frame (slow motion) still count as pressed on the next frame that runs.
-        var pressedSince = new HashSet<Key>();
+        HashSet<Key> pressedSince = new HashSet<Key>();
         try
         {
             while (!RL.WindowShouldClose() && (options.Frames is null || frame < options.Frames))
@@ -62,7 +62,7 @@ public static class RaylibHost
                 options.BeforeFrame?.Invoke();
                 renderer.ScreenshotPath = null;
                 renderer.Overlay = runtime.StatusLine;
-                foreach (var (key, rl) in KeyMap)
+                foreach ((Key key, RlKey rl) in KeyMap)
                     if (RL.IsKeyPressed(rl)) pressedSince.Add(key);
                 // A click into the window takes control from playback or a loop (H3).
                 if (options.Input is null && RL.IsMouseButtonPressed(Raylib_cs.MouseButton.Left) && runtime.Mode != PlaybackMode.Live)
@@ -82,7 +82,7 @@ public static class RaylibHost
                     else
                     {
                         // Pressed and released are relative to the previous frame's keys in the current timeline.
-                        var down = KeyMap.Where(k => RL.IsKeyDown(k.Raylib)).Select(k => k.Key);
+                        IEnumerable<Key> down = KeyMap.Where(k => RL.IsKeyDown(k.Raylib)).Select(k => k.Key);
                         input = InputState.Next(runtime.Keys, down, pressedSince);
                         pressedSince.Clear();
                     }
@@ -126,16 +126,16 @@ public static class RaylibHost
             {
                 // Capture before EndDrawing swaps buffers. TakeScreenshot ignores directories, so export directly.
                 Raylib_cs.Rlgl.DrawRenderBatchActive(); // flush batched draws first
-                var image = RL.LoadImageFromScreen();
+                Raylib_cs.Image image = RL.LoadImageFromScreen();
                 RL.ExportImage(image, ScreenshotPath);
                 RL.UnloadImage(image);
             }
             if (Overlay is not null)
             {
                 const int size = 16;
-                var text = Ascii(Overlay); // Raylib's default font has ASCII glyphs only
-                var width = RL.MeasureText(text, size);
-                var x = RL.GetScreenWidth() - width - 14;
+                string text = Ascii(Overlay); // Raylib's default font has ASCII glyphs only
+                int width = RL.MeasureText(text, size);
+                int x = RL.GetScreenWidth() - width - 14;
                 // Top right, one line below the corner, so it does not cover a HUD drawn in the corner itself.
                 RL.DrawRectangle(x - 7, 34, width + 14, size + 10, new RlColor(0, 0, 0, 180));
                 RL.DrawText(text, x, 39, size, new RlColor(255, 214, 120, 255));

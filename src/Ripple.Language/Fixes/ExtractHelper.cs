@@ -29,7 +29,7 @@ internal sealed class ExtractHelper : ICodeFix
     public Task<CodeActionResult?> ApplyAsync(FixContext c, string id, string? argument, CancellationToken ct)
     {
         if (id != Id) return Task.FromResult<CodeActionResult?>(null);
-        var name = argument?.Trim() ?? "";
+        string name = argument?.Trim() ?? "";
         if (LanguageService.NewNameProblem(name, c.Snap) is { } problem) return Task.FromResult<CodeActionResult?>(CodeActionResult.Fail(problem));
         if (Plan(c, name) is not { } plan) return Task.FromResult<CodeActionResult?>(CodeActionResult.Fail("Select a whole expression inside a listener or helper."));
         if (!AnalyzesCleanly(c, plan)) return Task.FromResult<CodeActionResult?>(CodeActionResult.Fail("The extracted helper would not analyze cleanly."));
@@ -43,36 +43,36 @@ internal sealed class ExtractHelper : ICodeFix
 
     private static string PlaceholderName(FixContext c)
     {
-        var name = Placeholder;
-        for (var i = 2; c.FragmentExists(name) || c.Analysis.Helpers.ContainsKey(name); i++) name = Placeholder + i;
+        string name = Placeholder;
+        for (int i = 2; c.FragmentExists(name) || c.Analysis.Helpers.ContainsKey(name); i++) name = Placeholder + i;
         return name;
     }
 
     internal static ExtractPlan? Plan(FixContext c, string name)
     {
-        var text = c.Text;
-        var start = c.Span.Start;
-        var end = c.Span.End;
+        string text = c.Text;
+        int start = c.Span.Start;
+        int end = c.Span.End;
         while (start < end && char.IsWhiteSpace(text[start])) start++;
         while (end > start && char.IsWhiteSpace(text[end - 1])) end--;
         if (start >= end) return null;
-        var span = new TextSpan(start + LanguageService.Prefix, end - start);
+        TextSpan span = new TextSpan(start + LanguageService.Prefix, end - start);
 
         // The selection must be exactly one expression, inside a listener or helper body, and not something written to.
-        var node = c.Root.FindNode(span, getInnermostNodeForTie: true);
-        var expression = node.AncestorsAndSelf().OfType<ExpressionSyntax>().FirstOrDefault(e => e.Span == span);
+        SyntaxNode node = c.Root.FindNode(span, getInnermostNodeForTie: true);
+        ExpressionSyntax? expression = node.AncestorsAndSelf().OfType<ExpressionSyntax>().FirstOrDefault(e => e.Span == span);
         if (expression is null || expression is AssignmentExpressionSyntax or InitializerExpressionSyntax) return null;
         if (expression.Parent is AssignmentExpressionSyntax assignment && assignment.Left == expression) return null;
         if (expression.Parent is ArgumentSyntax { RefKindKeyword.RawKind: not 0 }) return null;
         if (expression.FirstAncestorOrSelf<MethodDeclarationSyntax>() is not { Body: not null } and not { ExpressionBody: not null }) return null;
 
-        var model = c.Model;
-        var type = model.GetTypeInfo(expression).ConvertedType ?? model.GetTypeInfo(expression).Type;
+        SemanticModel model = c.Model;
+        ITypeSymbol? type = model.GetTypeInfo(expression).ConvertedType ?? model.GetTypeInfo(expression).Type;
         if (type is null or IErrorTypeSymbol || type.SpecialType == SpecialType.System_Void) return null;
         if (model.GetOperation(expression) is not { } operation) return null;
 
         // Side effects cannot move into a pure helper.
-        foreach (var op in operation.DescendantsAndSelf())
+        foreach (IOperation op in operation.DescendantsAndSelf())
         {
             if (op is IAssignmentOperation or IIncrementOrDecrementOperation or IDeclarationExpressionOperation) return null;
             if (op is IInvocationOperation builtin && RippleSymbols.IsBuiltin(builtin.TargetMethod)
@@ -82,19 +82,19 @@ internal sealed class ExtractHelper : ICodeFix
         }
 
         // What becomes a parameter, outermost first: Previous(X), table[i], program and built-in variables, locals and parameters.
-        var units = new List<(TextSpan Span, string Argument, string Name, ITypeSymbol Type)>();
-        var names = new Dictionary<string, string>(StringComparer.Ordinal); // argument text → parameter name
+        List<(TextSpan Span, string Argument, string Name, ITypeSymbol Type)> units = new List<(TextSpan Span, string Argument, string Name, ITypeSymbol Type)>();
+        Dictionary<string, string> names = new Dictionary<string, string>(StringComparer.Ordinal); // argument text → parameter name
         bool Covered(TextSpan s) => units.Any(u => u.Span.Contains(s));
         string NameFor(string argument, string baseName)
         {
-            if (names.TryGetValue(argument, out var existing)) return existing;
-            var candidate = Camel(baseName);
-            for (var i = 2; names.ContainsValue(candidate) || SyntaxFacts.GetKeywordKind(candidate) != SyntaxKind.None; i++) candidate = Camel(baseName) + i;
+            if (names.TryGetValue(argument, out string? existing)) return existing;
+            string candidate = Camel(baseName);
+            for (int i = 2; names.ContainsValue(candidate) || SyntaxFacts.GetKeywordKind(candidate) != SyntaxKind.None; i++) candidate = Camel(baseName) + i;
             names[argument] = candidate;
             return candidate;
         }
 
-        foreach (var op in operation.DescendantsAndSelf())
+        foreach (IOperation op in operation.DescendantsAndSelf())
         {
             if (Covered(op.Syntax.Span)) continue;
             switch (op)
@@ -123,17 +123,17 @@ internal sealed class ExtractHelper : ICodeFix
             }
         }
 
-        var body = expression.ToString();
-        var offset = expression.SpanStart;
-        foreach (var unit in units.OrderByDescending(u => u.Span.Start))
+        string body = expression.ToString();
+        int offset = expression.SpanStart;
+        foreach ((TextSpan Span, string Argument, string Name, ITypeSymbol Type) unit in units.OrderByDescending(u => u.Span.Start))
             body = body[..(unit.Span.Start - offset)] + names[unit.Argument] + body[(unit.Span.End - offset)..];
 
-        var parameters = units.DistinctBy(u => u.Argument)
+        List<(string Declaration, string Argument)> parameters = units.DistinctBy(u => u.Argument)
             .Select(u => (Declaration: $"{Display(u.Type)} {names[u.Argument]}", u.Argument))
             .ToList();
-        var helper = $"{Display(type)} {name}({string.Join(", ", parameters.Select(p => p.Declaration))}) => {body};\n";
-        var call = $"{name}({string.Join(", ", parameters.Select(p => p.Argument))})";
-        var newText = FixContext.Apply(text, [(new TextSpan(start, end - start), call)]);
+        string helper = $"{Display(type)} {name}({string.Join(", ", parameters.Select(p => p.Declaration))}) => {body};\n";
+        string call = $"{name}({string.Join(", ", parameters.Select(p => p.Argument))})";
+        string newText = FixContext.Apply(text, [(new TextSpan(start, end - start), call)]);
         return new ExtractPlan(name, helper, newText, parameters.Select(p => p.Declaration).ToList());
     }
 
@@ -141,8 +141,8 @@ internal sealed class ExtractHelper : ICodeFix
     {
         static HashSet<(string?, string, string)> Keys(ProgramAnalysis a) =>
             a.Diagnostics.Select(d => (d.Fragment, d.Code, d.Message)).ToHashSet();
-        var before = Keys(c.Analysis);
-        var after = LanguageService.AnalyzeWith(c.Service.DiskTexts, new Dictionary<string, string?>
+        HashSet<(string?, string, string)> before = Keys(c.Analysis);
+        ProgramAnalysis after = LanguageService.AnalyzeWith(c.Service.DiskTexts, new Dictionary<string, string?>
         {
             [c.Fragment] = plan.NewText,
             [plan.Name] = plan.Helper,

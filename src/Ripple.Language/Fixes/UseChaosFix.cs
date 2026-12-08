@@ -21,7 +21,7 @@ internal sealed class UseChaosFix : ICodeFix
 
     public IEnumerable<CodeActionDto> Offer(FixContext c)
     {
-        foreach (var (diagnostic, call) in Calls(c))
+        foreach ((RippleDiagnostic? diagnostic, InvocationExpressionSyntax? call) in Calls(c))
             if (Plan(c, call) is { } plan)
                 yield return new CodeActionDto($"{Prefix}{diagnostic.Line}:{diagnostic.Column}", $"Use {plan.Preview}", "quickfix", Codes.Randomness, true);
     }
@@ -29,10 +29,10 @@ internal sealed class UseChaosFix : ICodeFix
     public Task<CodeActionResult?> ApplyAsync(FixContext c, string id, string? argument, CancellationToken ct)
     {
         if (!id.StartsWith(Prefix, StringComparison.Ordinal)) return Task.FromResult<CodeActionResult?>(null);
-        var parts = id[Prefix.Length..].Split(':');
-        if (parts.Length != 2 || !int.TryParse(parts[0], out var line) || !int.TryParse(parts[1], out var column))
+        string[] parts = id[Prefix.Length..].Split(':');
+        if (parts.Length != 2 || !int.TryParse(parts[0], out int line) || !int.TryParse(parts[1], out int column))
             return Task.FromResult<CodeActionResult?>(CodeActionResult.Fail("Malformed action."));
-        var call = Calls(c).FirstOrDefault(x => x.Diagnostic.Line == line && x.Diagnostic.Column == column).Call;
+        InvocationExpressionSyntax? call = Calls(c).FirstOrDefault(x => x.Diagnostic.Line == line && x.Diagnostic.Column == column).Call;
         if (call is null || Plan(c, call) is not { } plan)
             return Task.FromResult<CodeActionResult?>(CodeActionResult.Fail("That random call is no longer there."));
         return Task.FromResult<CodeActionResult?>(c.Edit([(new TextSpan(call.SpanStart - LanguageService.Prefix, call.Span.Length), plan.Replacement)]));
@@ -42,10 +42,10 @@ internal sealed class UseChaosFix : ICodeFix
 
     private static IEnumerable<(RippleDiagnostic Diagnostic, InvocationExpressionSyntax Call)> Calls(FixContext c)
     {
-        foreach (var d in c.Diagnostics.Where(d => d.Code == Codes.Randomness && d.Line > 0))
+        foreach (RippleDiagnostic? d in c.Diagnostics.Where(d => d.Code == Codes.Randomness && d.Line > 0))
         {
-            var token = c.Root.FindToken(c.OffsetOf(d.Line, d.Column) + LanguageService.Prefix);
-            var call = token.Parent?.AncestorsAndSelf().OfType<InvocationExpressionSyntax>()
+            SyntaxToken token = c.Root.FindToken(c.OffsetOf(d.Line, d.Column) + LanguageService.Prefix);
+            InvocationExpressionSyntax? call = token.Parent?.AncestorsAndSelf().OfType<InvocationExpressionSyntax>()
                 .FirstOrDefault(i => RandomName(i) is not null);
             if (call is not null) yield return (d, call);
         }
@@ -56,15 +56,15 @@ internal sealed class UseChaosFix : ICodeFix
 
     private static FixPlan? Plan(FixContext c, InvocationExpressionSyntax call)
     {
-        var name = RandomName(call);
+        string? name = RandomName(call);
         if (name is null) return null;
-        var keys = ContextKeys(c, call).Take(MaxContextKeys).ToList();
+        List<string> keys = ContextKeys(c, call).Take(MaxContextKeys).ToList();
         if (keys.Count == 0) keys.Add("FrameCount");
         keys.Add(Salt(call).ToString());
-        var keyList = string.Join(", ", keys);
+        string keyList = string.Join(", ", keys);
         if (name == "RandomRange")
         {
-            var args = call.ArgumentList.Arguments;
+            SeparatedSyntaxList<ArgumentSyntax> args = call.ArgumentList.Arguments;
             if (args.Count != 2) return null;
             return new FixPlan($"ChaosRange({args[0]}, {args[1]}, {keyList})", $"ChaosRange(…, {keyList})");
         }
@@ -74,8 +74,8 @@ internal sealed class UseChaosFix : ICodeFix
     /// <summary>1 for the first chaos or random call in the fragment, 2 for the next, and so on (document order).</summary>
     private static int Salt(InvocationExpressionSyntax call)
     {
-        var member = call.Ancestors().OfType<MemberDeclarationSyntax>().LastOrDefault(m => m.Parent is ClassDeclarationSyntax);
-        var calls = (member ?? call.SyntaxTree.GetRoot()).DescendantNodes().OfType<InvocationExpressionSyntax>()
+        MemberDeclarationSyntax? member = call.Ancestors().OfType<MemberDeclarationSyntax>().LastOrDefault(m => m.Parent is ClassDeclarationSyntax);
+        IEnumerable<InvocationExpressionSyntax> calls = (member ?? call.SyntaxTree.GetRoot()).DescendantNodes().OfType<InvocationExpressionSyntax>()
             .Where(i => i.Expression is IdentifierNameSyntax { Identifier.Text: var n } &&
                         (BuiltinNames.RandomFunctions.Contains(n) || BuiltinNames.ChaosFunctions.Contains(n)));
         return calls.TakeWhile(i => i.SpanStart < call.SpanStart).Count() + 1;
@@ -84,13 +84,13 @@ internal sealed class UseChaosFix : ICodeFix
     /// <summary>Keys from the game's logic, innermost first: loop variables, event payload fields, then globals the listener reads.</summary>
     private static IEnumerable<string> ContextKeys(FixContext c, InvocationExpressionSyntax call)
     {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var loop in call.Ancestors())
+        HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (SyntaxNode loop in call.Ancestors())
         {
             switch (loop)
             {
                 case ForStatementSyntax { Declaration: { } declaration }:
-                    foreach (var v in declaration.Variables)
+                    foreach (VariableDeclaratorSyntax v in declaration.Variables)
                         if (c.Model.GetDeclaredSymbol(v) is ILocalSymbol local && IsKeyType(local.Type) && seen.Add(local.Name)) yield return local.Name;
                     break;
                 case ForEachStatementSyntax each when c.Model.GetDeclaredSymbol(each) is { } local:
@@ -101,27 +101,27 @@ internal sealed class UseChaosFix : ICodeFix
                     else if (IsEventPayload(c, each) && local.Type is INamedTypeSymbol payload)
                     {
                         // The fields of an event payload record, in declaration order.
-                        foreach (var property in payload.GetMembers().OfType<IPropertySymbol>().Where(p => !p.IsStatic && p.Name != "EqualityContract"))
+                        foreach (IPropertySymbol? property in payload.GetMembers().OfType<IPropertySymbol>().Where(p => !p.IsStatic && p.Name != "EqualityContract"))
                             if (IsKeyType(property.Type) && seen.Add($"{local.Name}.{property.Name}")) yield return $"{local.Name}.{property.Name}";
                     }
                     break;
                 case ForEachVariableStatementSyntax deconstruct:
-                    foreach (var designation in deconstruct.Variable.DescendantNodes().OfType<SingleVariableDesignationSyntax>())
+                    foreach (SingleVariableDesignationSyntax designation in deconstruct.Variable.DescendantNodes().OfType<SingleVariableDesignationSyntax>())
                         if (c.Model.GetDeclaredSymbol(designation) is ILocalSymbol local && IsKeyType(local.Type) && seen.Add(local.Name)) yield return local.Name;
                     break;
             }
         }
 
         // Wave-like globals: integer and enum globals the enclosing listener already reads.
-        var method = call.Ancestors().OfType<MethodDeclarationSyntax>().LastOrDefault();
+        MethodDeclarationSyntax? method = call.Ancestors().OfType<MethodDeclarationSyntax>().LastOrDefault();
         if (method is null || c.Analysis.ReactionIn(c.Fragment) is not { } listener) yield break;
 
         // What triggered the run: the value written or changed, or the fields of that value.
-        foreach (var trigger in listener.Triggers.Where(t => !Ripple.Builtins.BuiltinNames.Inputs.ContainsKey(t.Variable)))
+        foreach (TriggerDecl? trigger in listener.Triggers.Where(t => !Ripple.Builtins.BuiltinNames.Inputs.ContainsKey(t.Variable)))
         {
-            var parameter = listener.Symbol.Parameters.FirstOrDefault(p => p.Name == trigger.Variable);
+            IParameterSymbol? parameter = listener.Symbol.Parameters.FirstOrDefault(p => p.Name == trigger.Variable);
             if (parameter?.Type is not INamedTypeSymbol parameterType) continue;
-            var (access, type) = trigger.Form switch
+            (string? access, ITypeSymbol? type) = trigger.Form switch
             {
                 TriggerForm.Written => ($"{parameter.Name}.Value", parameterType.TypeArguments.FirstOrDefault()),
                 TriggerForm.Changed => ($"{parameter.Name}.New", parameterType.TypeArguments.FirstOrDefault()),
@@ -130,12 +130,12 @@ internal sealed class UseChaosFix : ICodeFix
             if (type is null) continue;
             if (IsKeyType(type)) { if (seen.Add(access)) yield return access; continue; }
             if (type is not INamedTypeSymbol { IsRecord: true } record) continue;
-            foreach (var property in record.GetMembers().OfType<IPropertySymbol>().Where(p => !p.IsStatic && p.Name != "EqualityContract"))
+            foreach (IPropertySymbol? property in record.GetMembers().OfType<IPropertySymbol>().Where(p => !p.IsStatic && p.Name != "EqualityContract"))
                 if (IsKeyType(property.Type) && seen.Add($"{access}.{property.Name}")) yield return $"{access}.{property.Name}";
         }
-        foreach (var read in listener.Reads)
+        foreach (string read in listener.Reads)
         {
-            if (!c.Analysis.Variables.TryGetValue(read, out var variable) || variable.Kind != VariableKind.Global) continue;
+            if (!c.Analysis.Variables.TryGetValue(read, out VariableDecl? variable) || variable.Kind != VariableKind.Global) continue;
             if (variable.ValueType is { } type && (type.TypeKind == TypeKind.Enum || type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64)
                 && seen.Add(read))
                 yield return read;

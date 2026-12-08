@@ -24,12 +24,12 @@ internal sealed class VariableRewriter(SemanticModel model, ProgramAnalysis anal
 
     public override SyntaxNode? VisitFieldDeclaration(FieldDeclarationSyntax node)
     {
-        var declarator = node.Declaration.Variables[0];
-        if (!analysis.Variables.TryGetValue(declarator.Identifier.Text, out var variable) || variable.Kind != VariableKind.Global)
+        VariableDeclaratorSyntax declarator = node.Declaration.Variables[0];
+        if (!analysis.Variables.TryGetValue(declarator.Identifier.Text, out VariableDecl? variable) || variable.Kind != VariableKind.Global)
             return base.VisitFieldDeclaration(node);
 
-        var cell = GlueGenerator.GlobalCell(variable.Name);
-        var property = SyntaxFactory.ParseMemberDeclaration(
+        string cell = GlueGenerator.GlobalCell(variable.Name);
+        MemberDeclarationSyntax property = SyntaxFactory.ParseMemberDeclaration(
             $"{variable.FullTypeName} {variable.Name} {{ get => {cell}.Value; set => {cell}.Set(value); }}")!;
         return property.WithLeadingTrivia(node.GetLeadingTrivia()).WithTrailingTrivia(node.GetTrailingTrivia());
     }
@@ -52,7 +52,7 @@ internal sealed class VariableRewriter(SemanticModel model, ProgramAnalysis anal
         if (model.GetSymbolInfo(node).Symbol is IMethodSymbol { Name: BuiltinNames.Previous } method &&
             method.ContainingType?.Name == nameof(ProgramBase) && node.ArgumentList.Arguments.Count == 1)
         {
-            var inner = (ExpressionSyntax)Visit(node.ArgumentList.Arguments[0].Expression)!;
+            ExpressionSyntax inner = (ExpressionSyntax)Visit(node.ArgumentList.Arguments[0].Expression)!;
             return SyntaxFactory.ParenthesizedExpression(inner).WithTriviaFrom(node);
         }
         return base.VisitInvocationExpression(node);
@@ -62,7 +62,7 @@ internal sealed class VariableRewriter(SemanticModel model, ProgramAnalysis anal
     {
         if (node.IsKind(SyntaxKind.AddAssignmentExpression) || node.IsKind(SyntaxKind.SubtractAssignmentExpression))
         {
-            var op = node.IsKind(SyntaxKind.AddAssignmentExpression) ? "+" : "-";
+            string op = node.IsKind(SyntaxKind.AddAssignmentExpression) ? "+" : "-";
             if (Addition(node.Left, (ExpressionSyntax)Visit(node.Right)!, op) is { } added) return added.WithTriviaFrom(node);
         }
         if (MemberWrite(node) is { } member) return member.WithTriviaFrom(node);
@@ -85,7 +85,7 @@ internal sealed class VariableRewriter(SemanticModel model, ProgramAnalysis anal
             return null;
         }
         // A postfix increment's value is the old value: the new one, minus what was added.
-        var type = TargetType(operand);
+        string? type = TargetType(operand);
         if (postfix && node.Parent is not ExpressionStatementSyntax && type is not null)
             return SyntaxFactory.ParseExpression($"(({type})({added} {(op == "+" ? "-" : "+")} 1))").WithTriviaFrom(node);
         return added.WithTriviaFrom(node);
@@ -99,23 +99,23 @@ internal sealed class VariableRewriter(SemanticModel model, ProgramAnalysis anal
     private ExpressionSyntax? Addition(ExpressionSyntax target, ExpressionSyntax amount, string op)
     {
         if (_function is null) return null;
-        var bare = target is ParenthesizedExpressionSyntax p ? p.Expression : target;
+        ExpressionSyntax bare = target is ParenthesizedExpressionSyntax p ? p.Expression : target;
         switch (bare)
         {
             case IdentifierNameSyntax id when IsAdding(id.Identifier.Text) && model.GetSymbolInfo(id).Symbol is { } symbol:
             {
-                var type = TargetType(bare);
+                    string? type = TargetType(bare);
                 if (type is null) return null;
-                if (symbol is IFieldSymbol field && analysis.Variables.TryGetValue(field.Name, out var v) && v.Kind == VariableKind.Global)
+                if (symbol is IFieldSymbol field && analysis.Variables.TryGetValue(field.Name, out VariableDecl? v) && v.Kind == VariableKind.Global)
                     return SyntaxFactory.ParseExpression($"{GlueGenerator.GlobalCell(v.Name)}.Add({amount}, (__v, __d) => ({type})(__v {op} __d))");
                 return null;
             }
             case ElementAccessExpressionSyntax { Expression: IdentifierNameSyntax table } access
                 when access.ArgumentList.Arguments.Count == 1 && IsAdding(table.Identifier.Text) &&
                      model.GetSymbolInfo(table).Symbol is IFieldSymbol field2 &&
-                     analysis.Variables.TryGetValue(field2.Name, out var c) && c.Kind == VariableKind.Component:
+                     analysis.Variables.TryGetValue(field2.Name, out VariableDecl? c) && c.Kind == VariableKind.Component:
             {
-                var entity = (ExpressionSyntax)Visit(access.ArgumentList.Arguments[0].Expression)!;
+                    ExpressionSyntax entity = (ExpressionSyntax)Visit(access.ArgumentList.Arguments[0].Expression)!;
                 return SyntaxFactory.ParseExpression($"{table.Identifier.Text}.Add({entity}, {amount}, (__v, __d) => ({c.FullTypeName})(__v {op} __d))");
             }
             default:
@@ -136,10 +136,10 @@ internal sealed class VariableRewriter(SemanticModel model, ProgramAnalysis anal
     private ExpressionSyntax? MemberWrite(AssignmentExpressionSyntax node)
     {
         if (node.Left is not MemberAccessExpressionSyntax member || RootGlobal(member) is not { } root) return null;
-        var value = (ExpressionSyntax)Visit(node.Right)!;
+        ExpressionSyntax value = (ExpressionSyntax)Visit(node.Right)!;
         if (!node.IsKind(SyntaxKind.SimpleAssignmentExpression))
         {
-            var op = node.OperatorToken.Text[..^1]; // "+=" → "+"
+            string op = node.OperatorToken.Text[..^1]; // "+=" → "+"
             value = SyntaxFactory.ParseExpression($"({member}) {op} ({value})");
         }
         return SyntaxFactory.ParseExpression($"{root} = {With(member, value)}");
@@ -157,7 +157,7 @@ internal sealed class VariableRewriter(SemanticModel model, ProgramAnalysis anal
         ExpressionSyntax cur = member;
         while (cur is MemberAccessExpressionSyntax m) cur = m.Expression;
         if (cur is not IdentifierNameSyntax id) return null;
-        if (model.GetSymbolInfo(id).Symbol is not IFieldSymbol field || !analysis.Variables.TryGetValue(field.Name, out var v) || v.Kind != VariableKind.Global)
+        if (model.GetSymbolInfo(id).Symbol is not IFieldSymbol field || !analysis.Variables.TryGetValue(field.Name, out VariableDecl? v) || v.Kind != VariableKind.Global)
             return null;
         return id.Identifier.Text;
     }
@@ -165,7 +165,7 @@ internal sealed class VariableRewriter(SemanticModel model, ProgramAnalysis anal
     /// <summary><c>Pos.A.X</c> set to v: <c>Pos with { A = Pos.A with { X = v } }</c>.</summary>
     private static string With(MemberAccessExpressionSyntax member, ExpressionSyntax value)
     {
-        var inner = $"{member.Expression} with {{ {member.Name} = {value} }}";
+        string inner = $"{member.Expression} with {{ {member.Name} = {value} }}";
         return member.Expression is MemberAccessExpressionSyntax outer
             ? With(outer, SyntaxFactory.ParseExpression(inner))
             : inner;

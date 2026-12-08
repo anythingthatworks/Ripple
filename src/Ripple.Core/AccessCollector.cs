@@ -69,13 +69,13 @@ internal static class AccessCollector
     /// <param name="function">The function whose body this is, so writes through its <c>ref</c> iteration parameters count as writes of the component.</param>
     public static BodyFacts Collect(IOperation root, ProgramSymbols symbols, ListenerDecl? function = null)
     {
-        var facts = new BodyFacts();
-        var privateSpawned = PrivateSpawnedLocals(root, symbols);
-        foreach (var op in root.DescendantsAndSelf())
+        BodyFacts facts = new BodyFacts();
+        IReadOnlySet<ILocalSymbol> privateSpawned = PrivateSpawnedLocals(root, symbols);
+        foreach (IOperation op in root.DescendantsAndSelf())
         {
             switch (op)
             {
-                case IFieldReferenceOperation field when symbols.TryGetVariable(field.Field, out var variable):
+                case IFieldReferenceOperation field when symbols.TryGetVariable(field.Field, out VariableDecl? variable):
                     RecordVariableUse(field, variable, facts, privateSpawned);
                     break;
 
@@ -134,12 +134,12 @@ internal static class AccessCollector
 
     private static void RecordBuiltinCall(IInvocationOperation call, BodyFacts facts)
     {
-        var name = call.TargetMethod.Name;
-        var location = call.Syntax.GetLocation();
+        string name = call.TargetMethod.Name;
+        Location location = call.Syntax.GetLocation();
         if (BuiltinNames.EntityFunctions.Contains(name)) facts.EntityCalls.Add(new(name, location));
         if (BuiltinNames.RandomFunctions.Contains(name))
         {
-            var replacement = name == "RandomRange" ? "ChaosRange(min, max, keys...)" : "Chaos(keys...)";
+            string replacement = name == "RandomRange" ? "ChaosRange(min, max, keys...)" : "Chaos(keys...)";
             facts.Errors.Add(new(Codes.Randomness,
                 $"'{name}' is not available: one shared random stream makes every edit shift every random value after it, so a replay with new code diverges where the edit never touched. " +
                 $"Use {replacement}, a pure function of keys from the game's logic (loop indices, wave numbers, event fields, positions; never entity ids). The 'Use Chaos' quick fix proposes keys.",
@@ -156,10 +156,10 @@ internal static class AccessCollector
 
     private static void RecordVariableUse(IFieldReferenceOperation field, VariableDecl variable, BodyFacts facts, IReadOnlySet<ILocalSymbol> privateSpawned)
     {
-        var location = field.Syntax.GetLocation();
+        Location location = field.Syntax.GetLocation();
         if (variable.Kind == VariableKind.Component)
         {
-            var use = ClassifyTableUse(field, privateSpawned);
+            TableUse use = ClassifyTableUse(field, privateSpawned);
             if (use.Error is not null)
             {
                 facts.Errors.Add(new(use.ErrorCode ?? Codes.ComponentAliasing, $"'{variable.Name}': {use.Error}", location));
@@ -169,16 +169,16 @@ internal static class AccessCollector
             return;
         }
 
-        var value = ClassifyValueUse(field);
+        ValueUse value = ClassifyValueUse(field);
         if (value.Error is not null) facts.Errors.Add(new(Codes.VariableByRef, $"'{variable.Name}': {value.Error}", location));
         Add(facts, variable.Name, value, location);
     }
 
     private static void RecordBuiltinUse(IPropertyReferenceOperation prop, BodyFacts facts)
     {
-        var name = prop.Property.Name;
-        var location = prop.Syntax.GetLocation();
-        var value = ClassifyValueUse(prop);
+        string name = prop.Property.Name;
+        Location location = prop.Syntax.GetLocation();
+        ValueUse value = ClassifyValueUse(prop);
         if (value.Error is not null) facts.Errors.Add(new(Codes.VariableByRef, $"'{name}': {value.Error}", location));
         Add(facts, name, value, location);
     }
@@ -186,7 +186,7 @@ internal static class AccessCollector
     /// <summary>A write through a per-entity function's <c>ref</c> parameter is a write of the component for that entity.</summary>
     private static void RecordIterationWrite(IParameterReferenceOperation parameter, BodyFacts facts)
     {
-        var value = ClassifyValueUse(parameter);
+        ValueUse value = ClassifyValueUse(parameter);
         if (!value.Writes) return; // reading the parameter: the read is the parameter itself
         facts.Accesses.Add(new(parameter.Parameter.Name, AccessKind.Write, parameter.Syntax.GetLocation(), value.Add));
     }
@@ -210,8 +210,8 @@ internal static class AccessCollector
     /// </summary>
     private static IReadOnlySet<ILocalSymbol> PrivateSpawnedLocals(IOperation root, ProgramSymbols symbols)
     {
-        var candidates = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
-        foreach (var op in root.DescendantsAndSelf())
+        HashSet<ILocalSymbol> candidates = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+        foreach (IOperation op in root.DescendantsAndSelf())
         {
             if (op is IVariableDeclaratorOperation { Initializer.Value: var value } declarator &&
                 SkipConversions(value) is IInvocationOperation { Arguments.Length: 0 } call &&
@@ -222,7 +222,7 @@ internal static class AccessCollector
         }
         if (candidates.Count == 0) return NoLocals;
 
-        foreach (var op in root.DescendantsAndSelf())
+        foreach (IOperation op in root.DescendantsAndSelf())
             if (op is ILocalReferenceOperation reference && candidates.Contains(reference.Local) && !IsPrivateUse(reference, symbols))
                 candidates.Remove(reference.Local);
         return candidates;
@@ -259,7 +259,7 @@ internal static class AccessCollector
     /// <summary>How a component table expression is used.</summary>
     private static TableUse ClassifyTableUse(IOperation table, IReadOnlySet<ILocalSymbol> privateSpawned)
     {
-        var cur = table;
+        IOperation cur = table;
         while (cur.Parent is IConversionOperation conv) cur = conv;
         const string allowed = "use [entity], .Has, .TryGet, .Remove, .Count, or foreach";
 
@@ -268,7 +268,7 @@ internal static class AccessCollector
             case IPropertyReferenceOperation prop when prop.Instance == cur:
                 if (prop.Property.IsIndexer)
                 {
-                    var use = ClassifyValueUse(prop);
+                    ValueUse use = ClassifyValueUse(prop);
                     if (use.Error is not null) return new(use, use.Error, Codes.VariableByRef);
                     return new(use, SpawnInit: use.Writes && IsPrivateSpawnedLocal(prop.Arguments.FirstOrDefault()?.Value, privateSpawned));
                 }
@@ -303,13 +303,13 @@ internal static class AccessCollector
     /// </summary>
     internal static ValueUse ClassifyValueUse(IOperation op)
     {
-        var cur = op;
-        var member = false;
+        IOperation cur = op;
+        bool member = false;
 
         // ShipPos.X = 3 writes ShipPos: climb through members of value types.
         while (true)
         {
-            var parent = cur.Parent;
+            IOperation? parent = cur.Parent;
             if (cur.Type?.IsValueType == true &&
                 ((parent is IFieldReferenceOperation pf && pf.Instance == cur) ||
                  (parent is IPropertyReferenceOperation pp && pp.Instance == cur)))

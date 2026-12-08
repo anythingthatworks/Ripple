@@ -34,20 +34,20 @@ public static class StateJson
     {
         lock (runtime.Sync)
         {
-            var globals = new JsonObject();
-            foreach (var (name, slot) in runtime.State.Globals.OrderBy(g => g.Key, StringComparer.Ordinal))
+            JsonObject globals = new JsonObject();
+            foreach ((string? name, StateStore.GlobalSlot? slot) in runtime.State.Globals.OrderBy(g => g.Key, StringComparer.Ordinal))
                 globals[name] = ToNode(slot.Cell.Committed);
 
-            var components = new JsonObject();
-            foreach (var (name, slot) in runtime.State.Tables.OrderBy(t => t.Key, StringComparer.Ordinal))
+            JsonObject components = new JsonObject();
+            foreach ((string? name, StateStore.TableSlot? slot) in runtime.State.Tables.OrderBy(t => t.Key, StringComparer.Ordinal))
             {
-                var table = new JsonObject();
-                foreach (var (id, value) in slot.Table.SnapshotLive())
+                JsonObject table = new JsonObject();
+                foreach ((int id, object? value) in slot.Table.SnapshotLive())
                     table[id.ToString()] = ToNode(value);
                 components[name] = table;
             }
 
-            var root = new JsonObject
+            JsonObject root = new JsonObject
             {
                 ["frame"] = runtime.FrameCount,
                 ["runSeed"] = runtime.RunSeed,
@@ -75,8 +75,8 @@ public static class StateJson
     {
         public override InputState Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
-            var element = JsonSerializer.Deserialize<JsonElement>(ref reader);
-            IEnumerable<Key> Keys(string name) => element.TryGetProperty(name, out var p)
+            JsonElement element = JsonSerializer.Deserialize<JsonElement>(ref reader);
+            IEnumerable<Key> Keys(string name) => element.TryGetProperty(name, out JsonElement p)
                 ? p.EnumerateArray().Select(k => Enum.Parse<Key>(k.GetString()!)) : [];
             return new InputState([.. Keys("down")], [.. Keys("pressed")], [.. Keys("released")]);
         }
@@ -84,10 +84,10 @@ public static class StateJson
         public override void Write(Utf8JsonWriter writer, InputState value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            foreach (var (name, set) in new[] { ("down", value.DownKeys), ("pressed", value.PressedKeys), ("released", value.ReleasedKeys) })
+            foreach ((string? name, System.Collections.Immutable.ImmutableHashSet<Key>? set) in new[] { ("down", value.DownKeys), ("pressed", value.PressedKeys), ("released", value.ReleasedKeys) })
             {
                 writer.WriteStartArray(name);
-                foreach (var k in set.OrderBy(k => k)) writer.WriteStringValue(k.ToString());
+                foreach (Key k in set.OrderBy(k => k)) writer.WriteStringValue(k.ToString());
                 writer.WriteEndArray();
             }
             writer.WriteEndObject();

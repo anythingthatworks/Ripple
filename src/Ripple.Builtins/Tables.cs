@@ -75,7 +75,7 @@ public sealed class ComponentTable : IVariable
 
     public object? Get(Entity e)
     {
-        if (TryGet(e, out var value)) return value;
+        if (TryGet(e, out object? value)) return value;
         throw new KeyNotFoundException($"Entity {e} has no '{Name}' component.");
     }
 
@@ -88,7 +88,7 @@ public sealed class ComponentTable : IVariable
             return;
         }
         if (!_entities.IsLive(e.Id)) throw new InvalidOperationException($"Cannot set '{Name}' on entity {e}: it does not exist.");
-        var old = TryGet(e, out var before) ? before : null;
+        object? old = TryGet(e, out object? before) ? before : null;
         _own[e.Id] = value;
         Sink?.Set(this, e.Id, old, value);
     }
@@ -102,7 +102,7 @@ public sealed class ComponentTable : IVariable
             return;
         }
         if (!_entities.IsLive(e.Id)) throw new InvalidOperationException($"Cannot add to '{Name}' on entity {e}: it does not exist.");
-        var old = TryGet(e, out var before) ? before : null;
+        object? old = TryGet(e, out object? before) ? before : null;
         _own[e.Id] = value;
         Sink?.Add(this, e.Id, old, value, apply);
     }
@@ -121,10 +121,10 @@ public sealed class ComponentTable : IVariable
     /// </summary>
     public IEnumerable<KeyValuePair<int, object?>> Entries()
     {
-        var live = _live;
+        ImmutableSortedDictionary<int, object?> live = _live;
         if (Sink is { ReadsSettled: true } sink)
         {
-            var settled = sink.SettledEntries(this).ToList();
+            List<KeyValuePair<int, object?>> settled = sink.SettledEntries(this).ToList();
             if (settled.Count > 0) return live.SetItems(settled);
         }
         if (_own.Count == 0) return live;
@@ -133,8 +133,8 @@ public sealed class ComponentTable : IVariable
 
     private IEnumerable<KeyValuePair<int, object?>> OverlaidEntries(ImmutableSortedDictionary<int, object?> live)
     {
-        foreach (var (id, value) in live)
-            yield return KeyValuePair.Create(id, _own.TryGetValue(id, out var own) ? own : value);
+        foreach ((int id, object? value) in live)
+            yield return KeyValuePair.Create(id, _own.TryGetValue(id, out object? own) ? own : value);
     }
 
     /// <summary>Live entries in entity-id order, copied into an array.</summary>
@@ -148,9 +148,9 @@ public sealed class ComponentTable : IVariable
     /// <summary>Commits settled values (entity id → value) at the end of an instant.</summary>
     public void Commit(IEnumerable<KeyValuePair<int, object?>> settled)
     {
-        var any = false;
-        var builder = _live.ToBuilder();
-        foreach (var (id, value) in settled)
+        bool any = false;
+        ImmutableSortedDictionary<int, object?>.Builder builder = _live.ToBuilder();
+        foreach ((int id, object? value) in settled)
         {
             if (!_entities.IsLive(id)) continue; // destroyed meanwhile
             builder[id] = value;
@@ -167,7 +167,7 @@ public sealed class ComponentTable : IVariable
     /// <summary>Moves a spawned entity's pending value into the live set. Returns whether it had one.</summary>
     public bool Promote(int id)
     {
-        if (!_pending.Remove(id, out var value)) return false;
+        if (!_pending.Remove(id, out object? value)) return false;
         _live = _live.SetItem(id, value);
         Version++;
         return true;
@@ -176,7 +176,7 @@ public sealed class ComponentTable : IVariable
     /// <summary>Removes an entity entirely (end-of-instant destroy).</summary>
     public bool Purge(int id)
     {
-        var removed = _pending.Remove(id) | _own.Remove(id);
+        bool removed = _pending.Remove(id) | _own.Remove(id);
         if (_live.ContainsKey(id))
         {
             _live = _live.Remove(id);
@@ -222,7 +222,7 @@ public sealed class ComponentTable : IVariable
     public void ReplacePending(IEnumerable<KeyValuePair<int, object?>> entries)
     {
         _pending.Clear();
-        foreach (var (k, v) in entries) _pending[k] = v;
+        foreach ((int k, object? v) in entries) _pending[k] = v;
     }
 
     /// <summary>Host-side write between instants: changes the committed value directly (debug/test API).</summary>
@@ -254,7 +254,7 @@ public sealed class Component<T> : IEnumerable<(Entity Entity, T Value)>
 
     public bool TryGet(Entity e, out T value)
     {
-        if (Table.TryGet(e, out var v))
+        if (Table.TryGet(e, out object? v))
         {
             value = (T)v!;
             return true;
@@ -266,7 +266,7 @@ public sealed class Component<T> : IEnumerable<(Entity Entity, T Value)>
     /// <summary>A write that adds to one entity's entry (the compiler rewrites <c>X[e] += a</c> to this).</summary>
     public T Add<TAmount>(Entity e, TAmount amount, Func<T, TAmount, T> op)
     {
-        var value = op(this[e], amount);
+        T? value = op(this[e], amount);
         Table.Add(e, value, v => op((T)v!, amount));
         return value;
     }
@@ -278,7 +278,7 @@ public sealed class Component<T> : IEnumerable<(Entity Entity, T Value)>
 
     public IEnumerator<(Entity Entity, T Value)> GetEnumerator()
     {
-        foreach (var (id, value) in Table.Entries())
+        foreach ((int id, object? value) in Table.Entries())
             yield return (new Entity(id), (T)value!);
     }
 

@@ -44,10 +44,10 @@ public sealed class InputState : IEquatable<InputState>
     /// <summary>Builds the next frame's state from the set of keys currently held plus explicit presses.</summary>
     public static InputState Next(InputState previous, IEnumerable<Key> down, IEnumerable<Key>? extraPressed = null)
     {
-        var pressedExplicit = (extraPressed ?? []).ToImmutableHashSet();
-        var downSet = down.ToImmutableHashSet().Union(pressedExplicit);
-        var pressed = downSet.Except(previous.DownKeys).Union(pressedExplicit);
-        var released = previous.DownKeys.Except(downSet);
+        ImmutableHashSet<Key> pressedExplicit = (extraPressed ?? []).ToImmutableHashSet();
+        ImmutableHashSet<Key> downSet = down.ToImmutableHashSet().Union(pressedExplicit);
+        ImmutableHashSet<Key> pressed = downSet.Except(previous.DownKeys).Union(pressedExplicit);
+        ImmutableHashSet<Key> released = previous.DownKeys.Except(downSet);
         return new InputState(downSet, pressed, released);
     }
 

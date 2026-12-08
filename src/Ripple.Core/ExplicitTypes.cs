@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -20,7 +22,7 @@ public static class ExplicitTypes
 
     public static IEnumerable<Site> Find(SyntaxNode root, SemanticModel model)
     {
-        foreach (var node in root.DescendantNodes())
+        foreach (SyntaxNode node in root.DescendantNodes())
         {
             switch (node)
             {
@@ -37,7 +39,7 @@ public static class ExplicitTypes
                     yield return new Site(type.Span, Name(model.GetTypeInfo(type).Type, model, type.SpanStart), type.Span);
                     break;
                 case DeclarationExpressionSyntax { Type: { IsVar: true } type } declaration:
-                    var text = declaration.Designation switch
+                    string? text = declaration.Designation switch
                     {
                         SingleVariableDesignationSyntax single => Local(model, single) is { } t ? $"{t} {single.Identifier.Text}" : null,
                         DiscardDesignationSyntax => Name(model.GetTypeInfo(declaration).Type, model, declaration.SpanStart) is { } d ? $"{d} _" : null,
@@ -53,10 +55,10 @@ public static class ExplicitTypes
     /// <summary>Applies the nameable sites to a text whose offsets are the tree's minus <paramref name="offset"/>.</summary>
     public static string Apply(string text, IEnumerable<Site> sites, int offset = 0)
     {
-        var builder = new System.Text.StringBuilder(text);
-        foreach (var site in sites.Where(s => s.Replacement is not null).OrderByDescending(s => s.Span.Start))
+        StringBuilder builder = new System.Text.StringBuilder(text);
+        foreach (Site? site in sites.Where(s => s.Replacement is not null).OrderByDescending(s => s.Span.Start))
         {
-            var start = site.Span.Start - offset;
+            int start = site.Span.Start - offset;
             if (start < 0 || start + site.Span.Length > builder.Length) continue;
             builder.Remove(start, site.Span.Length).Insert(start, site.Replacement);
         }
@@ -68,13 +70,13 @@ public static class ExplicitTypes
 
     private static string? Tuple(SemanticModel model, ParenthesizedVariableDesignationSyntax tuple, ITypeSymbol? type)
     {
-        var elements = type is INamedTypeSymbol { IsTupleType: true } named ? named.TupleElements : default;
-        var parts = new List<string>();
-        for (var i = 0; i < tuple.Variables.Count; i++)
+        ImmutableArray<IFieldSymbol> elements = type is INamedTypeSymbol { IsTupleType: true } named ? named.TupleElements : default;
+        List<string> parts = new List<string>();
+        for (int i = 0; i < tuple.Variables.Count; i++)
         {
-            var variable = tuple.Variables[i];
-            var element = !elements.IsDefault && i < elements.Length ? elements[i].Type : null;
-            var part = variable switch
+            VariableDesignationSyntax variable = tuple.Variables[i];
+            ITypeSymbol? element = !elements.IsDefault && i < elements.Length ? elements[i].Type : null;
+            string? part = variable switch
             {
                 SingleVariableDesignationSyntax single => Local(model, single) is { } t ? $"{t} {single.Identifier.Text}" : null,
                 ParenthesizedVariableDesignationSyntax nested => Tuple(model, nested, element),

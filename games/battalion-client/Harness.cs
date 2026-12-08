@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Godot;
@@ -25,11 +26,11 @@ public partial class Main
 
     private void HarnessArgs(string[] args)
     {
-        for (var i = 0; i < args.Length; i++)
+        for (int i = 0; i < args.Length; i++)
         {
             if (args[i] == "--quit-after-shots") _quitAfterShots = true;
             if (i + 1 >= args.Length) continue;
-            var v = args[i + 1];
+            string v = args[i + 1];
             float F() => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture);
             if (args[i] == "--log") _logPath = v;
             if (args[i] == "--shot-every") _shotEvery = F();
@@ -57,19 +58,19 @@ public partial class Main
         if (_pickAt >= 0 && _clock > _pickAt && _spectator.Active) { _pickAt = -1; PickNearestRed(); }
         if (_net.Events.Length > 0 && _net.Events[0] != _lastEvent)
         {
-            foreach (var e in _net.Events.TakeWhile(e => e != _lastEvent).Reverse()) Log("event: " + e);
+            foreach (string e in _net.Events.TakeWhile(e => e != _lastEvent).Reverse()) Log("event: " + e);
             _lastEvent = _net.Events[0];
         }
         _logT -= dt;
-        var me = _net.Me();
+        PlayerView me = _net.Me();
         if (_logT <= 0 && me != null && _player != null)
         {
             _logT = 2;
-            var veh = _net.Vehicles.Values.FirstOrDefault();
-            var pos = me.Seat == 0 ? _player.GlobalPosition : _vehicle.GlobalPosition;
-            var nearest = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1)
+            VehicleView veh = _net.Vehicles.Values.FirstOrDefault();
+            Vector3 pos = me.Seat == 0 ? _player.GlobalPosition : _vehicle.GlobalPosition;
+            (string Kind, float D) nearest = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1)
                 .Select(b => (b.Kind, D: new Vector2(b.X - pos.X, b.Z - pos.Z).Length())).OrderBy(x => x.D).FirstOrDefault();
-            var s = _net.Sides;
+            (float Supply, int Kills, int Losses, int Caps)[] s = _net.Sides;
             Log($"seat {(me.Seat == 0 ? "foot" : me.Seat == 1 ? "driver" : "gunner")} pos ({pos.X:0},{pos.Y:0},{pos.Z:0}) hp {me.Health:0}{(me.Down ? " DOWN" : "")} " +
                 $"ifv {(veh == null ? "-" : veh.Down ? "DOWN" : $"{veh.Health:0}")} speed {(me.Seat == 1 ? _vehicle.Velocity.Length() : _player.Velocity.Length()):0.0} " +
                 $"nearest enemy {(nearest.Kind == null ? "-" : $"{nearest.Kind} {nearest.D:0} m")} rounds {_units.ShellsInFlight} tracers {_units.TracersDrawn} bolts {_units.BoltsDrawn} speed {_units.TimeScale:0.#} clock {_net.Clock.Mode} {_net.Clock.Cursor} shown {_units.ShownFrame:0.0} picked {_spectator.Selected} shots {R.GetGlobal("ShotsFired")} hits {R.GetGlobal("ShotsHit")} " +
@@ -81,7 +82,7 @@ public partial class Main
             if (_shotT <= 0)
             {
                 _shotT = _shotEvery;
-                var path = $"{_shotPrefix ?? "shot"}_{_shotN++:000}.png";
+                string path = $"{_shotPrefix ?? "shot"}_{_shotN++:000}.png";
                 GetViewport().GetTexture().GetImage().SavePng(path);
                 Log("screenshot " + path);
             }
@@ -107,22 +108,22 @@ public partial class Main
         if (_watchT <= 0 || (_watchT < 2 && _units.LastLaunch != null))
         {
             _watchT = 3;
-            var blue = _net.Bodies.Values.Where(b => b.Alive && b.Side == 0).ToList();
-            var red = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1).ToList();
-            var best = float.MaxValue;
-            foreach (var a in blue)
-                foreach (var b in red)
+            List<BodyView> blue = _net.Bodies.Values.Where(b => b.Alive && b.Side == 0).ToList();
+            List<BodyView> red = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1).ToList();
+            float best = float.MaxValue;
+            foreach (BodyView a in blue)
+                foreach (BodyView b in red)
                 {
-                    var d = (a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z);
+                    float d = (a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z);
                     if (d < best) { best = d; _watchFrom = new Vector3(a.X, 0, a.Z); _watchAt = new Vector3(b.X, 0, b.Z); }
                 }
             if (_units.LastLaunch is { } shot) { _watchFrom = shot.From; _watchAt = shot.Toward; _units.LastLaunch = null; }
         }
         if (_terrain?.Map == null) return;
-        var at = new Vector3(_watchAt.X, _terrain.HeightAt(_watchAt.X, _watchAt.Z) + 2, _watchAt.Z);
-        var back = (_watchFrom - _watchAt) with { Y = 0 };
+        Vector3 at = new Vector3(_watchAt.X, _terrain.HeightAt(_watchAt.X, _watchAt.Z) + 2, _watchAt.Z);
+        Vector3 back = (_watchFrom - _watchAt) with { Y = 0 };
         back = back.LengthSquared() < 1 ? Vector3.Back : back.Normalized();
-        var from = _watchFrom + back * 30;
+        Vector3 from = _watchFrom + back * 30;
         _watchCam.GlobalPosition = new Vector3(from.X, _terrain.HeightAt(from.X, from.Z) + 14, from.Z);
         _watchCam.LookAt(at, Vector3.Up);
         _watchCam.MakeCurrent();
@@ -134,15 +135,15 @@ public partial class Main
     /// <summary>--spectate s: the debug camera, 60 m behind and 30 m above the blue body nearest a red one, facing it.</summary>
     private void SpectateFight()
     {
-        var blue = _net.Bodies.Values.Where(b => b.Alive && b.Side == 0).ToList();
-        var red = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1).ToList();
+        List<BodyView> blue = _net.Bodies.Values.Where(b => b.Alive && b.Side == 0).ToList();
+        List<BodyView> red = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1).ToList();
         if (blue.Count == 0 || red.Count == 0) return;
-        var (a, r) = blue.SelectMany(x => red.Select(y => (x, y))).MinBy(p => (p.x.X - p.y.X) * (p.x.X - p.y.X) + (p.x.Z - p.y.Z) * (p.x.Z - p.y.Z));
-        var at = new Vector3(r.X, _terrain.HeightAt(r.X, r.Z), r.Z);
-        var from = new Vector3(a.X, 0, a.Z);
-        var back = (from - at) with { Y = 0 };
+        (BodyView a, BodyView r) = blue.SelectMany(x => red.Select(y => (x, y))).MinBy(p => (p.x.X - p.y.X) * (p.x.X - p.y.X) + (p.x.Z - p.y.Z) * (p.x.Z - p.y.Z));
+        Vector3 at = new Vector3(r.X, _terrain.HeightAt(r.X, r.Z), r.Z);
+        Vector3 from = new Vector3(a.X, 0, a.Z);
+        Vector3 back = (from - at) with { Y = 0 };
         back = back.LengthSquared() < 1 ? Vector3.Back : back.Normalized();
-        var eye = from + back * 60;
+        Vector3 eye = from + back * 60;
         eye.Y = _terrain.HeightAt(eye.X, eye.Z) + 30;
         _spectator.Enter(new Transform3D(Basis.Identity, eye).LookingAt(at, Vector3.Up));
         Log($"spectating from ({eye.X:0},{eye.Y:0},{eye.Z:0}) toward #{r.Id}");
@@ -151,11 +152,11 @@ public partial class Main
     /// <summary>--pick s: a left click on the red body nearest the debug camera that is in view.</summary>
     private void PickNearestRed()
     {
-        var cam = _spectator.Camera;
-        var target = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1 && _units.Locate(b.Id) is { } p && !cam.IsPositionBehind(p))
+        Camera3D cam = _spectator.Camera;
+        BodyView target = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1 && _units.Locate(b.Id) is { } p && !cam.IsPositionBehind(p))
             .OrderBy(b => cam.GlobalPosition.DistanceTo(_units.Locate(b.Id).Value)).FirstOrDefault();
         if (target == null) { Log("pick: no red body in view"); return; }
-        var screen = cam.UnprojectPosition(_units.Locate(target.Id).Value + Vector3.Up);
+        Vector2 screen = cam.UnprojectPosition(_units.Locate(target.Id).Value + Vector3.Up);
         _spectator.PickAt(screen);
         Log($"pick: clicked at ({screen.X:0},{screen.Y:0}) on #{target.Id}, selected #{_spectator.Selected}");
     }

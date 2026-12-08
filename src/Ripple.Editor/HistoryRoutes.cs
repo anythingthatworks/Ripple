@@ -2,6 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Ripple.Builtins;
+using Ripple.Core;
 using Ripple.Runtime;
 
 namespace Ripple.Editor;
@@ -14,14 +16,14 @@ internal static class HistoryRoutes
 {
     public static void Map(WebApplication app, ProgramHost host)
     {
-        var runtime = host.Runtime;
+        RippleRuntime runtime = host.Runtime;
 
         app.MapPost("/api/control", async (HttpRequest request) =>
         {
             JsonNode? body;
             try { body = await JsonNode.ParseAsync(request.Body); }
             catch (JsonException) { body = null; }
-            var action = Text(body, "action");
+            string? action = Text(body, "action");
             switch (action)
             {
                 case "pause": runtime.Pause(); break;
@@ -58,8 +60,8 @@ internal static class HistoryRoutes
 
         app.MapGet("/api/history", () =>
         {
-            var history = runtime.History();
-            var status = Status(runtime, history);
+            HistoryInfo history = runtime.History();
+            JsonObject status = Status(runtime, history);
             status["cut"] = history.Cut;
             status["codeVersion"] = history.CodeVersion;
             status["frames"] = new JsonArray(history.Frames.Select(f => (JsonNode)new JsonObject
@@ -84,8 +86,8 @@ internal static class HistoryRoutes
         {
             if (runtime.StateAt(n) is not { } snapshot)
                 return Results.NotFound(new { error = $"The state at the end of frame {n} is not in the history." });
-            var values = new JsonObject();
-            foreach (var name in (names ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            JsonObject values = new JsonObject();
+            foreach (string name in (names ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 values[name] = SnapshotJson.Value(snapshot, name);
             return Results.Text(new JsonObject { ["frame"] = n, ["values"] = values }.ToJsonString(), "application/json");
         });
@@ -96,31 +98,31 @@ internal static class HistoryRoutes
         // `function` keeps every run of one reaction ("DecideTick#0", "DecideTick#1", ...) or one definition ("define Map").
         app.MapGet("/api/frames/{n:long}/calls", (long n, string? invocation, string? function, int? entity, int? limit) =>
         {
-            var recording = runtime.RecordCalls(n);
+            RippleRuntime.CallRecording? recording = runtime.RecordCalls(n);
             if (recording is null) return Results.NotFound(new { error = $"Frame {n} is not in the history, so it cannot be replayed." });
             IReadOnlyList<Ripple.Builtins.CallNode> calls = recording.Calls;
             if (invocation is not null) calls = calls.Where(c => c.Invocation == invocation).ToList();
             if (function is not null)
                 calls = calls.Where(c => c.Invocation is { } i && (i == $"define {function}" || i.StartsWith(function + "#", StringComparison.Ordinal))).ToList();
-            var related = false;
+            bool related = false;
             if (entity is int e)
             {
-                var marks = new[] { $"#{e},", $"#{e})", $"#{e} ", $"Id: {e},", $"Id: {e} }}" };
-                var hit = calls.Where(c => marks.Any(m => c.Args.Contains(m, StringComparison.Ordinal) || c.Args == $"#{e}")).Select(c => c.Index).ToHashSet();
+                string[] marks = new[] { $"#{e},", $"#{e})", $"#{e} ", $"Id: {e},", $"Id: {e} }}" };
+                HashSet<int> hit = calls.Where(c => marks.Any(m => c.Args.Contains(m, StringComparison.Ordinal) || c.Args == $"#{e}")).Select(c => c.Index).ToHashSet();
                 if (hit.Count > 0)
                 {
                     related = true;
-                    var keep = new HashSet<int>(hit);
-                    var byIndex = recording.Calls.ToDictionary(c => c.Index);
-                    foreach (var c in calls) // descendants: calls whose ancestor is kept
+                    HashSet<int> keep = new HashSet<int>(hit);
+                    Dictionary<int, CallNode> byIndex = recording.Calls.ToDictionary(c => c.Index);
+                    foreach (CallNode c in calls) // descendants: calls whose ancestor is kept
                         if (c.Parent >= 0 && keep.Contains(c.Parent)) keep.Add(c.Index);
-                    foreach (var i in hit.ToList()) // ancestors
-                        for (var p = byIndex[i].Parent; p >= 0 && keep.Add(p); p = byIndex[p].Parent) { }
+                    foreach (int i in hit.ToList()) // ancestors
+                        for (int p = byIndex[i].Parent; p >= 0 && keep.Add(p); p = byIndex[p].Parent) { }
                     calls = calls.Where(c => keep.Contains(c.Index)).ToList();
                 }
             }
-            var max = Math.Clamp(limit ?? 3000, 1, 20000);
-            var list = new JsonArray(calls.Take(max).Select(c => (JsonNode)new JsonObject
+            int max = Math.Clamp(limit ?? 3000, 1, 20000);
+            JsonArray list = new JsonArray(calls.Take(max).Select(c => (JsonNode)new JsonObject
             {
                 ["i"] = c.Index, ["parent"] = c.Parent, ["depth"] = c.Depth, ["fn"] = c.Function, ["args"] = c.Args, ["result"] = c.Result,
             }).ToArray());
@@ -134,7 +136,7 @@ internal static class HistoryRoutes
         // A [View] drawn now, or at the end of a recorded frame: the program's own picture of its state, as SVG markup.
         app.MapGet("/api/views/{name}", (string name, long? frame) =>
         {
-            var svg = runtime.EvaluateView(name, frame);
+            string? svg = runtime.EvaluateView(name, frame);
             return svg is null
                 ? Results.NotFound(new { error = frame is null ? $"No view '{name}'." : $"Frame {frame} is not in the history." })
                 : Results.Text(new JsonObject { ["name"] = name, ["frame"] = frame, ["svg"] = svg }.ToJsonString(), "application/json");
@@ -150,7 +152,7 @@ internal static class HistoryRoutes
                 changes = runtime.Changes.Of(name, entity, Math.Clamp(limit ?? 200, 1, 2000), before);
                 oldest = runtime.Changes.OldestFrame(name);
             }
-            var list = new JsonArray(changes.Select(c => (JsonNode)new JsonObject
+            JsonArray list = new JsonArray(changes.Select(c => (JsonNode)new JsonObject
             {
                 ["frame"] = c.Frame, ["entity"] = c.Entity, ["value"] = Values.Short(c.Value, entity), ["by"] = c.By,
             }).ToArray());
@@ -160,23 +162,23 @@ internal static class HistoryRoutes
         // One entity: every per-entity variable it has, at the end of `frame` (default: now).
         app.MapGet("/api/entities/{id:int}", (int id, long? frame) =>
         {
-            var components = new JsonArray();
+            JsonArray components = new JsonArray();
             lock (runtime.Sync)
             {
-                var snapshot = frame is long f ? runtime.StateAt(f) : null;
-                foreach (var v in runtime.Analysis.Variables.Values.Where(v => v.PerEntity).OrderBy(v => v.Name, StringComparer.Ordinal))
+                StateSnapshot? snapshot = frame is long f ? runtime.StateAt(f) : null;
+                foreach (VariableDecl? v in runtime.Analysis.Variables.Values.Where(v => v.PerEntity).OrderBy(v => v.Name, StringComparer.Ordinal))
                 {
                     object? value;
                     bool has;
                     if (snapshot is not null)
                     {
-                        var table = snapshot.Table(v.Name);
+                        StateSnapshot.TableValue? table = snapshot.Table(v.Name);
                         has = table is not null && table.Live.TryGetValue(id, out value);
                         value = has ? table!.Live[id] : null;
                     }
                     else
                     {
-                        has = runtime.State.Tables.TryGetValue(v.Name, out var slot) && slot.Table.Live.ContainsKey(id);
+                        has = runtime.State.Tables.TryGetValue(v.Name, out StateStore.TableSlot? slot) && slot.Table.Live.ContainsKey(id);
                         value = has ? slot!.Table.Live[id] : null;
                     }
                     if (!has) continue;
@@ -194,13 +196,13 @@ internal static class HistoryRoutes
         // Live entities (those with `component`, if given), each with a short label from its name-like values.
         app.MapGet("/api/entities", (string? component, int? limit) =>
         {
-            var items = new JsonArray();
+            JsonArray items = new JsonArray();
             lock (runtime.Sync)
             {
-                var ids = component is not null && runtime.State.Tables.TryGetValue(component, out var only)
+                List<int> ids = component is not null && runtime.State.Tables.TryGetValue(component, out StateStore.TableSlot? only)
                     ? only.Table.Live.Keys.ToList()
                     : runtime.State.Tables.Values.SelectMany(t => t.Table.Live.Keys).Distinct().Order().ToList();
-                foreach (var id in ids.Take(Math.Clamp(limit ?? 500, 1, 5000)))
+                foreach (int id in ids.Take(Math.Clamp(limit ?? 500, 1, 5000)))
                     items.Add(new JsonObject { ["id"] = id, ["label"] = EntityLabel(runtime, id) });
             }
             return Results.Text(new JsonObject { ["component"] = component, ["entities"] = items }.ToJsonString(), "application/json");
@@ -215,13 +217,13 @@ internal static class HistoryRoutes
     /// </summary>
     private static string EntityLabel(RippleRuntime runtime, int id)
     {
-        var scalars = new List<(string Name, string Value)>();
-        foreach (var (name, slot) in runtime.State.Tables.OrderBy(t => t.Key, StringComparer.Ordinal))
+        List<(string Name, string Value)> scalars = new List<(string Name, string Value)>();
+        foreach ((string? name, StateStore.TableSlot? slot) in runtime.State.Tables.OrderBy(t => t.Key, StringComparer.Ordinal))
         {
-            if (!slot.Table.Live.TryGetValue(id, out var v) || v is null) continue;
+            if (!slot.Table.Live.TryGetValue(id, out object? v) || v is null) continue;
             if (v is string or bool or Enum || v.GetType().IsPrimitive) scalars.Add((name, Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) ?? ""));
         }
-        var picked = scalars.Where(s => NameLike.Any(n => s.Name.Equals(n, StringComparison.OrdinalIgnoreCase) || s.Name.EndsWith(n, StringComparison.Ordinal)))
+        List<(string Name, string Value)> picked = scalars.Where(s => NameLike.Any(n => s.Name.Equals(n, StringComparison.OrdinalIgnoreCase) || s.Name.EndsWith(n, StringComparison.Ordinal)))
             .OrderBy(s => Array.FindIndex(NameLike, n => s.Name.EndsWith(n, StringComparison.OrdinalIgnoreCase))).Take(3).ToList();
         if (picked.Count == 0) picked = scalars.Take(2).ToList();
         return string.Join(" · ", picked.Select(s => $"{s.Name} {s.Value}"));
@@ -238,9 +240,9 @@ internal static class HistoryRoutes
     /// </summary>
     public static JsonObject TraceJson(FrameTrace trace, FrameRecord? record)
     {
-        var happenings = trace.Happenings;
-        var byInvocation = happenings.Where(h => h.Invocation is not null).ToLookup(h => h.Invocation!.Value);
-        var depths = trace.Invocations.Take(DetailLimit).GroupBy(i => i.Depth).OrderBy(g => g.Key).Select(g => (JsonNode)new JsonObject
+        IReadOnlyList<Happening> happenings = trace.Happenings;
+        ILookup<int, Happening> byInvocation = happenings.Where(h => h.Invocation is not null).ToLookup(h => h.Invocation!.Value);
+        JsonNode[] depths = trace.Invocations.Take(DetailLimit).GroupBy(i => i.Depth).OrderBy(g => g.Key).Select(g => (JsonNode)new JsonObject
         {
             ["depth"] = g.Key,
             ["invocations"] = new JsonArray(g.Select(i => (JsonNode)new JsonObject
@@ -343,26 +345,26 @@ internal static class HistoryRoutes
 
     private static object Error(string message, RippleRuntime runtime)
     {
-        var status = Status(runtime);
+        JsonObject status = Status(runtime);
         status["error"] = message;
         return status;
     }
 
     private static string? Text(JsonNode? body, string name) =>
-        body?[name] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        body?[name] is JsonValue v && v.TryGetValue<string>(out string? s) ? s : null;
 
     private static long? Long(JsonNode? body, string name)
     {
         if (body?[name] is not JsonValue v) return null;
-        if (v.TryGetValue<long>(out var l)) return l;
-        return v.TryGetValue<double>(out var d) ? (long)d : null;
+        if (v.TryGetValue<long>(out long l)) return l;
+        return v.TryGetValue<double>(out double d) ? (long)d : null;
     }
 
     private static double? Double(JsonNode? body, string name)
     {
         if (body?[name] is not JsonValue v) return null;
-        if (v.TryGetValue<double>(out var d)) return d;
-        return v.TryGetValue<long>(out var l) ? l : null;
+        if (v.TryGetValue<double>(out double d)) return d;
+        return v.TryGetValue<long>(out long l) ? l : null;
     }
 }
 
@@ -374,8 +376,8 @@ public static class SnapshotJson
         if (snapshot.Globals.FirstOrDefault(g => g.Name == name) is { } global) return StateJson.ToNode(global.Value);
         if (snapshot.Table(name) is { } table)
         {
-            var obj = new JsonObject();
-            foreach (var (id, value) in table.Live) obj[id.ToString()] = StateJson.ToNode(value);
+            JsonObject obj = new JsonObject();
+            foreach ((int id, object? value) in table.Live) obj[id.ToString()] = StateJson.ToNode(value);
             return obj;
         }
         return name switch
@@ -386,7 +388,7 @@ public static class SnapshotJson
             "ScreenHeight" => snapshot.ScreenHeight,
             "Started" => snapshot.Started,
             "Screen" => snapshot.Screen.Count,
-            _ when name.StartsWith("Key", StringComparison.Ordinal) && Enum.TryParse<Ripple.Builtins.Key>(name[3..], out var key) => snapshot.Keys.Down(key),
+            _ when name.StartsWith("Key", StringComparison.Ordinal) && Enum.TryParse<Ripple.Builtins.Key>(name[3..], out Key key) => snapshot.Keys.Down(key),
             "Entities" => snapshot.Entities.Live.Length,
             _ => null,
         };
@@ -420,21 +422,21 @@ public static class Values
             {
                 if (entity is int e && a.Count > 1 && a.All(x => x is JsonObject))
                 {
-                    var mine = a.Where(x => IdOf((JsonObject)x!) == e).ToList();
+                        List<JsonNode?> mine = a.Where(x => IdOf((JsonObject)x!) == e).ToList();
                     if (mine.Count > 0)
                         return new JsonObject { ["of"] = a.Count, ["entity"] = e, ["item"] = Trim(mine[0]!.DeepClone(), entity, depth + 1) };
                 }
                 if (depth >= 3) return $"[{a.Count} items]";
-                var keep = depth == 0 ? 12 : 6;
-                var r = new JsonArray(a.Take(keep).Select(x => Trim(x?.DeepClone(), entity, depth + 1)).ToArray());
+                    int keep = depth == 0 ? 12 : 6;
+                    JsonArray r = new JsonArray(a.Take(keep).Select(x => Trim(x?.DeepClone(), entity, depth + 1)).ToArray());
                 if (a.Count > keep) r.Add($"… {a.Count - keep} more ({a.Count} items)");
                 return r;
             }
             case JsonObject o:
             {
                 if (depth >= 4) return "{…}";
-                var r = new JsonObject();
-                foreach (var (k, v) in o) r[k] = Trim(v?.DeepClone(), entity, depth + 1);
+                    JsonObject r = new JsonObject();
+                foreach ((string? k, JsonNode? v) in o) r[k] = Trim(v?.DeepClone(), entity, depth + 1);
                 return r;
             }
             default:
@@ -443,7 +445,7 @@ public static class Values
     }
 
     private static int? IdOf(JsonObject o) =>
-        (o.TryGetPropertyValue("Id", out var id) || o.TryGetPropertyValue("Entity", out id)) && id is JsonValue v && v.TryGetValue<int>(out var n) ? n : null;
+        (o.TryGetPropertyValue("Id", out JsonNode? id) || o.TryGetPropertyValue("Entity", out id)) && id is JsonValue v && v.TryGetValue<int>(out int n) ? n : null;
 
     public static JsonNode? Json(object? value)
     {
@@ -451,8 +453,8 @@ public static class Values
         {
             case System.Collections.Immutable.ImmutableSortedDictionary<int, object?> table:
             {
-                var entries = new JsonObject();
-                foreach (var (id, v) in table.Take(MaxEntries)) entries[id.ToString()] = StateJson.ToNode(v);
+                    JsonObject entries = new JsonObject();
+                foreach ((int id, object? v) in table.Take(MaxEntries)) entries[id.ToString()] = StateJson.ToNode(v);
                 return new JsonObject { ["table"] = entries, ["count"] = table.Count };
             }
             case object?[] items:

@@ -47,26 +47,26 @@ public sealed partial class LanguageService
 
     private Model Build()
     {
-        var analysis = _context.Analysis;
-        var projectId = ProjectId.CreateNewId("RippleProgram");
-        var info = ProjectInfo.Create(projectId, VersionStamp.Create(), "RippleProgram", "RippleProgram", LanguageNames.CSharp,
+        ProgramAnalysis analysis = _context.Analysis;
+        ProjectId projectId = ProjectId.CreateNewId("RippleProgram");
+        ProjectInfo info = ProjectInfo.Create(projectId, VersionStamp.Create(), "RippleProgram", "RippleProgram", LanguageNames.CSharp,
             compilationOptions: RoslynSetup.CompilationOptions, parseOptions: RoslynSetup.ParseOptions,
             metadataReferences: RoslynSetup.References);
         // Solutions are only ever derived from the workspace's empty one, never applied back, so each build starts clean.
-        var solution = _workspace.CurrentSolution
+        Solution solution = _workspace.CurrentSolution
             .AddProject(info)
             .AddDocument(DocumentId.CreateNewId(projectId, "<prelude>"), "<prelude>.cs", SourceText.From(RoslynSetup.Prelude, Encoding.UTF8));
-        var documents = new Dictionary<string, DocumentId>(StringComparer.Ordinal);
-        var texts = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var fragment in analysis.Source.Fragments)
+        Dictionary<string, DocumentId> documents = new Dictionary<string, DocumentId>(StringComparer.Ordinal);
+        Dictionary<string, string> texts = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (Fragment fragment in analysis.Source.Fragments)
         {
-            var id = DocumentId.CreateNewId(projectId, fragment.Name);
+            DocumentId id = DocumentId.CreateNewId(projectId, fragment.Name);
             solution = solution.AddDocument(id, fragment.Name + ".cs", SourceText.From(Wrap(analysis.Mangler.Apply(fragment.Name, fragment.Text)), Encoding.UTF8), filePath: fragment.Name + ".cs");
             documents[fragment.Name] = id;
             texts[fragment.Name] = fragment.Text;
         }
-        var declarations = DocumentId.CreateNewId(projectId, "<definitions>");
-        var declarationsText = analysis.DeclarationsTree.ToString();
+        DocumentId declarations = DocumentId.CreateNewId(projectId, "<definitions>");
+        string declarationsText = analysis.DeclarationsTree.ToString();
         solution = solution.AddDocument(declarations, DefinitionsPath, SourceText.From(declarationsText, Encoding.UTF8), filePath: DefinitionsPath);
         return new Model(solution, projectId, documents, texts, analysis, _context.Version, declarations, declarationsText);
     }
@@ -76,11 +76,11 @@ public sealed partial class LanguageService
     {
         try
         {
-            var model = _model;
-            var first = model.Texts.Keys.OrderBy(n => n, StringComparer.Ordinal).FirstOrDefault();
+            Model model = _model;
+            string? first = model.Texts.Keys.OrderBy(n => n, StringComparer.Ordinal).FirstOrDefault();
             if (first is not null)
             {
-                var text = model.Texts[first];
+                string text = model.Texts[first];
                 await CompleteAsync(new LangRequest(first, text, 0, 1, 1), ct);
                 await HoverAsync(new LangRequest(first, text, 0, 1, 1), ct);
                 await SignatureHelpAsync(new LangRequest(first, text, 0, 1, 1), ct);
@@ -134,18 +134,18 @@ public sealed partial class LanguageService
     internal static int ToFragmentOffset(SourceText text, int line, int column)
     {
         if (text.Lines.Count == 0) return 0;
-        var l = text.Lines[Math.Clamp(line - 1, 0, text.Lines.Count - 1)];
+        TextLine l = text.Lines[Math.Clamp(line - 1, 0, text.Lines.Count - 1)];
         return Math.Clamp(l.Start + Math.Max(0, column - 1), l.Start, l.End);
     }
 
     /// <summary>A document span as a fragment range, or null if any of it lies in the prelude or the wrapper.</summary>
     internal static LangRange? MapSpan(SourceText fragmentText, TextSpan documentSpan)
     {
-        var start = documentSpan.Start - Prefix;
-        var end = documentSpan.End - Prefix;
+        int start = documentSpan.Start - Prefix;
+        int end = documentSpan.End - Prefix;
         if (start < 0 || end > fragmentText.Length || end < start) return null;
-        var a = fragmentText.Lines.GetLinePosition(start);
-        var b = fragmentText.Lines.GetLinePosition(end);
+        LinePosition a = fragmentText.Lines.GetLinePosition(start);
+        LinePosition b = fragmentText.Lines.GetLinePosition(end);
         return new LangRange(a.Line + 1, a.Character + 1, b.Line + 1, b.Character + 1);
     }
 
@@ -153,21 +153,21 @@ public sealed partial class LanguageService
     internal static FragmentLocation? MapLocation(Snapshot snap, Document? document, TextSpan span)
     {
         if (document is null || snap.FragmentOf(document.Id) is not { } fragment) return null;
-        var text = fragment == snap.Fragment ? snap.FragmentText : SourceText.From(snap.TextOf(fragment));
+        SourceText text = fragment == snap.Fragment ? snap.FragmentText : SourceText.From(snap.TextOf(fragment));
         return MapSpan(text, span) is { } range ? new FragmentLocation(fragment, range) : null;
     }
 
     internal Snapshot Take(LangRequest request)
     {
-        var model = _model;
-        var solution = model.Solution;
-        var documents = model.Documents;
+        Model model = _model;
+        Solution solution = model.Solution;
+        IReadOnlyDictionary<string, DocumentId> documents = model.Documents;
         // The documents mirror the analyzer's compilation: reactions and definitions under their internal names (the same
         // length, so positions are unchanged) and the declarations of defined variables (REACTIONS_SPEC, D90).
-        var mangler = ManglerFor(model, request.Fragment, request.Text);
-        var wrapped = SourceText.From(Wrap(mangler.Apply(request.Fragment, request.Text)), Encoding.UTF8);
+        Mangler mangler = ManglerFor(model, request.Fragment, request.Text);
+        SourceText wrapped = SourceText.From(Wrap(mangler.Apply(request.Fragment, request.Text)), Encoding.UTF8);
         DocumentId id;
-        if (documents.TryGetValue(request.Fragment, out var existing))
+        if (documents.TryGetValue(request.Fragment, out DocumentId? existing))
         {
             id = existing;
             solution = solution.WithDocumentText(id, wrapped);
@@ -177,11 +177,11 @@ public sealed partial class LanguageService
             // A fragment created since the last rebuild: add it to this snapshot only. It may renumber the others.
             id = DocumentId.CreateNewId(model.Project, request.Fragment);
             solution = solution.AddDocument(id, request.Fragment + ".cs", wrapped, filePath: request.Fragment + ".cs");
-            foreach (var (name, docId) in documents)
+            foreach ((string? name, DocumentId? docId) in documents)
                 solution = solution.WithDocumentText(docId, SourceText.From(Wrap(mangler.Apply(name, model.Texts[name])), Encoding.UTF8));
             documents = new Dictionary<string, DocumentId>(documents, StringComparer.Ordinal) { [request.Fragment] = id };
         }
-        var declarations = mangler.DeclarationsTree(model.Analysis.Variables.Values.Where(v => !v.IsDefined).Select(v => v.Name));
+        string declarations = mangler.DeclarationsTree(model.Analysis.Variables.Values.Where(v => !v.IsDefined).Select(v => v.Name));
         if (declarations != model.DeclarationsText)
             solution = solution.WithDocumentText(model.Declarations, SourceText.From(declarations, Encoding.UTF8));
         return new Snapshot
@@ -203,11 +203,11 @@ public sealed partial class LanguageService
     /// <summary>The internal names with one fragment's buffer in place of its disk text (the disk plan when it is unchanged).</summary>
     private Mangler ManglerFor(Model model, string fragment, string text)
     {
-        if (model.Texts.TryGetValue(fragment, out var disk) && disk == text) return model.Analysis.Mangler;
-        var hash = Hash(text);
+        if (model.Texts.TryGetValue(fragment, out string? disk) && disk == text) return model.Analysis.Mangler;
+        string hash = Hash(text);
         if (_lastMangler is { } last && last.Version == model.Version && last.Fragment == fragment && last.Hash == hash) return last.Mangler;
-        var texts = new Dictionary<string, string>(model.Texts, StringComparer.Ordinal) { [fragment] = text };
-        var mangler = Mangler.Plan(texts);
+        Dictionary<string, string> texts = new Dictionary<string, string>(model.Texts, StringComparer.Ordinal) { [fragment] = text };
+        Mangler mangler = Mangler.Plan(texts);
         _lastMangler = (model.Version, fragment, hash, mangler);
         return mangler;
     }
@@ -220,14 +220,14 @@ public sealed partial class LanguageService
     /// </summary>
     internal ProgramAnalysis AnalyzeBuffer(string fragment, string text)
     {
-        var model = _model;
-        var key = $"{model.Version}:{fragment}:{Hash(text)}";
-        if (_analyses.TryGetValue(key, out var cached)) return cached;
-        var analysis = AnalyzeWith(model.Texts, new Dictionary<string, string?> { [fragment] = text });
+        Model model = _model;
+        string key = $"{model.Version}:{fragment}:{Hash(text)}";
+        if (_analyses.TryGetValue(key, out ProgramAnalysis? cached)) return cached;
+        ProgramAnalysis analysis = AnalyzeWith(model.Texts, new Dictionary<string, string?> { [fragment] = text });
         if (_analyses.TryAdd(key, analysis))
         {
             _analysisOrder.Enqueue(key);
-            while (_analysisOrder.Count > 16 && _analysisOrder.TryDequeue(out var old)) _analyses.TryRemove(old, out _);
+            while (_analysisOrder.Count > 16 && _analysisOrder.TryDequeue(out string? old)) _analyses.TryRemove(old, out _);
         }
         return analysis;
     }
@@ -235,8 +235,8 @@ public sealed partial class LanguageService
     /// <summary>Analyzes the program on disk with some fragments replaced (null text removes one).</summary>
     internal static ProgramAnalysis AnalyzeWith(IReadOnlyDictionary<string, string> disk, IReadOnlyDictionary<string, string?> changes)
     {
-        var texts = new Dictionary<string, string>(disk, StringComparer.Ordinal);
-        foreach (var (name, text) in changes)
+        Dictionary<string, string> texts = new Dictionary<string, string>(disk, StringComparer.Ordinal);
+        foreach ((string? name, string? text) in changes)
         {
             if (text is null) texts.Remove(name);
             else texts[name] = text;

@@ -32,62 +32,62 @@ public sealed partial class LanguageService
 
     public async Task<CompletionResult> CompleteAsync(LangRequest request, CancellationToken ct = default)
     {
-        var snap = Take(request);
-        var document = snap.Document;
-        var position = snap.ToDocument(request.Line, request.Column);
-        var service = CompletionService.GetService(document);
+        Snapshot snap = Take(request);
+        Document document = snap.Document;
+        int position = snap.ToDocument(request.Line, request.Column);
+        CompletionService? service = CompletionService.GetService(document);
         if (service is null) return new([], false);
-        var list = await service.GetCompletionsAsync(document, position, cancellationToken: ct);
-        var root = (await document.GetSyntaxRootAsync(ct))!;
-        var model = (await document.GetSemanticModelAsync(ct))!;
-        var text = await document.GetTextAsync(ct);
+        CompletionList list = await service.GetCompletionsAsync(document, position, cancellationToken: ct);
+        SyntaxNode root = (await document.GetSyntaxRootAsync(ct))!;
+        SemanticModel model = (await document.GetSemanticModelAsync(ct))!;
+        SourceText text = await document.GetTextAsync(ct);
 
-        var span = list.Span;
-        var typed = text.ToString(TextSpan.FromBounds(Math.Min(span.Start, position), position));
-        var context = CompletionContext.At(root, model, position, snap, this);
-        var container = ContainerAt(root, model, span.Start, ct);
-        var range = snap.ToRange(span) ?? snap.ToRange(new TextSpan(position, 0))!;
+        TextSpan span = list.Span;
+        string typed = text.ToString(TextSpan.FromBounds(Math.Min(span.Start, position), position));
+        CompletionContext context = CompletionContext.At(root, model, position, snap, this);
+        INamespaceOrTypeSymbol? container = ContainerAt(root, model, span.Start, ct);
+        LangRange range = snap.ToRange(span) ?? snap.ToRange(new TextSpan(position, 0))!;
 
-        var candidates = new List<(CompletionItemDto Dto, CompletionItem? Item, int Rank)>();
-        var cache = new Dictionary<string, CompletionItem>(StringComparer.Ordinal);
-        var demotedNames = new HashSet<string>(StringComparer.Ordinal);
-        var inScope = SymbolsInScope(model, position, container);
+        List<(CompletionItemDto Dto, CompletionItem? Item, int Rank)> candidates = new List<(CompletionItemDto Dto, CompletionItem? Item, int Rank)>();
+        Dictionary<string, CompletionItem> cache = new Dictionary<string, CompletionItem>(StringComparer.Ordinal);
+        HashSet<string> demotedNames = new HashSet<string>(StringComparer.Ordinal);
+        Dictionary<string, ISymbol> inScope = SymbolsInScope(model, position, container);
 
-        foreach (var item in list.ItemsList)
+        foreach (CompletionItem item in list.ItemsList)
         {
             ct.ThrowIfCancellationRequested();
-            var quality = MatchQuality(item.FilterText, typed);
+            int quality = MatchQuality(item.FilterText, typed);
             if (quality < 0) continue;
             if (Mangler.IsMangled(item.DisplayText)) continue; // a reaction or a definition's internal name: code uses the variable
             if (item.DisplayText.StartsWith("__", StringComparison.Ordinal)) continue; // the runtime's plumbing
-            var isKeyword = item.Tags.Contains(WellKnownTags.Keyword);
+            bool isKeyword = item.Tags.Contains(WellKnownTags.Keyword);
             if ((isKeyword || item.Tags.Contains(WellKnownTags.Snippet)) && ConstructRules.DisallowedKeywords.Contains(item.DisplayText)) continue; // a keyword or its snippet
 
             // Types from namespaces the prelude does not import: fragments cannot add usings, so they insert qualified.
             ISymbol? symbol = null;
-            var importedFrom = (string?)null;
+            string? importedFrom = (string?)null;
             if (!isKeyword && !inScope.TryGetValue(item.DisplayText, out symbol) && IsImportItem(item))
             {
                 importedFrom = item.InlineDescription;
                 if (ApiRules.IsDisallowedTypeName(importedFrom, item.DisplayText)) continue;                  // RP015
                 if (context.InVariableType) symbol = ImportedType(model.Compilation, importedFrom, item.DisplayText);
             }
-            var verdict = context.Judge(item, symbol, model.Compilation);
+            CompletionContext.Verdict verdict = context.Judge(item, symbol, model.Compilation);
             if (verdict.Remove) continue;
             if (verdict.Demoted && symbol is not null) demotedNames.Add(symbol.Name);
 
-            var rippleKind = RippleSymbols.VariableKind(symbol);
-            var detail = rippleKind is not null ? $"{rippleKind} {RippleSymbols.ValueType(symbol!)}" : DetailOf(item, symbol);
+            string? rippleKind = RippleSymbols.VariableKind(symbol);
+            string detail = rippleKind is not null ? $"{rippleKind} {RippleSymbols.ValueType(symbol!)}" : DetailOf(item, symbol);
             if (verdict.Note is not null) detail = $"{detail} · {verdict.Note}".TrimStart(' ', '·');
             // The program, then Ripple, then C# keywords, then .NET types (many, and rarely wanted unless typed).
-            var group = importedFrom is not null ? 4 : symbol is null ? 2 : RippleSymbols.IsInProgram(symbol) ? 0 : RippleSymbols.IsBuiltin(symbol) ? 1 : 3;
+            int group = importedFrom is not null ? 4 : symbol is null ? 2 : RippleSymbols.IsInProgram(symbol) ? 0 : RippleSymbols.IsBuiltin(symbol) ? 1 : 3;
             // The one-per-key input variables are many and rarely wanted unless typed: after keywords.
             if (symbol is IPropertySymbol { Name: ['K', 'e', 'y', ..] } && RippleSymbols.IsBuiltin(symbol!) && !typed.StartsWith("Key", StringComparison.OrdinalIgnoreCase)) group = 3;
-            var id = cache.Count.ToString();
+            string id = cache.Count.ToString();
             cache[id] = item;
-            var insert = importedFrom is not null ? $"{importedFrom}.{item.DisplayText}"
-                : item.Properties.TryGetValue("InsertionText", out var insertion) ? insertion : item.DisplayText;
-            var dto = new CompletionItemDto(id, item.DisplayTextPrefix + item.DisplayText + item.DisplayTextSuffix, KindOf(item), rippleKind,
+            string insert = importedFrom is not null ? $"{importedFrom}.{item.DisplayText}"
+                : item.Properties.TryGetValue("InsertionText", out string? insertion) ? insertion : item.DisplayText;
+            CompletionItemDto dto = new CompletionItemDto(id, item.DisplayTextPrefix + item.DisplayText + item.DisplayTextSuffix, KindOf(item), rippleKind,
                 detail, "", item.FilterText, insert, false, range,
                 isKeyword ? [] : [".", ";", "(", "["]);
             candidates.Add((dto, item, (verdict.Demoted ? 9000 : 1000) + group * 100 + quality * 10));
@@ -96,30 +96,30 @@ public sealed partial class LanguageService
         // Immutable equivalents of demoted mutable types come first (RP008).
         if (demotedNames.Count > 0)
         {
-            var promote = demotedNames.Select(n => ImmutableEquivalents.GetValueOrDefault(n)).OfType<string>().ToHashSet(StringComparer.Ordinal);
-            for (var i = 0; i < candidates.Count; i++)
+            HashSet<string> promote = demotedNames.Select(n => ImmutableEquivalents.GetValueOrDefault(n)).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            for (int i = 0; i < candidates.Count; i++)
                 if (promote.Contains(candidates[i].Dto.FilterText)) candidates[i] = candidates[i] with { Rank = 0 };
         }
 
         candidates.AddRange(context.ExtraItems(range, typed).Select((dto, i) => (dto, (CompletionItem?)null, 500 + i)));
 
-        var ordered = candidates
+        List<(CompletionItemDto Dto, CompletionItem? Item, int Rank)> ordered = candidates
             .OrderBy(c => c.Rank)
             .ThenBy(c => c.Item?.SortText ?? c.Dto.Label, StringComparer.OrdinalIgnoreCase)
             .Take(MaxCompletionItems)
             .ToList();
 
         // Exact insertions for the few items whose provider needs more than its display text.
-        var lookups = 0;
-        var items = new List<CompletionItemDto>(ordered.Count);
-        for (var i = 0; i < ordered.Count; i++)
+        int lookups = 0;
+        List<CompletionItemDto> items = new List<CompletionItemDto>(ordered.Count);
+        for (int i = 0; i < ordered.Count; i++)
         {
-            var (dto, item, _) = ordered[i];
+            (CompletionItemDto? dto, CompletionItem? item, int _) = ordered[i];
             if (item is not null && !item.Properties.ContainsKey("InsertionText") && !item.Tags.Contains(WellKnownTags.Keyword)
                 && lookups < MaxChangeLookups && NeedsChange(item))
             {
                 lookups++;
-                var change = await service.GetChangeAsync(document, item, cancellationToken: ct);
+                CompletionChange change = await service.GetChangeAsync(document, item, cancellationToken: ct);
                 if (snap.ToRange(change.TextChange.Span) is { } changeRange)
                     dto = dto with { InsertText = change.TextChange.NewText ?? dto.InsertText, Range = changeRange };
             }
@@ -133,9 +133,9 @@ public sealed partial class LanguageService
     /// <summary>Documentation for one item of the latest completion.</summary>
     public async Task<string?> ResolveCompletionAsync(string id, CancellationToken ct = default)
     {
-        if (_completionCache is not { } cache || !cache.Items.TryGetValue(id, out var item)) return null;
-        var service = CompletionService.GetService(cache.Document);
-        var description = service is null ? null : await service.GetDescriptionAsync(cache.Document, item, ct);
+        if (_completionCache is not { } cache || !cache.Items.TryGetValue(id, out CompletionItem? item)) return null;
+        CompletionService? service = CompletionService.GetService(cache.Document);
+        CompletionDescription? description = service is null ? null : await service.GetDescriptionAsync(cache.Document, item, ct);
         if (description is null || description.TaggedParts.IsEmpty) return null;
         return Markdown.FromTaggedText(description.TaggedParts);
     }
@@ -156,7 +156,7 @@ public sealed partial class LanguageService
     private static INamedTypeSymbol? ImportedType(Compilation compilation, string ns, string name)
     {
         INamespaceSymbol? current = compilation.GlobalNamespace;
-        foreach (var part in ns.Split('.'))
+        foreach (string part in ns.Split('.'))
             current = current?.GetNamespaceMembers().FirstOrDefault(n => n.Name == part);
         return current?.GetTypeMembers(name).FirstOrDefault();
     }
@@ -164,13 +164,13 @@ public sealed partial class LanguageService
     /// <summary>Every symbol completion could offer here, by name: one lookup per request instead of one per item.</summary>
     private static Dictionary<string, ISymbol> SymbolsInScope(SemanticModel model, int position, INamespaceOrTypeSymbol? container)
     {
-        var symbols = new Dictionary<string, ISymbol>(StringComparer.Ordinal);
+        Dictionary<string, ISymbol> symbols = new Dictionary<string, ISymbol>(StringComparer.Ordinal);
         try
         {
-            var found = container is ITypeSymbol type
+            ImmutableArray<ISymbol> found = container is ITypeSymbol type
                 ? model.LookupSymbols(position, type, includeReducedExtensionMethods: true)
                 : model.LookupSymbols(position, container);
-            foreach (var symbol in found) symbols.TryAdd(symbol.Name, symbol);
+            foreach (ISymbol symbol in found) symbols.TryAdd(symbol.Name, symbol);
         }
         catch (ArgumentException) { /* a container the model cannot look into */ }
         return symbols;
@@ -182,7 +182,7 @@ public sealed partial class LanguageService
         if (typed.Length == 0) return 1;
         if (candidate.StartsWith(typed, StringComparison.Ordinal)) return 0;
         if (candidate.StartsWith(typed, StringComparison.OrdinalIgnoreCase)) return 1;
-        var humps = new string(candidate.Where((c, i) => i == 0 || char.IsUpper(c)).ToArray());
+        string humps = new string(candidate.Where((c, i) => i == 0 || char.IsUpper(c)).ToArray());
         if (humps.StartsWith(typed, StringComparison.OrdinalIgnoreCase)) return 2;
         return candidate.Contains(typed, StringComparison.OrdinalIgnoreCase) ? 3 : -1;
     }
@@ -190,7 +190,7 @@ public sealed partial class LanguageService
     /// <summary>For member access (<c>x.</c>, <c>System.</c>), the namespace or type whose members are being completed.</summary>
     private static INamespaceOrTypeSymbol? ContainerAt(SyntaxNode root, SemanticModel model, int spanStart, CancellationToken ct)
     {
-        var dot = root.FindToken(Math.Max(0, spanStart - 1));
+        SyntaxToken dot = root.FindToken(Math.Max(0, spanStart - 1));
         if (!dot.IsKind(SyntaxKind.DotToken)) return null;
         ExpressionSyntax? left = dot.Parent switch
         {
@@ -199,7 +199,7 @@ public sealed partial class LanguageService
             _ => null,
         };
         if (left is null) return null;
-        var info = model.GetSymbolInfo(left, ct);
+        SymbolInfo info = model.GetSymbolInfo(left, ct);
         if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is INamespaceOrTypeSymbol named) return named;
         return model.GetTypeInfo(left, ct).Type;
     }
@@ -231,7 +231,7 @@ public sealed partial class LanguageService
 
     private static string KindOf(CompletionItem item)
     {
-        foreach (var (tag, kind) in Kinds)
+        foreach ((string? tag, string? kind) in Kinds)
             if (item.Tags.Contains(tag)) return kind;
         return "text";
     }
@@ -250,31 +250,31 @@ public sealed partial class LanguageService
 
         public static CompletionContext At(SyntaxNode root, SemanticModel model, int position, Snapshot snap, LanguageService service)
         {
-            var member = RippleSymbols.TopMember(root, position);
-            var role = RippleSymbols.RoleOf(member);
-            var token = root.FindToken(Math.Max(0, position - 1));
+            MemberDeclarationSyntax? member = RippleSymbols.TopMember(root, position);
+            RippleSymbols.MethodRole role = RippleSymbols.RoleOf(member);
+            SyntaxToken token = root.FindToken(Math.Max(0, position - 1));
 
-            var inPrevious = token.Parent?.AncestorsAndSelf().OfType<ArgumentListSyntax>().FirstOrDefault() is { } args
+            bool inPrevious = token.Parent?.AncestorsAndSelf().OfType<ArgumentListSyntax>().FirstOrDefault() is { } args
                              && args.Parent is InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.Text: BuiltinNames.Previous } }
                              && position > args.OpenParenToken.SpanStart
                              && (args.CloseParenToken.IsMissing || position <= args.CloseParenToken.SpanStart);
 
-            var inParameters = false;
-            var empty = false;
+            bool inParameters = false;
+            bool empty = false;
             if (member is MethodDeclarationSyntax method && role != RippleSymbols.MethodRole.Helper
                 && position > method.ParameterList.OpenParenToken.SpanStart
                 && (method.ParameterList.CloseParenToken.IsMissing || position <= method.ParameterList.CloseParenToken.SpanStart))
             {
                 inParameters = true;
-                var parameters = method.ParameterList.Parameters;
+                SeparatedSyntaxList<ParameterSyntax> parameters = method.ParameterList.Parameters;
                 empty = parameters.Count == 0 || (parameters.Count == 1 && parameters[0].FullSpan.Contains(position - 1));
             }
 
-            var inType = member is FieldDeclarationSyntax field && position >= field.Declaration.Type.SpanStart && position <= field.Declaration.Type.Span.End;
+            bool inType = member is FieldDeclarationSyntax field && position >= field.Declaration.Type.SpanStart && position <= field.Declaration.Type.Span.End;
 
             // Whether this listener writes a variable: from the latest analysis of this buffer if one is cached, else the disk.
-            var analysis = service.CachedAnalysis(snap.Fragment, snap.Text) ?? snap.DiskAnalysis;
-            var writes = member is MethodDeclarationSyntax && analysis.ReactionIn(snap.Fragment) is { Writes.Count: > 0 };
+            ProgramAnalysis analysis = service.CachedAnalysis(snap.Fragment, snap.Text) ?? snap.DiskAnalysis;
+            bool writes = member is MethodDeclarationSyntax && analysis.ReactionIn(snap.Fragment) is { Writes.Count: > 0 };
 
             return new CompletionContext
             {
@@ -291,7 +291,7 @@ public sealed partial class LanguageService
 
         public Verdict Judge(CompletionItem item, ISymbol? symbol, Compilation compilation)
         {
-            var variableKind = RippleSymbols.VariableKind(symbol);
+            string? variableKind = RippleSymbols.VariableKind(symbol);
             if (InPreviousArgument)
                 return variableKind is "global" or "component" or "event" ? Keep : Drop;
             if (symbol is null) return Keep;
@@ -315,15 +315,15 @@ public sealed partial class LanguageService
         public IEnumerable<CompletionItemDto> ExtraItems(LangRange range, string typed)
         {
             if (!InPerEntityParameters) yield break;
-            var items = new List<(string Label, string Detail)>();
+            List<(string Label, string Detail)> items = new List<(string Label, string Detail)>();
             if (ParametersEmpty) items.Add(("Entity e", "the entity being processed"));
-            foreach (var v in Analysis.Variables.Values.Where(v => v.Kind == VariableKind.Component).OrderBy(v => v.Name, StringComparer.Ordinal))
+            foreach (VariableDecl? v in Analysis.Variables.Values.Where(v => v.Kind == VariableKind.Component).OrderBy(v => v.Name, StringComparer.Ordinal))
             {
                 items.Add(($"in {v.TypeName} {v.Name}", $"reads component {v.Name}"));
                 items.Add(($"ref {v.TypeName} {v.Name}", $"reads and writes component {v.Name}"));
             }
-            var i = 0;
-            foreach (var (label, detail) in items)
+            int i = 0;
+            foreach ((string? label, string? detail) in items)
             {
                 if (MatchQuality(label, typed) < 0 && MatchQuality(label.Split(' ')[^1], typed) < 0) continue;
                 yield return new CompletionItemDto($"x{i++}", label, "snippet", label == "Entity e" ? null : "component", detail, "",
@@ -335,7 +335,7 @@ public sealed partial class LanguageService
     /// <summary>The cached analysis of exactly this buffer, if check, tokens or code actions already made one.</summary>
     internal ProgramAnalysis? CachedAnalysis(string fragment, string text)
     {
-        var model = _model;
-        return _analyses.TryGetValue($"{model.Version}:{fragment}:{Hash(text)}", out var a) ? a : null;
+        Model model = _model;
+        return _analyses.TryGetValue($"{model.Version}:{fragment}:{Hash(text)}", out ProgramAnalysis? a) ? a : null;
     }
 }

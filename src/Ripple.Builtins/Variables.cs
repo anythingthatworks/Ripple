@@ -77,7 +77,7 @@ public sealed class GlobalVar<T> : IGlobal
         get
         {
             if (_hasOwn) return _own;
-            if (Sink is { ReadsSettled: true } sink && sink.TrySettled(this, null, out var settled)) return (T)settled!;
+            if (Sink is { ReadsSettled: true } sink && sink.TrySettled(this, null, out object? settled)) return (T)settled!;
             return _committed;
         }
         set => Set(value);
@@ -86,7 +86,7 @@ public sealed class GlobalVar<T> : IGlobal
     /// <summary>A write that sets the variable.</summary>
     public T Set(T value)
     {
-        var old = Value;
+        T? old = Value;
         _own = value;
         _hasOwn = true;
         Sink?.Set(this, null, old, value);
@@ -96,8 +96,8 @@ public sealed class GlobalVar<T> : IGlobal
     /// <summary>A write that adds (<c>+=</c>, <c>-=</c>, <c>++</c>, <c>--</c>): <paramref name="op"/> combines a value with the amount.</summary>
     public T Add<TAmount>(TAmount amount, Func<T, TAmount, T> op)
     {
-        var old = Value;
-        var value = op(old, amount);
+        T? old = Value;
+        T? value = op(old, amount);
         _own = value;
         _hasOwn = true;
         Sink?.Add(this, null, old, value, v => op((T)v!, amount));

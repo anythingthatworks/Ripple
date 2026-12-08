@@ -16,7 +16,7 @@ public sealed partial class LanguageService
     /// <summary>Whether the symbol under the cursor can be renamed, and the range and name the rename box starts from (C9).</summary>
     public async Task<RenamePrepareResult> PrepareRenameAsync(LangRequest request, CancellationToken ct = default)
     {
-        var (symbol, token, snap, error) = await RenameTarget(request, ct);
+        (ISymbol? symbol, SyntaxToken token, Snapshot? snap, string? error) = await RenameTarget(request, ct);
         if (error is not null) return new(null, null, error);
         return new(snap!.ToRange(token.Span), symbol!.Name, null);
     }
@@ -34,7 +34,7 @@ public sealed partial class LanguageService
     {
         static RenameResult Refuse(string error) => new([], [], error, new Dictionary<string, string>(), new Dictionary<string, string>());
 
-        var (symbol, _, snap, error) = await RenameTarget(request, ct);
+        (ISymbol? symbol, SyntaxToken _, Snapshot? snap, string? error) = await RenameTarget(request, ct);
         if (error is not null) return Refuse(error);
         if (NameProblem(newName, symbol!, snap!, allow) is { } problem) return Refuse(problem);
         if (newName == symbol!.Name) return Refuse("That is already its name.");
@@ -54,55 +54,55 @@ public sealed partial class LanguageService
             return Refuse($"Rename failed: {e.Message}");
         }
 
-        var edits = new List<FragmentEdit>();
-        var texts = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (fragment, id) in snap.Documents)
+        List<FragmentEdit> edits = new List<FragmentEdit>();
+        Dictionary<string, string> texts = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach ((string? fragment, DocumentId? id) in snap.Documents)
         {
-            var before = snap.Solution.GetDocument(id)!;
-            var after = renamed.GetDocument(id)!;
-            var changes = (await after.GetTextChangesAsync(before, ct)).ToList();
+            Document before = snap.Solution.GetDocument(id)!;
+            Document after = renamed.GetDocument(id)!;
+            List<TextChange> changes = (await after.GetTextChangesAsync(before, ct)).ToList();
             if (changes.Count == 0) continue;
-            var fragmentText = SourceText.From(snap.TextOf(fragment));
-            foreach (var change in changes)
+            SourceText fragmentText = SourceText.From(snap.TextOf(fragment));
+            foreach (TextChange change in changes)
             {
                 if (MapSpan(fragmentText, change.Span) is not { } range)
                     return Refuse($"Rename failed: it would change code outside fragment '{fragment}'.");
                 edits.Add(new FragmentEdit(fragment, range, snap.Mangler.Unmangle(change.NewText ?? "")));
             }
-            var newText = (await after.GetTextAsync(ct)).ToString();
+            string newText = (await after.GetTextAsync(ct)).ToString();
             if (!newText.StartsWith(Analyzer.WrapperPrefix, StringComparison.Ordinal) || !newText.EndsWith(Analyzer.WrapperSuffix, StringComparison.Ordinal))
                 return Refuse($"Rename failed: it would change the wrapper around fragment '{fragment}'.");
             texts[fragment] = snap.Mangler.Unmangle(newText[Prefix..^Analyzer.WrapperSuffix.Length]);
         }
 
-        var fileRenames = new List<FileRename>();
-        var declaringFragment = TopLevelFragment(symbol, snap);
+        List<FileRename> fileRenames = new List<FileRename>();
+        string? declaringFragment = TopLevelFragment(symbol, snap);
         if (declaringFragment == symbol.Name) fileRenames.Add(new FileRename(symbol.Name, newName));
 
-        var stateRenames = new Dictionary<string, string>(StringComparer.Ordinal);
+        Dictionary<string, string> stateRenames = new Dictionary<string, string>(StringComparer.Ordinal);
         if (RippleSymbols.VariableKind(symbol) is "global" or "component" or "event") stateRenames[symbol.Name] = newName;
 
         // The renamed program must analyze no worse than the original (Roslyn resolves most conflicts, not all).
-        var changes2 = texts.ToDictionary(t => t.Key, t => (string?)t.Value, StringComparer.Ordinal);
+        Dictionary<string, string?> changes2 = texts.ToDictionary(t => t.Key, t => (string?)t.Value, StringComparer.Ordinal);
         if (!changes2.ContainsKey(snap.Fragment)) changes2[snap.Fragment] = snap.Text;
 
         // Reactions and definition parts are named after their keys, which name variables: their files follow (REACTIONS_SPEC 10).
-        var renamedNames = AnalyzeWith(snap.DiskTexts, changes2).ExpectedFragmentNames;
-        var taken = new HashSet<string>(snap.Documents.Keys, StringComparer.OrdinalIgnoreCase);
-        foreach (var (fragment, expected) in renamedNames.OrderBy(n => n.Key, StringComparer.Ordinal))
+        IReadOnlyDictionary<string, string> renamedNames = AnalyzeWith(snap.DiskTexts, changes2).ExpectedFragmentNames;
+        HashSet<string> taken = new HashSet<string>(snap.Documents.Keys, StringComparer.OrdinalIgnoreCase);
+        foreach ((string? fragment, string? expected) in renamedNames.OrderBy(n => n.Key, StringComparer.Ordinal))
         {
             if (expected == fragment || fileRenames.Any(r => r.From == fragment) || !FragmentNameMentions(fragment, symbol.Name)) continue;
             if (taken.Contains(expected) && !string.Equals(expected, fragment, StringComparison.OrdinalIgnoreCase)) continue;
             fileRenames.Add(new FileRename(fragment, expected));
             taken.Add(expected);
         }
-        foreach (var r in fileRenames)
+        foreach (FileRename r in fileRenames)
         {
             changes2[r.To] = changes2.GetValueOrDefault(r.From) ?? snap.TextOf(r.From);
             changes2[r.From] = null;
         }
-        var beforeErrors = AnalyzeBuffer(snap.Fragment, snap.Text).Diagnostics.Count(d => d.IsError);
-        var afterErrors = AnalyzeWith(snap.DiskTexts, changes2).Diagnostics.Count(d => d.IsError);
+        int beforeErrors = AnalyzeBuffer(snap.Fragment, snap.Text).Diagnostics.Count(d => d.IsError);
+        int afterErrors = AnalyzeWith(snap.DiskTexts, changes2).Diagnostics.Count(d => d.IsError);
         if (afterErrors > beforeErrors) return Refuse($"Renaming to '{newName}' would introduce errors (a name conflict?); nothing was changed.");
 
         return new RenameResult(edits, fileRenames, null, texts, stateRenames);
@@ -110,20 +110,20 @@ public sealed partial class LanguageService
 
     private async Task<(ISymbol? Symbol, SyntaxToken Token, Snapshot? Snap, string? Error)> RenameTarget(LangRequest request, CancellationToken ct)
     {
-        var snap = Take(request);
-        var position = snap.ToDocument(request.Line, request.Column);
-        var root = (await snap.Document.GetSyntaxRootAsync(ct))!;
-        var model = (await snap.Document.GetSemanticModelAsync(ct))!;
-        var token = RippleSymbols.IdentifierAt(root, position);
+        Snapshot snap = Take(request);
+        int position = snap.ToDocument(request.Line, request.Column);
+        SyntaxNode root = (await snap.Document.GetSyntaxRootAsync(ct))!;
+        SemanticModel model = (await snap.Document.GetSemanticModelAsync(ct))!;
+        SyntaxToken token = RippleSymbols.IdentifierAt(root, position);
         if (!token.IsKind(SyntaxKind.IdentifierToken)) return (null, token, snap, "Put the cursor on a name to rename it.");
-        var symbol = RippleSymbols.SymbolAt(model, token, ct);
+        ISymbol? symbol = RippleSymbols.SymbolAt(model, token, ct);
         if (symbol is IMethodSymbol { ReducedFrom: { } reduced }) symbol = reduced;
         if (symbol is null) return (null, token, snap, $"'{token.Text}' is not a name Ripple knows.");
         if (Mangler.IsMangled(symbol.Name))
         {
             // A reaction or a definition under its internal name: reactions have no name, a definition renames its variable.
             if (symbol is IMethodSymbol { ReturnsVoid: true }) return (null, token, snap, "A reaction has no name to rename: it is known by its trigger (REACTIONS_SPEC 4.2).");
-            var original = snap.Mangler.Unmangle(symbol.Name);
+            string original = snap.Mangler.Unmangle(symbol.Name);
             if (original == BuiltinNames.Screen) return (null, token, snap, "'Screen' is built in to Ripple and cannot be renamed.");
             if (symbol.ContainingType?.GetMembers(original).OfType<IFieldSymbol>().FirstOrDefault() is not { } declared)
                 return (null, token, snap, $"'{original}' cannot be renamed here.");
@@ -151,15 +151,15 @@ public sealed partial class LanguageService
 
     private static async Task<Solution> RenameVariableParameters(Solution solution, Snapshot snap, string oldName, string newName, CancellationToken ct)
     {
-        foreach (var (_, id) in snap.Documents)
+        foreach ((string _, DocumentId? id) in snap.Documents)
         {
             // Each rename makes new symbols, so look the next parameter up again after every one.
-            for (var guard = 0; guard < 16; guard++)
+            for (int guard = 0; guard < 16; guard++)
             {
-                var document = solution.GetDocument(id)!;
-                var root = (await document.GetSyntaxRootAsync(ct))!;
-                var model = (await document.GetSemanticModelAsync(ct))!;
-                var parameter = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ParameterSyntax>()
+                Document document = solution.GetDocument(id)!;
+                SyntaxNode root = (await document.GetSyntaxRootAsync(ct))!;
+                SemanticModel model = (await document.GetSemanticModelAsync(ct))!;
+                IParameterSymbol? parameter = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ParameterSyntax>()
                     .Where(p => p.Identifier.Text == oldName)
                     .Select(p => model.GetDeclaredSymbol(p, ct))
                     .FirstOrDefault(p => p is not null && p.ContainingSymbol is IMethodSymbol { ReturnsVoid: true } m && RippleSymbols.IsProgramClass(m.ContainingType));
@@ -181,11 +181,11 @@ public sealed partial class LanguageService
     /// <summary>A definition's parts are declared under internal names: give each the new name, as text.</summary>
     private static async Task<Solution> RenameDefinitionParts(Solution solution, Snapshot snap, string oldName, string newName, CancellationToken ct)
     {
-        foreach (var part in snap.Mangler.Declarations.Values.Where(d => d.Name == oldName && d.Mangled is not null))
+        foreach (ShapedDeclaration? part in snap.Mangler.Declarations.Values.Where(d => d.Name == oldName && d.Mangled is not null))
         {
-            if (!snap.Documents.TryGetValue(part.Fragment, out var id)) continue;
-            var text = (await solution.GetDocument(id)!.GetTextAsync(ct)).ToString();
-            var at = Prefix + part.IdentifierStart;
+            if (!snap.Documents.TryGetValue(part.Fragment, out DocumentId? id)) continue;
+            string text = (await solution.GetDocument(id)!.GetTextAsync(ct)).ToString();
+            int at = Prefix + part.IdentifierStart;
             if (at + part.Mangled!.Length > text.Length || text.Substring(at, part.Mangled.Length) != part.Mangled) continue;
             solution = solution.WithDocumentText(id, SourceText.From(string.Concat(text.AsSpan(0, at), newName, text.AsSpan(at + part.Mangled.Length))));
         }
@@ -195,14 +195,14 @@ public sealed partial class LanguageService
     /// <summary>The fragment a symbol is the top-level declaration of, or null (members, locals, parameters).</summary>
     private static string? TopLevelFragment(ISymbol symbol, Snapshot snap)
     {
-        var topLevel = symbol switch
+        bool topLevel = symbol switch
         {
             INamedTypeSymbol t => RippleSymbols.IsProgramClass(t.ContainingType),
             IFieldSymbol or IMethodSymbol => RippleSymbols.IsProgramClass(symbol.ContainingType),
             _ => false,
         };
         if (!topLevel) return null;
-        var location = symbol.Locations.FirstOrDefault(l => l.IsInSource);
+        Location? location = symbol.Locations.FirstOrDefault(l => l.IsInSource);
         return location is null ? null : snap.FragmentOf(snap.Solution.GetDocument(location.SourceTree)!.Id);
     }
 
@@ -215,8 +215,8 @@ public sealed partial class LanguageService
         if (BuiltinNames.IsReserved(newName)) return $"'{newName}' is reserved by Ripple (RP017); choose another name.";
         if (TopLevelFragment(symbol, snap) is not null)
         {
-            var a = snap.DiskAnalysis;
-            var taken = a.Variables.Keys.Concat(a.Listeners.Keys).Concat(a.Helpers.Keys).Concat(a.DataTypes.Select(d => d.Name))
+            ProgramAnalysis a = snap.DiskAnalysis;
+            IEnumerable<string> taken = a.Variables.Keys.Concat(a.Listeners.Keys).Concat(a.Helpers.Keys).Concat(a.DataTypes.Select(d => d.Name))
                 .Concat(snap.Documents.Keys);
             if (taken.Any(n => string.Equals(n, newName, StringComparison.OrdinalIgnoreCase) && n != symbol.Name && n != allow))
                 return $"'{newName}' is already declared in the program (RP021); choose another name.";

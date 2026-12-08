@@ -26,8 +26,8 @@ public class HistoryTests(ITestOutputHelper output)
     /// <summary>Runs the demo with the script up to (not including) frame <paramref name="frames"/>.</summary>
     internal static RippleRuntime PlayDemo(int frames, long seed = 3)
     {
-        var rt = Demo.Start(seed);
-        var script = InputScript.Parse(Script);
+        RippleRuntime rt = Demo.Start(seed);
+        InputScript script = InputScript.Parse(Script);
         while (rt.FrameCount < frames) rt.RunFrame(script.StateFor(rt.FrameCount));
         return rt;
     }
@@ -35,14 +35,14 @@ public class HistoryTests(ITestOutputHelper output)
     [Fact]
     public void RestoringAtKThenRunningToNMatchesAStraightRun()
     {
-        using var straight = PlayDemo(180);
-        var expected = StateJson.Dump(straight);
+        using RippleRuntime straight = PlayDemo(180);
+        string expected = StateJson.Dump(straight);
 
         // The state at the end of frame 70 is the start snapshot of frame 71.
-        var snapshot = straight.Record(71)!.Snapshot;
+        StateSnapshot snapshot = straight.Record(71)!.Snapshot;
         Assert.Equal(71, snapshot.FrameCount);
         straight.Restore(snapshot);
-        var script = InputScript.Parse(Script);
+        InputScript script = InputScript.Parse(Script);
         while (straight.FrameCount < 180) straight.RunFrame(script.StateFor(straight.FrameCount));
         Assert.Equal(expected, StateJson.Dump(straight));
     }
@@ -50,9 +50,9 @@ public class HistoryTests(ITestOutputHelper output)
     [Fact]
     public void SeekShowsAPastFrameAndHeadComesBack()
     {
-        using var rt = PlayDemo(120);
-        var headDump = StateJson.Dump(rt);
-        var atFifty = rt.StateAt(50)!;
+        using RippleRuntime rt = PlayDemo(120);
+        string headDump = StateJson.Dump(rt);
+        StateSnapshot atFifty = rt.StateAt(50)!;
 
         Assert.True(rt.Seek(50));
         Assert.Equal(PlaybackMode.Paused, rt.Mode);
@@ -72,20 +72,20 @@ public class HistoryTests(ITestOutputHelper output)
     [Fact]
     public void StepBackThenStepForwardReproducesTheHash()
     {
-        using var rt = PlayDemo(100);
-        var head = StateJson.Dump(rt);
-        var hashes = Enumerable.Range(90, 10).ToDictionary(f => (long)f, f => rt.Record(f)!.Hash!.Combined);
+        using RippleRuntime rt = PlayDemo(100);
+        string head = StateJson.Dump(rt);
+        Dictionary<long, ulong> hashes = Enumerable.Range(90, 10).ToDictionary(f => (long)f, f => rt.Record(f)!.Hash!.Combined);
         rt.Pause();
-        for (var i = 0; i < 10; i++) Assert.True(rt.StepBack());
+        for (int i = 0; i < 10; i++) Assert.True(rt.StepBack());
         Assert.Equal(89, rt.Cursor);
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             Assert.True(rt.Step());                       // behind the head a step is computed from the tape at once
             Assert.Equal(90 + i, rt.Cursor);
         }
         Assert.Null(rt.Advance(() => throw new InvalidOperationException("nothing is pending")));
         Assert.Equal(99, rt.Cursor);
-        foreach (var (frame, hash) in hashes) Assert.Equal(hash, rt.Record(frame)!.Hash!.Combined);
+        foreach ((long frame, ulong hash) in hashes) Assert.Equal(hash, rt.Record(frame)!.Hash!.Combined);
         Assert.DoesNotContain(rt.RuntimeDiagnostics, d => d.Code == Codes.Nondeterminism);
         Assert.Equal(head, StateJson.Dump(rt));
     }
@@ -96,7 +96,7 @@ public class HistoryTests(ITestOutputHelper output)
     private static void ReplayFrom(RippleRuntime rt, long frame, int count)
     {
         Assert.True(rt.Seek(frame));
-        for (var i = 0; i < count; i++) Assert.True(rt.Step());
+        for (int i = 0; i < count; i++) Assert.True(rt.Step());
         Assert.Equal(frame + count, rt.Cursor);
         Assert.DoesNotContain(rt.RuntimeDiagnostics, d => d.Code == Codes.Nondeterminism);
     }
@@ -104,7 +104,7 @@ public class HistoryTests(ITestOutputHelper output)
     [Fact]
     public void HiddenStateKeysOfThePreviousInstant()
     {
-        using var rt = Run.Start("int Presses = 0;", "int Releases = 0;",
+        using RippleRuntime rt = Run.Start("int Presses = 0;", "int Releases = 0;",
             "void On(bool KeySpace) { if (KeySpace) Presses++; else Releases++; }");
         rt.Frame();
         rt.Frame(Key.Space);          // frame 1: pressed
@@ -120,7 +120,7 @@ public class HistoryTests(ITestOutputHelper output)
     [Fact]
     public void HiddenStateCarryOverFromAHostEdit()
     {
-        using var rt = Run.Start("int A = 0;", "int B = 0;", "void On(int A) { B = A * 2; }");
+        using RippleRuntime rt = Run.Start("int A = 0;", "int B = 0;", "void On(int A) { B = A * 2; }");
         rt.Frames(5);
         rt.SetGlobal("A", 21);         // a host edit between frames 4 and 5: Double runs in frame 5 because of it
         rt.Frames(3);
@@ -130,7 +130,7 @@ public class HistoryTests(ITestOutputHelper output)
         Assert.Equal(42, rt.GetGlobal<int>("B"));
 
         // Structural changes carry over too: spawns at the end of a frame trigger readers of Entities in the next.
-        using var spawner = Run.Start("int Count = 0;", "Component<int> Tag;",
+        using RippleRuntime spawner = Run.Start("int Count = 0;", "Component<int> Tag;",
             "void On(Written<float> DeltaTime) { if (FrameCount == 2) { Entity e = Spawn(); Tag[e] = 1; } Count = Tag.Count; }");
         spawner.Frames(6);
         Assert.Equal(1, spawner.GetGlobal<int>("Count"));
@@ -141,9 +141,9 @@ public class HistoryTests(ITestOutputHelper output)
     [Fact]
     public void HiddenStatePreviousSnapshot()
     {
-        using var rt = Run.Start("int X = 0;", "int Lag = 0;", "void On(Written<float> DeltaTime) { Lag = X; X = (int)FrameCount * 3; }");
+        using RippleRuntime rt = Run.Start("int X = 0;", "int Lag = 0;", "void On(Written<float> DeltaTime) { Lag = X; X = (int)FrameCount * 3; }");
         rt.Frames(10);
-        var lag = rt.GetGlobal<int>("Lag");
+        int lag = rt.GetGlobal<int>("Lag");
         ReplayFrom(rt, 5, 4);
         Assert.Equal(lag, rt.GetGlobal<int>("Lag"));
         Assert.Equal(24, rt.GetGlobal<int>("Lag"));                     // X read in frame 9 is X at the end of frame 8
@@ -152,9 +152,9 @@ public class HistoryTests(ITestOutputHelper output)
     [Fact]
     public void HiddenStateNextEntityId()
     {
-        using var rt = Run.Start("Component<int> Born;", "void On(Written<float> DeltaTime) { Entity e = Spawn(); Born[e] = (int)FrameCount; }");
+        using RippleRuntime rt = Run.Start("Component<int> Born;", "void On(Written<float> DeltaTime) { Entity e = Spawn(); Born[e] = (int)FrameCount; }");
         rt.Frames(8);
-        var ids = rt.EntitiesWith("Born").Select(e => e.Id).ToList();
+        List<int> ids = rt.EntitiesWith("Born").Select(e => e.Id).ToList();
         ReplayFrom(rt, 3, 4);
         Assert.Equal(ids, rt.EntitiesWith("Born").Select(e => e.Id).ToList());
         Assert.Equal(ids.Count, rt.Entities.Live.Count);
@@ -163,11 +163,11 @@ public class HistoryTests(ITestOutputHelper output)
     [Fact]
     public void HiddenStateAReloadDoesNotRefireExistingVariables()
     {
-        using var demo = new DemoCopy();
+        using DemoCopy demo = new DemoCopy();
         demo.Write("Runs", "int Runs = 0;");
         demo.Write("on Written Started", "void On(Written<bool> Started) { Runs++; }"); // the first instant only: a reload does not refire existing variables
-        using var host = ProgramHost.Load(demo.Directory, new RuntimeOptions { ThrowOnListenerError = true });
-        var rt = host.Runtime;
+        using ProgramHost host = ProgramHost.Load(demo.Directory, new RuntimeOptions { ThrowOnListenerError = true });
+        RippleRuntime rt = host.Runtime;
         rt.Frames(5);
         Assert.Equal(1, rt.GetGlobal<int>("Runs"));
         demo.Edit(Demo.ShipControl, "const float Drag = 0.6f;", "const float Drag = 0.7f;");
@@ -186,19 +186,19 @@ public class HistoryTests(ITestOutputHelper output)
     [Fact]
     public void RestoringASnapshotFromBeforeARecordShapeChangeMigratesIt()
     {
-        using var demo = new DemoCopy();
+        using DemoCopy demo = new DemoCopy();
         demo.Write("Stats", "record Stats(int Kills);");
         demo.Write("Tally", "Stats Tally = new Stats(0);");
         demo.Write("on Written FrameCount", "void On(Written<long> FrameCount) { Tally = Tally with { Kills = (int)FrameCount.Value }; }");
-        using var host = ProgramHost.Load(demo.Directory, new RuntimeOptions { ThrowOnListenerError = true });
-        var rt = host.Runtime;
+        using ProgramHost host = ProgramHost.Load(demo.Directory, new RuntimeOptions { ThrowOnListenerError = true });
+        RippleRuntime rt = host.Runtime;
         rt.Frames(10);
         demo.Write("Stats", "record Stats(int Kills, int Deaths = 7);");
         Assert.True(host.Reload().Success);
         rt.Frames(2);
 
         Assert.True(rt.Seek(4));                                        // a snapshot taken under the old record shape
-        var tally = rt.GetGlobal("Tally")!;
+        object tally = rt.GetGlobal("Tally")!;
         Assert.Same(rt.Program.FindType("Stats"), tally.GetType());     // migrated to the current program's type
         Assert.Equal(4, tally.GetType().GetProperty("Kills")!.GetValue(tally));
         Assert.Equal(0, tally.GetType().GetProperty("Deaths")!.GetValue(tally)); // a new field starts at its default
@@ -208,13 +208,13 @@ public class HistoryTests(ITestOutputHelper output)
     public void NondeterminismIsReportedAndStopsPlayback()
     {
         // Lists hash by reference, so a hash set of fresh lists iterates in a different order every time it is built.
-        using var rt = Run.Start("ImmutableList<int> Order = ImmutableList<int>.Empty;",
+        using RippleRuntime rt = Run.Start("ImmutableList<int> Order = ImmutableList<int>.Empty;",
             "void On(Written<float> DeltaTime) { ImmutableHashSet<ImmutableList<int>> set = Enumerable.Range(0, 12).Select(i => ImmutableList.Create(i + (int)FrameCount * 0)).ToImmutableHashSet(); Order = set.Select(s => s[0]).ToImmutableList(); }");
         rt.Frames(6);
         Assert.True(rt.Seek(2));
         rt.Resume();                                                    // playback
-        for (var i = 0; i < 3 && rt.Mode == PlaybackMode.Playback; i++) rt.Advance(() => InputState.Empty);
-        var rp102 = Assert.Single(rt.RuntimeDiagnostics, d => d.Code == Codes.Nondeterminism);
+        for (int i = 0; i < 3 && rt.Mode == PlaybackMode.Playback; i++) rt.Advance(() => InputState.Empty);
+        RippleDiagnostic rp102 = Assert.Single(rt.RuntimeDiagnostics, d => d.Code == Codes.Nondeterminism);
         Assert.Contains("Nondeterminism at frame 3 in Order", rp102.Message);
         Assert.Equal(PlaybackMode.Paused, rt.Mode);
     }
@@ -222,9 +222,9 @@ public class HistoryTests(ITestOutputHelper output)
     [Fact]
     public void HistoryKeepsTheLast600FramesAndDescribesThem()
     {
-        using var rt = Run.Start("int N = 0;", "void On(Written<float> DeltaTime) { N = (int)FrameCount; }");
+        using RippleRuntime rt = Run.Start("int N = 0;", "void On(Written<float> DeltaTime) { N = (int)FrameCount; }");
         rt.Frames(650);
-        var history = rt.History();
+        HistoryInfo history = rt.History();
         Assert.Equal(50, history.Oldest);
         Assert.Equal(649, history.Head);
         Assert.Equal(649, history.Cursor);
@@ -239,15 +239,15 @@ public class HistoryTests(ITestOutputHelper output)
     {
         static double[] Measure(bool recording)
         {
-            using var rt = Demo.Start(4);
+            using RippleRuntime rt = Demo.Start(4);
             rt.Recording = recording;
-            var script = InputScript.Parse(Script);
-            for (var i = 0; i < 200; i++) rt.RunFrame(script.StateFor(i % 160));   // warm up
-            var times = new double[2000];
-            for (var i = 0; i < times.Length; i++)
+            InputScript script = InputScript.Parse(Script);
+            for (int i = 0; i < 200; i++) rt.RunFrame(script.StateFor(i % 160));   // warm up
+            double[] times = new double[2000];
+            for (int i = 0; i < times.Length; i++)
             {
-                var input = i % 30 == 0 ? InputState.Next(rt.Keys, [Key.Space]) : InputState.Next(rt.Keys, [Key.Up, Key.Left]);
-                var start = Stopwatch.GetTimestamp();
+                InputState input = i % 30 == 0 ? InputState.Next(rt.Keys, [Key.Space]) : InputState.Next(rt.Keys, [Key.Up, Key.Left]);
+                long start = Stopwatch.GetTimestamp();
                 rt.RunFrame(input);
                 times[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             }
@@ -257,10 +257,10 @@ public class HistoryTests(ITestOutputHelper output)
 
         static double P(double[] sorted, double q) => sorted[(int)(q * (sorted.Length - 1))];
         Measure(true);
-        var off = Measure(false);
-        var on = Measure(true);
-        var (meanOff, meanOn) = (off.Average(), on.Average());
-        var (p95Off, p95On) = (P(off, 0.95), P(on, 0.95));
+        double[] off = Measure(false);
+        double[] on = Measure(true);
+        (double meanOff, double meanOn) = (off.Average(), on.Average());
+        (double p95Off, double p95On) = (P(off, 0.95), P(on, 0.95));
         output.WriteLine($"Per frame: mean {meanOff:F4} ms without recording, {meanOn:F4} ms with (+{meanOn - meanOff:F4}); p95 {p95Off:F4} → {p95On:F4} ms (+{p95On - p95Off:F4}).");
         Assert.True(p95On - p95Off <= 0.3, $"recording adds {p95On - p95Off:F4} ms at p95");
 
@@ -270,9 +270,9 @@ public class HistoryTests(ITestOutputHelper output)
             GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
             return GC.GetTotalMemory(true);
         }
-        var before = Heap();
-        using var full = PlayDemo(700, seed: 4);
-        var bytes = Heap() - before;
+        long before = Heap();
+        using RippleRuntime full = PlayDemo(700, seed: 4);
+        long bytes = Heap() - before;
         output.WriteLine($"History of {full.Records().Count} frames: about {bytes / 1024.0 / 1024.0:F1} MB of heap.");
         Assert.Equal(600, full.Records().Count);
         Assert.True(bytes < 64L * 1024 * 1024, $"history uses {bytes / 1024 / 1024} MB");

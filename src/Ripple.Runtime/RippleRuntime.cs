@@ -133,7 +133,7 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
         State.Sink = this;
         Screen.Sink = this;
         _program = program;
-        _instance = Attach(program, out var diagnostics);
+        _instance = Attach(program, out IReadOnlyList<RippleDiagnostic>? diagnostics);
         _runtimeDiagnostics.AddRange(diagnostics);
         _headState = Capture();
     }
@@ -153,7 +153,7 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
 
     private ProgramBase Attach(CompiledProgram program, out IReadOnlyList<RippleDiagnostic> diagnostics)
     {
-        var instance = program.CreateInstance();
+        ProgramBase instance = program.CreateInstance();
         instance.__Runtime = this;
         State.BeginBind();
         try
@@ -168,18 +168,18 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
         diagnostics = State.EndBind();
         PrepareSchedule(program.Analysis);
 
-        var analysis = program.Analysis;
-        var order = analysis.Graph.Order.ToList();
-        var schedule = Options.ReverseTiebreak
+        ProgramAnalysis analysis = program.Analysis;
+        List<string> order = analysis.Graph.Order.ToList();
+        IReadOnlyList<string> schedule = Options.ReverseTiebreak
             ? Schedule.Order(Schedule.Items(analysis.Listeners.Values, analysis.Definitions.Values), Comparer<string>.Create((a, b) => string.CompareOrdinal(b, a)))
             : order;
         _steps = [];
         _schedule = [];
-        foreach (var id in schedule)
+        foreach (string id in schedule)
         {
-            if (analysis.Listeners.TryGetValue(id, out var f))
+            if (analysis.Listeners.TryGetValue(id, out ListenerDecl? f))
             {
-                var step = new Scheduled
+                Scheduled step = new Scheduled
                 {
                     Decl = f,
                     Run = instance.__GetFunction(f.Name) ?? throw new InvalidOperationException($"Reaction '{f.Name}' was not generated."),
@@ -188,7 +188,7 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
                 _schedule.Add(step);
                 _steps.Add(step);
             }
-            else if (analysis.Definitions.TryGetValue(id, out var d))
+            else if (analysis.Definitions.TryGetValue(id, out DefinitionDecl? d))
             {
                 _steps.Add(new DefinitionStep
                 {
@@ -206,7 +206,7 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
         // Globals that came into existence count as written and changed in the next instant (REACTIONS_SPEC 3.4). Before the
         // first instant, every global does anyway.
         if (Started)
-            foreach (var name in State.Initialized.Where(n => !analysis.Definitions.ContainsKey(n)))
+            foreach (string? name in State.Initialized.Where(n => !analysis.Definitions.ContainsKey(n)))
                 _pending.Add(new PendingTrigger(name, null, null, State.Globals[name].Cell.Committed, "$init", Write: true, Change: true));
         // Definitions are computed now, so reads see them from the first instant on; new or changed ones are delivered.
         instance.__Runtime = this;
@@ -231,8 +231,8 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
             if (renames is { Count: > 0 })
             {
                 // Renames still waiting from a swap this one replaces are kept, then these applied after them.
-                var merged = new Dictionary<string, string>(_pendingRenames ?? new Dictionary<string, string>(), StringComparer.Ordinal);
-                foreach (var (from, to) in renames) merged[from] = to;
+                Dictionary<string, string> merged = new Dictionary<string, string>(_pendingRenames ?? new Dictionary<string, string>(), StringComparer.Ordinal);
+                foreach ((string? from, string? to) in renames) merged[from] = to;
                 _pendingRenames = merged;
             }
             if (Recording && _cursor < _head) SwapBehindHead();
@@ -249,15 +249,15 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
     private bool ApplyPendingSwap()
     {
         if (_pendingSwap is null) return false;
-        var next = _pendingSwap;
+        CompiledProgram next = _pendingSwap;
         _pendingSwap = null;
-        var renames = _pendingRenames;
+        IReadOnlyDictionary<string, string>? renames = _pendingRenames;
         _pendingRenames = null;
-        var version = _pendingCodeVersion ?? CodeVersion + 1;
+        int version = _pendingCodeVersion ?? CodeVersion + 1;
         _pendingCodeVersion = null;
         if (renames is not null) State.Rename(renames);
         IReadOnlyList<RippleDiagnostic> diagnostics;
-        var pendingBefore = _pending.Count;
+        int pendingBefore = _pending.Count;
         try
         {
             _instance = Attach(next, out diagnostics);
@@ -265,7 +265,7 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
         catch (Exception ex)
         {
             // Binding failed (e.g. an initializer threw). Keep the old program.
-            var inner = ex is System.Reflection.TargetInvocationException { InnerException: { } i } ? i : ex;
+            Exception inner = ex is System.Reflection.TargetInvocationException { InnerException: { } i } ? i : ex;
             _runtimeDiagnostics.Add(new RippleDiagnostic(Severity.Error, Codes.ReloadFailed, $"Reload failed while binding state: {inner.Message}. The previous program keeps running."));
             next.Dispose();
             if (renames is not null) State.Rename(renames.ToDictionary(r => r.Value, r => r.Key)); // the old program keeps the old names
@@ -273,7 +273,7 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
             _instance = Attach(_program, out _);
             return false;
         }
-        var old = _program;
+        CompiledProgram old = _program;
         _program = next;
         old.Dispose();
         CodeVersion = version;
@@ -302,7 +302,7 @@ public sealed partial class RippleRuntime : IRuntimeServices, IDisposable
     {
         renderer.BeginDraw();
         Screen.Value.Render(renderer);
-        var present = Stopwatch.GetTimestamp();
+        long present = Stopwatch.GetTimestamp();
         renderer.EndDraw();
         return Stopwatch.GetElapsedTime(present).TotalMilliseconds;
     }

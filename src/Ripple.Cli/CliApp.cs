@@ -25,35 +25,35 @@ public static class CliApp
             return 2;
         }
 
-        var options = CliOptions.Parse(args.Skip(2));
-        var dir = args[1];
+        CliOptions options = CliOptions.Parse(args.Skip(2));
+        string dir = args[1];
         switch (args[0])
         {
             case "graph":
             {
-                var analysis = Analyzer.Analyze(ProgramSource.FromDirectory(dir));
+                    ProgramAnalysis analysis = Analyzer.Analyze(ProgramSource.FromDirectory(dir));
                 stdout.Write(options.Has("json") ? analysis.Graph.ToJson() + Environment.NewLine : analysis.Graph.ToText());
                 return analysis.HasErrors ? 1 : 0;
             }
             case "check":
             {
-                var analysis = Analyzer.Analyze(ProgramSource.FromDirectory(dir));
-                foreach (var d in analysis.Diagnostics) (d.IsError ? stderr : stdout).WriteLine(d);
-                var errors = analysis.Diagnostics.Count(d => d.IsError);
-                var warnings = analysis.Diagnostics.Count(d => d.Severity == Severity.Warning);
+                    ProgramAnalysis analysis = Analyzer.Analyze(ProgramSource.FromDirectory(dir));
+                foreach (RippleDiagnostic d in analysis.Diagnostics) (d.IsError ? stderr : stdout).WriteLine(d);
+                    int errors = analysis.Diagnostics.Count(d => d.IsError);
+                    int warnings = analysis.Diagnostics.Count(d => d.Severity == Severity.Warning);
                 stdout.WriteLine($"{errors} error(s), {warnings} warning(s).");
                 return errors > 0 ? 1 : 0;
             }
             case "explicit-types":
             {
-                var source = ProgramSource.FromDirectory(dir);
-                var analysis = Analyzer.Analyze(source);
-                var changed = 0;
-                var left = 0;
-                foreach (var fragment in source.Fragments)
+                    ProgramSource source = ProgramSource.FromDirectory(dir);
+                    ProgramAnalysis analysis = Analyzer.Analyze(source);
+                    int changed = 0;
+                    int left = 0;
+                foreach (Fragment fragment in source.Fragments)
                 {
-                    if (!analysis.Trees.TryGetValue(fragment.Name, out var tree)) continue;
-                    var sites = ExplicitTypes.Find(tree.GetRoot(), analysis.Compilation.GetSemanticModel(tree)).ToList();
+                    if (!analysis.Trees.TryGetValue(fragment.Name, out Microsoft.CodeAnalysis.SyntaxTree? tree)) continue;
+                        List<ExplicitTypes.Site> sites = ExplicitTypes.Find(tree.GetRoot(), analysis.Compilation.GetSemanticModel(tree)).ToList();
                     left += sites.Count(s => s.Replacement is null);
                     if (sites.All(s => s.Replacement is null)) continue;
                     File.WriteAllText(fragment.Path, ExplicitTypes.Apply(fragment.Text, sites, Analyzer.WrapperPrefix.Length));
@@ -79,12 +79,12 @@ public sealed class CliOptions
 
     public static CliOptions Parse(IEnumerable<string> args)
     {
-        var o = new CliOptions();
-        var list = args.ToList();
-        for (var i = 0; i < list.Count; i++)
+        CliOptions o = new CliOptions();
+        List<string> list = args.ToList();
+        for (int i = 0; i < list.Count; i++)
         {
             if (!list[i].StartsWith("--")) continue;
-            var key = list[i][2..];
+            string key = list[i][2..];
             string? value = null;
             if (i + 1 < list.Count && !list[i + 1].StartsWith("--")) value = list[++i];
             o._values[key] = value;
@@ -96,7 +96,7 @@ public sealed class CliOptions
 
     public string? Get(string key) => _values.GetValueOrDefault(key);
 
-    public int GetInt(string key, int fallback) => int.TryParse(Get(key), out var v) ? v : fallback;
+    public int GetInt(string key, int fallback) => int.TryParse(Get(key), out int v) ? v : fallback;
 
-    public long? GetLong(string key) => long.TryParse(Get(key), out var v) ? v : null;
+    public long? GetLong(string key) => long.TryParse(Get(key), out long v) ? v : null;
 }

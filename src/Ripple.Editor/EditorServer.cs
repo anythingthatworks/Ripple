@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.WebSockets;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -41,10 +42,10 @@ public sealed partial class EditorServer : IAsyncDisposable
     /// <summary>Starts the editor on <c>http://localhost:{port}</c>. Port 0 picks a free port.</summary>
     public static async Task<EditorServer> StartAsync(ProgramHost host, int port)
     {
-        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { ApplicationName = typeof(EditorServer).Assembly.GetName().Name });
+        WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { ApplicationName = typeof(EditorServer).Assembly.GetName().Name });
         builder.Logging.ClearProviders();
         builder.WebHost.UseKestrel(o => o.Listen(IPAddress.Loopback, port));
-        var app = builder.Build();
+        WebApplication app = builder.Build();
         // The page and its scripts change with the toolchain; never let a browser run a stale copy.
         app.Use(async (context, next) =>
         {
@@ -52,13 +53,13 @@ public sealed partial class EditorServer : IAsyncDisposable
             await next();
         });
         app.UseWebSockets();
-        var language = new LanguageService(new HostLanguageContext(host));
+        LanguageService language = new LanguageService(new HostLanguageContext(host));
         host.Reloaded += _ => language.Rebuild();
         _ = Task.Run(() => language.WarmUpAsync()); // so the first real request is not slow
         Map(app, host, language);
         await app.StartAsync();
 
-        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
         return new EditorServer(app, host, address.Replace("127.0.0.1", "localhost"), language);
     }
 
@@ -74,16 +75,16 @@ public sealed partial class EditorServer : IAsyncDisposable
 
     private static void Map(WebApplication app, ProgramHost host, LanguageService language)
     {
-        var selection = new EditorSelection();
+        EditorSelection selection = new EditorSelection();
         // A host (e.g. a game's debug camera) picks an entity; every open editor page inspects it.
         app.MapPost("/api/select", async (HttpRequest request) =>
         {
             JsonNode? body;
             try { body = await JsonNode.ParseAsync(request.Body); }
             catch (JsonException) { body = null; }
-            if (body?["entity"] is not JsonValue v || !v.TryGetValue<int>(out var id))
+            if (body?["entity"] is not JsonValue v || !v.TryGetValue<int>(out int id))
                 return Results.BadRequest(new { error = "Expected { \"entity\": N }." });
-            var seq = selection.Select(id);
+            long seq = selection.Select(id);
             return Results.Json(new { seq, entity = id });
         });
         app.MapGet("/api/graph", () => Results.Json(GraphDto(host)));
@@ -101,7 +102,7 @@ public sealed partial class EditorServer : IAsyncDisposable
         app.MapGet("/api/fragments/{name}", (string name) =>
         {
             if (!FragmentName().IsMatch(name)) return BadName(name);
-            var path = FragmentPath(host, name);
+            string path = FragmentPath(host, name);
             return File.Exists(path)
                 ? Results.Json(new { name, text = File.ReadAllText(path) })
                 : Results.NotFound(new { error = $"No fragment '{name}'." });
@@ -110,32 +111,32 @@ public sealed partial class EditorServer : IAsyncDisposable
         app.MapPut("/api/fragments/{name}", async (string name, HttpRequest request) =>
         {
             if (!FragmentName().IsMatch(name)) return BadName(name);
-            var path = FragmentPath(host, name);
+            string path = FragmentPath(host, name);
             if (!File.Exists(path)) return Results.NotFound(new { error = $"No fragment '{name}'." });
-            var body = await ReadTextBody(request);
+            string? body = await ReadTextBody(request);
             if (body is null) return Results.BadRequest(new { error = "Expected a JSON body { \"text\": \"...\" }." });
             await File.WriteAllTextAsync(path, body);
-            var renamedTo = FollowKey(host, name);
+            string? renamedTo = FollowKey(host, name);
             return Results.Json(ReloadDto(host.Reload(), renamedTo));
         });
 
         app.MapPost("/api/fragments", async (HttpRequest request) =>
         {
-            var json = await JsonNode.ParseAsync(request.Body);
-            var name = json?["name"]?.GetValue<string>();
-            var text = json?["text"]?.GetValue<string>();
+            JsonNode? json = await JsonNode.ParseAsync(request.Body);
+            string? name = json?["name"]?.GetValue<string>();
+            string? text = json?["text"]?.GetValue<string>();
             if (name is null || !FragmentName().IsMatch(name)) return BadName(name ?? "");
-            var path = FragmentPath(host, name);
+            string path = FragmentPath(host, name);
             if (File.Exists(path)) return Results.Conflict(new { error = $"Fragment '{name}' already exists." });
             await File.WriteAllTextAsync(path, text ?? "");
-            var renamedTo = FollowKey(host, name);
+            string? renamedTo = FollowKey(host, name);
             return Results.Json(ReloadDto(host.Reload(), renamedTo), statusCode: StatusCodes.Status201Created);
         });
 
         app.MapDelete("/api/fragments/{name}", (string name) =>
         {
             if (!FragmentName().IsMatch(name)) return BadName(name);
-            var path = FragmentPath(host, name);
+            string path = FragmentPath(host, name);
             if (!File.Exists(path)) return Results.NotFound(new { error = $"No fragment '{name}'." });
             File.Delete(path);
             return Results.Json(ReloadDto(host.Reload()));
@@ -143,7 +144,7 @@ public sealed partial class EditorServer : IAsyncDisposable
 
         app.MapGet("/api/frames", () =>
         {
-            var traces = host.Runtime.Traces;
+            IReadOnlyList<FrameTrace> traces = host.Runtime.Traces;
             return Results.Json(new
             {
                 paused = host.Runtime.Paused,
@@ -158,8 +159,8 @@ public sealed partial class EditorServer : IAsyncDisposable
 
         app.MapGet("/api/values", (string? names) =>
         {
-            var values = new JsonObject();
-            foreach (var name in (names ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            JsonObject values = new JsonObject();
+            foreach (string name in (names ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 values[name] = host.Runtime.VariableJson(name);
             return Results.Json(new { frame = host.Runtime.FrameCount, values });
         });
@@ -171,7 +172,7 @@ public sealed partial class EditorServer : IAsyncDisposable
                 context.Response.StatusCode = StatusCodes.Status400BadRequest;
                 return;
             }
-            using var socket = await context.WebSockets.AcceptWebSocketAsync();
+            using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync();
             await new LiveSession(host, socket, selection).RunAsync(context.RequestAborted);
         });
 
@@ -189,8 +190,8 @@ public sealed partial class EditorServer : IAsyncDisposable
     /// <summary>A frame trace with its instant detail: happenings, invocations by depth, settled values (TRIGGERS_SPEC 7.5).</summary>
     private static JsonObject TraceJson(FrameTrace trace, FrameRecord? record)
     {
-        var json = JsonSerializer.SerializeToNode(trace, WebJson)!.AsObject();
-        foreach (var (key, value) in HistoryRoutes.TraceJson(trace, record))
+        JsonObject json = JsonSerializer.SerializeToNode(trace, WebJson)!.AsObject();
+        foreach ((string? key, JsonNode? value) in HistoryRoutes.TraceJson(trace, record))
             if (!json.ContainsKey(key)) json[key] = value?.DeepClone();
         return json;
     }
@@ -204,7 +205,7 @@ public sealed partial class EditorServer : IAsyncDisposable
     {
         try
         {
-            var json = await JsonNode.ParseAsync(request.Body);
+            JsonNode? json = await JsonNode.ParseAsync(request.Body);
             return json?["text"]?.GetValue<string>();
         }
         catch (JsonException)
@@ -215,7 +216,7 @@ public sealed partial class EditorServer : IAsyncDisposable
 
     internal static object GraphDto(ProgramHost host)
     {
-        var graph = host.LatestAnalysis.Graph;
+        ProgramGraph graph = host.LatestAnalysis.Graph;
         return new
         {
             program = Path.GetFileName(host.Directory),
@@ -244,10 +245,10 @@ public sealed partial class EditorServer : IAsyncDisposable
     /// </summary>
     private static string? FollowKey(ProgramHost host, string name)
     {
-        var analysis = Analyzer.Analyze(ProgramSource.FromDirectory(host.Directory));
-        if (!analysis.ExpectedFragmentNames.TryGetValue(name, out var expected) || expected == name || !FragmentName().IsMatch(expected)) return null;
-        var keyed = analysis.ReactionIn(name) is not null || analysis.Definitions.Values.Any(d => d.Parts.Any(p => p.Fragment == name));
-        var target = FragmentPath(host, expected);
+        ProgramAnalysis analysis = Analyzer.Analyze(ProgramSource.FromDirectory(host.Directory));
+        if (!analysis.ExpectedFragmentNames.TryGetValue(name, out string? expected) || expected == name || !FragmentName().IsMatch(expected)) return null;
+        bool keyed = analysis.ReactionIn(name) is not null || analysis.Definitions.Values.Any(d => d.Parts.Any(p => p.Fragment == name));
+        string target = FragmentPath(host, expected);
         if (!keyed || File.Exists(target)) return null;
         File.Move(FragmentPath(host, name), target);
         return expected;
@@ -260,10 +261,10 @@ public sealed partial class EditorServer : IAsyncDisposable
     private static IResult StaticAsset(string path)
     {
         if (path.Contains("..")) return Results.NotFound();
-        var resource = "Ripple.Editor.wwwroot." + path.Replace('/', '.');
-        var stream = Self.GetManifestResourceStream(resource);
+        string resource = "Ripple.Editor.wwwroot." + path.Replace('/', '.');
+        Stream? stream = Self.GetManifestResourceStream(resource);
         if (stream is null) return Results.NotFound();
-        var type = Path.GetExtension(path) switch
+        string type = Path.GetExtension(path) switch
         {
             ".html" => "text/html; charset=utf-8",
             ".js" => "text/javascript; charset=utf-8",

@@ -57,8 +57,8 @@ public readonly struct ChaosKey : IEquatable<ChaosKey>
     /// <summary>FNV-1a over the UTF-16 code units: fixed, unlike <c>string.GetHashCode</c>, which differs per process.</summary>
     private static ulong StringBits(string? value)
     {
-        var h = 0xCBF29CE484222325UL;
-        foreach (var c in value ?? "")
+        ulong h = 0xCBF29CE484222325UL;
+        foreach (char c in value ?? "")
         {
             h ^= c;
             h *= 0x100000001B3UL;
@@ -94,7 +94,7 @@ public static class ChaosHash
 
     public static ulong Hash(ChaosKey a, ChaosKey b, ChaosKey c, ChaosKey d)
     {
-        var h = Start;
+        ulong h = Start;
         h = Add(h, a);
         h = Add(h, b);
         h = Add(h, c);

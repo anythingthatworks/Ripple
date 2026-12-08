@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Numerics;
 using Ripple.Builtins;
+using Ripple.Compiler;
 using Ripple.Runtime;
 using Xunit.Abstractions;
 
@@ -13,13 +14,13 @@ public class TraceTests(ITestOutputHelper output)
     [Fact]
     public void TraceOrderMatchesTheAnalyzersSchedule()
     {
-        using var rt = Demo.Start();
+        using RippleRuntime rt = Demo.Start();
         rt.Frames(30);
-        var order = rt.Analysis.Graph.Order.ToList();
-        foreach (var trace in rt.Traces)
+        List<string> order = rt.Analysis.Graph.Order.ToList();
+        foreach (FrameTrace trace in rt.Traces)
         {
             Assert.NotEmpty(trace.Listeners);
-            foreach (var run in trace.Listeners) Assert.Equal(order.IndexOf(run.Name), run.Order);
+            foreach (ListenerRun run in trace.Listeners) Assert.Equal(order.IndexOf(run.Name), run.Order);
             Assert.Equal(trace.Listeners.Select(r => r.Order).Order(), trace.Listeners.Select(r => r.Order));
             Assert.Equal(trace.Invocations.Select(i => i.Order).Order(), trace.Invocations.Select(i => i.Order));
         }
@@ -30,14 +31,14 @@ public class TraceTests(ITestOutputHelper output)
     [Fact]
     public void WritesAreAttributedToTheFunctionThatMadeThem()
     {
-        using var rt = Run.Start("int A = 0;", "int B = 0;", "int Same = 5;", "Component<float> Heat;",
+        using RippleRuntime rt = Run.Start("int A = 0;", "int B = 0;", "int Same = 5;", "Component<float> Heat;",
             "void On(bool KeySpace) { if (KeySpace) A += 1; }",
             "void On(int A) { B = A * 2; Same = 5; }",
             "void On(Written<float> DeltaTime, ref float Heat) { Heat += 1; }");
-        for (var i = 0; i < 3; i++) rt.SpawnNow(new Dictionary<string, string> { ["Heat"] = "0" });
+        for (int i = 0; i < 3; i++) rt.SpawnNow(new Dictionary<string, string> { ["Heat"] = "0" });
         rt.Frame();
-        var report = rt.Frame(Key.Space);
-        var runs = report.Trace!.Listeners.ToDictionary(r => r.Name);
+        FrameReport report = rt.Frame(Key.Space);
+        Dictionary<string, ListenerRun> runs = report.Trace!.Listeners.ToDictionary(r => r.Name);
 
         Assert.Equal(new Dictionary<string, long> { ["A"] = 1 }, runs["on KeySpace"].Changed);
         Assert.Equal(new Dictionary<string, long> { ["B"] = 1, ["Same"] = 1 }, runs["on A"].Changed); // every write counts
@@ -52,33 +53,33 @@ public class TraceTests(ITestOutputHelper output)
     [Fact]
     public void DemoHitTraceShowsHappeningsInvocationsAndContributions()
     {
-        using var rt = Demo.Start();
+        using RippleRuntime rt = Demo.Start();
         rt.WithoutGravity();
         rt.Frames(2);
         rt.ClearAsteroids();
         rt.PlaceAsteroid(Demo.AheadOfShip);
         rt.Frame(Key.Space);
         FrameTrace? hit = null;
-        for (var i = 0; i < 60 && hit is null; i++)
+        for (int i = 0; i < 60 && hit is null; i++)
         {
-            var report = rt.Frame();
+            FrameReport report = rt.Frame();
             if (report.Trace!.Listeners.Any(r => r.Name == "ScoreAndSplit")) hit = report.Trace;
         }
         Assert.NotNull(hit);
 
         // BulletHits wrote Hit on the asteroid: one happening; ScoreOnHit and SplitAsteroids ran once each for it.
-        var write = Assert.Single(hit!.Happenings, h => h.Variable == "Hit");
+        Happening write = Assert.Single(hit!.Happenings, h => h.Variable == "Hit");
         Assert.Equal("Collisions", write.Writer);
-        var score = Assert.Single(hit.Invocations, i => i.Function == "ScoreAndSplit");
+        InvocationTrace score = Assert.Single(hit.Invocations, i => i.Function == "ScoreAndSplit");
         Assert.Equal("set", score.Trigger);
         Assert.Equal(write.Index, score.Happening);
         Assert.Equal(write.Entity, score.Entity);
         Assert.Single(hit.Invocations, i => i.Function == "ScoreAndSplit" && i.Happening == write.Index);
-        var bulletHits = hit.Invocations.Single(i => i.Function == "Collisions");
+        InvocationTrace bulletHits = hit.Invocations.Single(i => i.Function == "Collisions");
         Assert.Equal(bulletHits.Depth + 1, score.Depth);
 
         // Score settled from one add.
-        var settled = Assert.Single(hit.Settled, s => s.Variable == "Score");
+        SettledValue settled = Assert.Single(hit.Settled, s => s.Variable == "Score");
         Assert.Equal(0, settled.Start);
         Assert.Equal(20, settled.Settled);
         Assert.Equal("add", Assert.Single(settled.Contributions).Kind);
@@ -93,7 +94,7 @@ public class TraceTests(ITestOutputHelper output)
     [Fact]
     public void DeferredDeliveriesAreTraced()
     {
-        using var rt = Run.Start("int X = 0;", "int Y = 0;",
+        using RippleRuntime rt = Run.Start("int X = 0;", "int Y = 0;",
             "void On(bool KeySpace) { if (KeySpace) X += 1; }",
             "void On(int X) { Y = X + 1; }",
             "void On(Next<int> Y) { if (Y.Value < 5) X += 1; }");
@@ -105,9 +106,9 @@ public class TraceTests(ITestOutputHelper output)
     [Fact]
     public void TheBufferKeepsTheLast600Frames()
     {
-        using var rt = Run.Start("int N = 0;", "void On(Written<float> DeltaTime) { N = (int)FrameCount; }");
+        using RippleRuntime rt = Run.Start("int N = 0;", "void On(Written<float> DeltaTime) { N = (int)FrameCount; }");
         rt.Frames(650);
-        var traces = rt.Traces;
+        IReadOnlyList<FrameTrace> traces = rt.Traces;
         Assert.Equal(TraceBuffer.DefaultCapacity, traces.Count);
         Assert.Equal(50, traces[0].Frame);
         Assert.Equal(649, traces[^1].Frame);
@@ -118,13 +119,13 @@ public class TraceTests(ITestOutputHelper output)
     [Fact]
     public void PausedProgramsDoNotAdvance()
     {
-        using var rt = Run.Start("int N = 0;", "void On(Written<float> DeltaTime) { N = (int)FrameCount; }",
+        using RippleRuntime rt = Run.Start("int N = 0;", "void On(Written<float> DeltaTime) { N = (int)FrameCount; }",
             "DrawList Screen => Text(N.ToString(), 0, 0, 10, Color.White);");
         rt.Frames(3);
         rt.Pause();
-        var inputsRead = 0;
-        var renderer = new RecordingRenderer();
-        for (var i = 0; i < 10; i++)
+        int inputsRead = 0;
+        RecordingRenderer renderer = new RecordingRenderer();
+        for (int i = 0; i < 10; i++)
             Assert.Null(rt.Advance(() => { inputsRead++; return InputState.Empty; }, renderer));
         Assert.Equal(3, rt.FrameCount);
         Assert.Equal(2, rt.GetGlobal<int>("N"));
@@ -139,16 +140,16 @@ public class TraceTests(ITestOutputHelper output)
     [Fact]
     public void SteppingNFramesEqualsRunningNFrames()
     {
-        var script = """[ { "frame": 5, "down": ["Up", "Left"] }, { "frame": 40, "pressed": ["Space"] }, { "frame": 60, "down": [] } ]""";
+        string script = """[ { "frame": 5, "down": ["Up", "Left"] }, { "frame": 40, "pressed": ["Space"] }, { "frame": 60, "down": [] } ]""";
 
-        using var running = Demo.Start(seed: 9);
-        var a = InputScript.Parse(script);
-        for (var i = 0; i < 90; i++) running.RunFrame(a.StateFor(running.FrameCount));
+        using RippleRuntime running = Demo.Start(seed: 9);
+        InputScript a = InputScript.Parse(script);
+        for (int i = 0; i < 90; i++) running.RunFrame(a.StateFor(running.FrameCount));
 
-        using var stepping = Demo.Start(seed: 9);
-        var b = InputScript.Parse(script);
+        using RippleRuntime stepping = Demo.Start(seed: 9);
+        InputScript b = InputScript.Parse(script);
         stepping.Pause();
-        var stepped = 0;
+        int stepped = 0;
         while (stepped < 90)
         {
             Assert.Null(stepping.Advance(() => b.StateFor(stepping.FrameCount))); // idle tick while paused
@@ -163,19 +164,19 @@ public class TraceTests(ITestOutputHelper output)
     [Fact]
     public void HotReloadWhilePausedAppliesOnStep()
     {
-        using var demo = new DemoCopy();
-        using var host = ProgramHost.Load(demo.Directory, new RuntimeOptions { ThrowOnListenerError = true });
-        var rt = host.Runtime;
+        using DemoCopy demo = new DemoCopy();
+        using ProgramHost host = ProgramHost.Load(demo.Directory, new RuntimeOptions { ThrowOnListenerError = true });
+        RippleRuntime rt = host.Runtime;
         rt.Frames(5);
         rt.Pause();
-        var oldProgram = rt.Program;
+        CompiledProgram oldProgram = rt.Program;
         demo.Edit(Demo.ShipControl, "const float Thrust = 250f;", "const float Thrust = 1000f;");
         Assert.True(host.Reload().Success);
 
         Assert.Null(rt.Advance(() => InputState.Empty));
         Assert.Same(oldProgram, rt.Program);                 // nothing runs while paused
 
-        var ship = rt.TheShip();
+        Entity ship = rt.TheShip();
         rt.WithoutGravity();
         rt.SetComponentJson("Velocity", ship, """{"X":0,"Y":0}""");
         rt.Step();
@@ -204,8 +205,8 @@ public class TraceTests(ITestOutputHelper output)
     [Fact]
     public void WaitingForTheDisplayDoesNotCountAsFrameTime()
     {
-        using var rt = Run.Start("int N = 0;", "void On(Written<float> DeltaTime) { N++; }", "DrawList Screen => Text(N.ToString(), 0, 0, 10, Color.White);");
-        var trace = rt.RunFrame(InputState.Empty, new VsyncRenderer()).Trace!;
+        using RippleRuntime rt = Run.Start("int N = 0;", "void On(Written<float> DeltaTime) { N++; }", "DrawList Screen => Text(N.ToString(), 0, 0, 10, Color.White);");
+        FrameTrace trace = rt.RunFrame(InputState.Empty, new VsyncRenderer()).Trace!;
         Assert.True(trace.DurationMs < 10, $"frame {trace.DurationMs:F2} ms includes the 20 ms present wait");
         Assert.True(trace.SinkDurationMs < 10, $"drawing {trace.SinkDurationMs:F2} ms includes the 20 ms present wait");
     }
@@ -215,17 +216,17 @@ public class TraceTests(ITestOutputHelper output)
     {
         static double Measure(bool tracing)
         {
-            using var rt = Demo.Start(seed: 4);
+            using RippleRuntime rt = Demo.Start(seed: 4);
             rt.Tracing = tracing;
             rt.Frames(200); // warm up
-            var clock = Stopwatch.StartNew();
-            for (var i = 0; i < 2000; i++) rt.Frame(i % 30 == 0 ? [Key.Space] : [Key.Up]);
+            Stopwatch clock = Stopwatch.StartNew();
+            for (int i = 0; i < 2000; i++) rt.Frame(i % 30 == 0 ? [Key.Space] : [Key.Up]);
             return clock.Elapsed.TotalMilliseconds / 2000;
         }
 
         Measure(true);
-        var off = Math.Min(Measure(false), Measure(false));
-        var on = Math.Min(Measure(true), Measure(true));
+        double off = Math.Min(Measure(false), Measure(false));
+        double on = Math.Min(Measure(true), Measure(true));
         output.WriteLine($"Per frame: {off:F4} ms without tracing, {on:F4} ms with tracing ({(on / off - 1) * 100:F1}% overhead).");
         Assert.True(on < off * 2 + 0.05, $"Tracing too expensive: {off:F4} ms -> {on:F4} ms per frame");
     }

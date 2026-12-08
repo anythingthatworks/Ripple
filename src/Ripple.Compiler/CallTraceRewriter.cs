@@ -19,31 +19,31 @@ internal sealed class CallTraceRewriter(ISet<string> helpers) : CSharpSyntaxRewr
         if (!helpers.Contains(m.Identifier.Text) || m.ReturnType is RefTypeSyntax) return m;
         if (m.DescendantNodes().Any(n => n is YieldStatementSyntax)) return m;
         if (m.Body is null && m.ExpressionBody is null) return m;
-        var isVoid = m.ReturnType is PredefinedTypeSyntax p && p.Keyword.IsKind(SyntaxKind.VoidKeyword);
-        var args = m.ParameterList.Parameters
+        bool isVoid = m.ReturnType is PredefinedTypeSyntax p && p.Keyword.IsKind(SyntaxKind.VoidKeyword);
+        IEnumerable<string> args = m.ParameterList.Parameters
             .Where(x => !x.Modifiers.Any(SyntaxKind.OutKeyword) && x.Type is not null && !x.Type.ToString().Contains("Span<"))
             .Select(x => "(object)" + x.Identifier.Text);
-        var enter = SyntaxFactory.ParseStatement(
+        StatementSyntax enter = SyntaxFactory.ParseStatement(
             $"var __ct = {T}.On ? {T}.Enter(\"{m.Identifier.Text}\", new object[] {{ {string.Join(", ", args)} }}) : -1; ");
-        var returnType = m.ReturnType.WithoutTrivia().ToString();
+        string returnType = m.ReturnType.WithoutTrivia().ToString();
 
         if (m.ExpressionBody is { } arrow)
         {
-            var expr = arrow.Expression;
-            var body = isVoid
+            ExpressionSyntax expr = arrow.Expression;
+            BlockSyntax body = isVoid
                 ? SyntaxFactory.Block(enter, SyntaxFactory.ExpressionStatement(expr), SyntaxFactory.ParseStatement($"{T}.Exit(__ct); "))
                 : SyntaxFactory.Block(enter, SyntaxFactory.ReturnStatement(Wrap(expr, returnType)));
             return m.WithExpressionBody(null).WithSemicolonToken(default).WithBody(body.WithTrailingTrivia(m.SemicolonToken.TrailingTrivia));
         }
 
-        var block = m.Body!;
+        BlockSyntax block = m.Body!;
         if (isVoid)
         {
-            var guarded = SyntaxFactory.TryStatement(SyntaxFactory.Block(block.Statements),
+            TryStatementSyntax guarded = SyntaxFactory.TryStatement(SyntaxFactory.Block(block.Statements),
                 default, SyntaxFactory.FinallyClause(SyntaxFactory.Block(SyntaxFactory.ParseStatement($"{T}.Exit(__ct); "))));
             return m.WithBody(block.WithStatements(SyntaxFactory.List<StatementSyntax>([enter, guarded])));
         }
-        var rewritten = (BlockSyntax)new Returns(e => Wrap(e, returnType)).Visit(block)!;
+        BlockSyntax rewritten = (BlockSyntax)new Returns(e => Wrap(e, returnType)).Visit(block)!;
         return m.WithBody(rewritten.WithStatements(rewritten.Statements.Insert(0, enter)));
     }
 

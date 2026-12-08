@@ -58,9 +58,9 @@ public sealed class StateStore : IProgramState
     /// <summary>Finishes binding: drops variables the new program no longer declares.</summary>
     public IReadOnlyList<RippleDiagnostic> EndBind()
     {
-        var bound = _bound ?? throw new InvalidOperationException("EndBind without BeginBind.");
-        foreach (var name in _globals.Keys.Where(k => !bound.Contains(k)).ToList()) _globals.Remove(name);
-        foreach (var name in _tables.Keys.Where(k => !bound.Contains(k)).ToList()) _tables.Remove(name);
+        HashSet<string> bound = _bound ?? throw new InvalidOperationException("EndBind without BeginBind.");
+        foreach (string? name in _globals.Keys.Where(k => !bound.Contains(k)).ToList()) _globals.Remove(name);
+        foreach (string? name in _tables.Keys.Where(k => !bound.Contains(k)).ToList()) _tables.Remove(name);
         _bound = null;
         return _bindDiagnostics.ToList();
     }
@@ -68,14 +68,14 @@ public sealed class StateStore : IProgramState
     public GlobalVar<T> Global<T>(string name, string typeName, Func<T> initialValue)
     {
         _bound?.Add(name);
-        if (_globals.TryGetValue(name, out var slot))
+        if (_globals.TryGetValue(name, out GlobalSlot? slot))
         {
             if (slot.TypeName == typeName)
             {
                 if (slot.Cell is GlobalVar<T> same) return same;
-                if (ValueMigrator.TryConvert(slot.Cell.Committed, typeof(T), out var migrated))
+                if (ValueMigrator.TryConvert(slot.Cell.Committed, typeof(T), out object? migrated))
                 {
-                    var cell = new GlobalVar<T>(name, (T)migrated!) { Sink = Sink };
+                    GlobalVar<T> cell = new GlobalVar<T>(name, (T)migrated!) { Sink = Sink };
                     slot.Cell = cell;
                     slot.Type = typeof(T);
                     return cell;
@@ -88,7 +88,7 @@ public sealed class StateStore : IProgramState
             }
         }
 
-        var fresh = new GlobalVar<T>(name, initialValue()) { Sink = Sink };
+        GlobalVar<T> fresh = new GlobalVar<T>(name, initialValue()) { Sink = Sink };
         _globals[name] = new GlobalSlot(fresh, typeof(T), typeName);
         _initialized.Add(name);
         return fresh;
@@ -97,13 +97,13 @@ public sealed class StateStore : IProgramState
     public ComponentTable Table(string name, Type valueType, string typeName)
     {
         _bound?.Add(name);
-        if (_tables.TryGetValue(name, out var slot))
+        if (_tables.TryGetValue(name, out TableSlot? slot))
         {
             if (slot.TypeName == typeName)
             {
                 if (slot.Table.ValueType == valueType) return slot.Table;
-                if (MigrateEntries(slot.Table.SnapshotLive(), valueType, out var live) &&
-                    MigrateEntries(slot.Table.SnapshotPending(), valueType, out var pending))
+                if (MigrateEntries(slot.Table.SnapshotLive(), valueType, out List<KeyValuePair<int, object?>>? live) &&
+                    MigrateEntries(slot.Table.SnapshotPending(), valueType, out List<KeyValuePair<int, object?>>? pending))
                 {
                     slot.Table.ReplaceLive(live, valueType);
                     slot.Table.ReplacePending(pending);
@@ -117,7 +117,7 @@ public sealed class StateStore : IProgramState
             }
         }
 
-        var table = new ComponentTable(name, valueType, Entities) { Sink = Sink };
+        ComponentTable table = new ComponentTable(name, valueType, Entities) { Sink = Sink };
         _tables[name] = new TableSlot(table, typeName);
         return table;
     }
@@ -125,9 +125,9 @@ public sealed class StateStore : IProgramState
     private static bool MigrateEntries(KeyValuePair<int, object?>[] entries, Type valueType, out List<KeyValuePair<int, object?>> result)
     {
         result = [];
-        foreach (var (id, value) in entries)
+        foreach ((int id, object? value) in entries)
         {
-            if (!ValueMigrator.TryConvert(value, valueType, out var converted)) return false;
+            if (!ValueMigrator.TryConvert(value, valueType, out object? converted)) return false;
             result.Add(KeyValuePair.Create(id, converted));
         }
         return true;
@@ -144,7 +144,7 @@ public sealed class StateStore : IProgramState
     /// </summary>
     public void Rename(IReadOnlyDictionary<string, string> renames)
     {
-        foreach (var (from, to) in renames)
+        foreach ((string? from, string? to) in renames)
         {
             if (from == to) continue;
             Move(_globals, from, to);
@@ -153,15 +153,15 @@ public sealed class StateStore : IProgramState
 
         static void Move<T>(Dictionary<string, T> slots, string from, string to)
         {
-            if (slots.Remove(from, out var value) && !slots.ContainsKey(to)) slots[to] = value;
+            if (slots.Remove(from, out T? value) && !slots.ContainsKey(to)) slots[to] = value;
         }
     }
 
     /// <summary>Forgets every function's own writes (between invocations).</summary>
     public void ClearOwnWrites()
     {
-        foreach (var slot in _globals.Values) slot.Cell.ClearOwn();
-        foreach (var slot in _tables.Values) slot.Table.ClearOwn();
+        foreach (GlobalSlot slot in _globals.Values) slot.Cell.ClearOwn();
+        foreach (TableSlot slot in _tables.Values) slot.Table.ClearOwn();
     }
 
     // ------------------------------------------------------------------ history snapshots (HISTORY_SPEC H2)
@@ -172,12 +172,12 @@ public sealed class StateStore : IProgramState
     /// </summary>
     internal (StateSnapshot.GlobalValue[] Globals, StateSnapshot.TableValue[] Tables, EntitySnapshot Entities) Capture()
     {
-        var globals = new StateSnapshot.GlobalValue[_globals.Count];
-        var i = 0;
-        foreach (var (name, slot) in _globals) globals[i++] = new(name, slot.Cell.Committed, slot.Type, slot.TypeName);
-        var tables = new StateSnapshot.TableValue[_tables.Count];
+        StateSnapshot.GlobalValue[] globals = new StateSnapshot.GlobalValue[_globals.Count];
+        int i = 0;
+        foreach ((string? name, GlobalSlot? slot) in _globals) globals[i++] = new(name, slot.Cell.Committed, slot.Type, slot.TypeName);
+        StateSnapshot.TableValue[] tables = new StateSnapshot.TableValue[_tables.Count];
         i = 0;
-        foreach (var (name, slot) in _tables)
+        foreach ((string? name, TableSlot? slot) in _tables)
         {
             if (slot.Table.PendingCount > 0)
                 throw new InvalidOperationException($"Component '{name}' has pending values outside an instant; snapshots are taken at instant boundaries.");
@@ -192,10 +192,10 @@ public sealed class StateStore : IProgramState
     /// </summary>
     internal void RestoreInPlace(StateSnapshot snapshot)
     {
-        foreach (var g in snapshot.Globals)
-            if (_globals.TryGetValue(g.Name, out var slot)) { slot.Cell.Committed = g.Value; slot.Cell.ClearOwn(); }
-        foreach (var t in snapshot.Tables)
-            if (_tables.TryGetValue(t.Name, out var slot)) slot.Table.Restore(t.Live, t.Version);
+        foreach (StateSnapshot.GlobalValue g in snapshot.Globals)
+            if (_globals.TryGetValue(g.Name, out GlobalSlot? slot)) { slot.Cell.Committed = g.Value; slot.Cell.ClearOwn(); }
+        foreach (StateSnapshot.TableValue t in snapshot.Tables)
+            if (_tables.TryGetValue(t.Name, out TableSlot? slot)) slot.Table.Restore(t.Live, t.Version);
         Entities.Restore(snapshot.Entities);
     }
 
@@ -207,16 +207,16 @@ public sealed class StateStore : IProgramState
     internal void ReplaceWith(StateSnapshot snapshot)
     {
         _globals.Clear();
-        foreach (var g in snapshot.Globals)
+        foreach (StateSnapshot.GlobalValue g in snapshot.Globals)
         {
-            var cell = (IGlobal)Activator.CreateInstance(typeof(GlobalVar<>).MakeGenericType(g.Type), g.Name, g.Value)!;
+            IGlobal cell = (IGlobal)Activator.CreateInstance(typeof(GlobalVar<>).MakeGenericType(g.Type), g.Name, g.Value)!;
             cell.Sink = Sink;
             _globals[g.Name] = new GlobalSlot(cell, g.Type, g.TypeName);
         }
         _tables.Clear();
-        foreach (var t in snapshot.Tables)
+        foreach (StateSnapshot.TableValue t in snapshot.Tables)
         {
-            var table = new ComponentTable(t.Name, t.ValueType, Entities) { Sink = Sink };
+            ComponentTable table = new ComponentTable(t.Name, t.ValueType, Entities) { Sink = Sink };
             table.Restore(t.Live, t.Version);
             _tables[t.Name] = new TableSlot(table, t.TypeName);
         }
@@ -229,12 +229,12 @@ public sealed class StateStore : IProgramState
     public IReadOnlyList<Entity> Query(params ComponentTable[] tables)
     {
         if (tables.Length == 0) return [];
-        var smallest = tables.MinBy(t => t.LiveCount)!;
-        var result = new List<Entity>();
-        foreach (var id in smallest.LiveIds)
+        ComponentTable smallest = tables.MinBy(t => t.LiveCount)!;
+        List<Entity> result = new List<Entity>();
+        foreach (int id in smallest.LiveIds)
         {
-            var all = true;
-            foreach (var t in tables)
+            bool all = true;
+            foreach (ComponentTable t in tables)
                 if (!t.HasLive(id)) { all = false; break; }
             if (all) result.Add(new Entity(id));
         }
@@ -250,19 +250,19 @@ public sealed class StateStore : IProgramState
     /// </summary>
     public IReadOnlyList<Spawned> ApplyStructuralChanges()
     {
-        var changes = Entities.ApplyStructuralChanges();
+        EntityStore.StructuralChanges changes = Entities.ApplyStructuralChanges();
         LastSpawned = changes.Spawned.Count;
         LastDestroyed = changes.Destroyed.Count;
-        var spawned = new List<Spawned>();
-        var lost = new List<string>();
-        foreach (var (name, slot) in _tables)
+        List<Spawned> spawned = new List<Spawned>();
+        List<string> lost = new List<string>();
+        foreach ((string? name, TableSlot? slot) in _tables)
         {
-            var removed = slot.Table.ApplyRemovals();
-            foreach (var id in changes.Destroyed) removed |= slot.Table.Purge(id);
+            bool removed = slot.Table.ApplyRemovals();
+            foreach (int id in changes.Destroyed) removed |= slot.Table.Purge(id);
             if (removed) lost.Add(name);
-            foreach (var id in changes.Spawned)
+            foreach (int id in changes.Spawned)
             {
-                var pending = slot.Table.SnapshotPending().FirstOrDefault(p => p.Key == id);
+                KeyValuePair<int, object?> pending = slot.Table.SnapshotPending().FirstOrDefault(p => p.Key == id);
                 if (slot.Table.Promote(id)) spawned.Add(new Spawned(name, id, pending.Value));
             }
         }

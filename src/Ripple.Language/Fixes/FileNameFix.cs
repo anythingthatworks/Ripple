@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 using Ripple.Core;
 
 namespace Ripple.Language.Fixes;
@@ -39,7 +40,7 @@ internal sealed class FileNameFix : ICodeFix
         }
         if (id is not (RenameDeclaration or RenameFile)) return null;
         if (Declared(c) is not { } declared) return CodeActionResult.Fail("The declaration's name already matches the file.");
-        var name = declared.Identifier.Text;
+        string name = declared.Identifier.Text;
 
         if (id == RenameFile)
         {
@@ -47,11 +48,11 @@ internal sealed class FileNameFix : ICodeFix
             return FixContext.Files([new FileOp(FileOp.Write, name, c.Text), new FileOp(FileOp.Delete, c.Fragment)]);
         }
 
-        var position = c.FragmentText.Lines.GetLinePosition(declared.Identifier.SpanStart - LanguageService.Prefix);
-        var request = new LangRequest(c.Fragment, c.Text, 0, position.Line + 1, position.Character + 1);
-        var rename = await c.Service.RenameAsync(request, c.Fragment, allow: c.Fragment, ct);
+        LinePosition position = c.FragmentText.Lines.GetLinePosition(declared.Identifier.SpanStart - LanguageService.Prefix);
+        LangRequest request = new LangRequest(c.Fragment, c.Text, 0, position.Line + 1, position.Character + 1);
+        RenameResult rename = await c.Service.RenameAsync(request, c.Fragment, allow: c.Fragment, ct);
         if (rename.Error is not null) return CodeActionResult.Fail(rename.Error);
-        var ops = rename.NewTexts.Select(t => new FileOp(FileOp.Write, t.Key, t.Value)).ToList();
+        List<FileOp> ops = rename.NewTexts.Select(t => new FileOp(FileOp.Write, t.Key, t.Value)).ToList();
         if (!rename.NewTexts.ContainsKey(c.Fragment)) ops.Add(new FileOp(FileOp.Write, c.Fragment, c.Text));
         return FixContext.Files(ops, rename.StateRenames);
     }
@@ -59,17 +60,17 @@ internal sealed class FileNameFix : ICodeFix
     /// <summary>The name a reaction or definition part's file must have, when it is one and the file is named otherwise.</summary>
     private static string? KeyName(FixContext c)
     {
-        var member = RippleSymbols.TopMember(c.Root, LanguageService.Prefix);
-        var identifier = member switch { MethodDeclarationSyntax m => m.Identifier.Text, PropertyDeclarationSyntax p => p.Identifier.Text, _ => null };
+        MemberDeclarationSyntax? member = RippleSymbols.TopMember(c.Root, LanguageService.Prefix);
+        string? identifier = member switch { MethodDeclarationSyntax m => m.Identifier.Text, PropertyDeclarationSyntax p => p.Identifier.Text, _ => null };
         if (identifier is null || !Mangler.IsMangled(identifier)) return null;
-        return c.Analysis.ExpectedFragmentNames.TryGetValue(c.Fragment, out var expected) && expected != c.Fragment ? expected : null;
+        return c.Analysis.ExpectedFragmentNames.TryGetValue(c.Fragment, out string? expected) && expected != c.Fragment ? expected : null;
     }
 
     /// <summary>The declaration's name token, when it differs from the fragment's name.</summary>
     private static DeclaredName? Declared(FixContext c)
     {
-        var member = RippleSymbols.TopMember(c.Root, LanguageService.Prefix);
-        var identifier = member switch
+        MemberDeclarationSyntax? member = RippleSymbols.TopMember(c.Root, LanguageService.Prefix);
+        Microsoft.CodeAnalysis.SyntaxToken identifier = member switch
         {
             MethodDeclarationSyntax m => m.Identifier,
             BaseTypeDeclarationSyntax t => t.Identifier,

@@ -14,12 +14,12 @@ public class PlaybackTests
     {
         string RunAt(float speed, out int ticks)
         {
-            using var rt = Demo.Start(2);
+            using RippleRuntime rt = Demo.Start(2);
             Assert.True(rt.SetSpeed(speed));
-            var script = InputScript.Parse(HistoryTests.Script);
-            var input = Scripted(rt, script);
+            InputScript script = InputScript.Parse(HistoryTests.Script);
+            Func<InputState> input = Scripted(rt, script);
             ticks = 0;
-            var frames = 0;
+            int frames = 0;
             while (frames < 160)
             {
                 ticks++;
@@ -28,28 +28,28 @@ public class PlaybackTests
             return StateJson.Dump(rt);
         }
 
-        var full = RunAt(1f, out var fullTicks);
-        var quarter = RunAt(0.25f, out var quarterTicks);
+        string full = RunAt(1f, out int fullTicks);
+        string quarter = RunAt(0.25f, out int quarterTicks);
         Assert.Equal(full, quarter);
         Assert.Equal(160, fullTicks);                       // one frame per tick at 1×
         Assert.Equal(640, quarterTicks);                    // one frame every 4 ticks at ¼×
-        var fast = RunAt(4f, out var fastTicks);
+        string fast = RunAt(4f, out int fastTicks);
         Assert.Equal(full, fast);
         Assert.Equal(40, fastTicks);                        // four frames a tick at 4×
-        Assert.Equal(StateJson.Dump(Demo.Start(2).Also(rt => { var s = InputScript.Parse(HistoryTests.Script); while (rt.FrameCount < 160) rt.RunFrame(s.StateFor(rt.FrameCount)); })), full);
+        Assert.Equal(StateJson.Dump(Demo.Start(2).Also(rt => { InputScript s = InputScript.Parse(HistoryTests.Script); while (rt.FrameCount < 160) rt.RunFrame(s.StateFor(rt.FrameCount)); })), full);
         Assert.False(Demo.Start(2).SetSpeed(0.3f));
     }
 
     [Fact]
     public void PlaybackFromKReproducesEveryRecordedHash()
     {
-        using var rt = HistoryTests.PlayDemo(200);
-        var recorded = rt.Records().ToDictionary(r => r.Frame, r => r.Hash!.Combined);
-        var head = StateJson.Dump(rt);
+        using RippleRuntime rt = HistoryTests.PlayDemo(200);
+        Dictionary<long, ulong> recorded = rt.Records().ToDictionary(r => r.Frame, r => r.Hash!.Combined);
+        string head = StateJson.Dump(rt);
         Assert.True(rt.Seek(40));
         rt.Resume();
         Assert.Equal(PlaybackMode.Playback, rt.Mode);
-        var played = 0;
+        int played = 0;
         while (rt.Mode == PlaybackMode.Playback)
         {
             if (rt.Advance(() => throw new InvalidOperationException("playback reads the tape, not the keyboard")) is not null) played++;
@@ -59,7 +59,7 @@ public class PlaybackTests
         Assert.True(rt.EndOfRecording);
         Assert.Contains("End of recording", rt.StatusLine);
         Assert.Equal(199, rt.Cursor);
-        foreach (var r in rt.Records()) Assert.Equal(recorded[r.Frame], r.Hash!.Combined);
+        foreach (FrameRecord r in rt.Records()) Assert.Equal(recorded[r.Frame], r.Hash!.Combined);
         Assert.DoesNotContain(rt.RuntimeDiagnostics, d => d.Code == Codes.Nondeterminism);
         Assert.Equal(head, StateJson.Dump(rt));
 
@@ -72,10 +72,10 @@ public class PlaybackTests
     [Fact]
     public void TakingOverCutsTheTapeAndRecordsNewInput()
     {
-        using var rt = HistoryTests.PlayDemo(120);
+        using RippleRuntime rt = HistoryTests.PlayDemo(120);
         Assert.True(rt.Seek(60));
         rt.Resume();
-        for (var i = 0; i < 10; i++) rt.Advance(() => InputState.Empty);
+        for (int i = 0; i < 10; i++) rt.Advance(() => InputState.Empty);
         Assert.Equal(70, rt.Cursor);
         Assert.Contains("click to take control", rt.StatusLine);
 
@@ -86,7 +86,7 @@ public class PlaybackTests
         Assert.Equal(70, rt.History().Cut);
         Assert.Null(rt.StatusLine);                         // live at 1× shows nothing
 
-        var fire = InputState.Next(rt.Keys, [Key.Space]);
+        InputState fire = InputState.Next(rt.Keys, [Key.Space]);
         rt.Advance(() => fire);
         Assert.Equal(71, rt.Head);
         Assert.Equal(fire, rt.Record(71)!.Input);           // the new input is on the tape
@@ -95,7 +95,7 @@ public class PlaybackTests
     [Fact]
     public void RunningALiveFrameBehindTheHeadAlsoCutsTheTape()
     {
-        using var rt = Run.Start("int N = 0;", "void On(Written<float> DeltaTime) { N = (int)FrameCount; }");
+        using RippleRuntime rt = Run.Start("int N = 0;", "void On(Written<float> DeltaTime) { N = (int)FrameCount; }");
         rt.Frames(30);
         Assert.True(rt.Seek(10));
         rt.Frame();
@@ -107,7 +107,7 @@ public class PlaybackTests
     [Fact]
     public void StatusLinesDescribeTheMode()
     {
-        using var rt = Run.Start("int N = 0;", "void On(Written<float> DeltaTime) { N = (int)FrameCount; }");
+        using RippleRuntime rt = Run.Start("int N = 0;", "void On(Written<float> DeltaTime) { N = (int)FrameCount; }");
         rt.Frames(10);
         Assert.Null(rt.StatusLine);
         rt.SetSpeed(0.5f);

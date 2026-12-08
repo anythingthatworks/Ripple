@@ -46,12 +46,12 @@ internal sealed class LiveSession(ProgramHost host, WebSocket socket, EditorSele
 
     public async Task RunAsync(CancellationToken cancellation)
     {
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         host.Runtime.FrameCompleted += OnFrame;
         try
         {
-            var receive = ReceiveLoop(cts.Token);
-            var send = SendLoop(cts.Token);
+            Task receive = ReceiveLoop(cts.Token);
+            Task send = SendLoop(cts.Token);
             await Task.WhenAny(receive, send);
             await cts.CancelAsync();
             try { await Task.WhenAll(receive, send); } catch (OperationCanceledException) { } catch (WebSocketException) { }
@@ -73,56 +73,56 @@ internal sealed class LiveSession(ProgramHost host, WebSocket socket, EditorSele
     {
         lock (_gate)
         {
-            var w = _window;
+            Window w = _window;
             w.Frame = report.Frame;
-            foreach (var v in report.Changed) w.VariableChanges[v] = w.VariableChanges.GetValueOrDefault(v) + 1;
+            foreach (string v in report.Changed) w.VariableChanges[v] = w.VariableChanges.GetValueOrDefault(v) + 1;
             if (report.Trace is not { } trace)
             {
-                foreach (var name in report.Ran) w.Runs[name] = w.Runs.GetValueOrDefault(name) + 1;
+                foreach (string name in report.Ran) w.Runs[name] = w.Runs.GetValueOrDefault(name) + 1;
                 return;
             }
 
             w.FrameDurations.Add(new FrameSummary(trace.Frame, trace.DurationMs));
-            var happenings = new Dictionary<string, int>(StringComparer.Ordinal);
-            foreach (var h in trace.Happenings) happenings[h.Variable] = happenings.GetValueOrDefault(h.Variable) + 1;
-            foreach (var (name, count) in happenings) w.Happenings[name] = w.Happenings.GetValueOrDefault(name) + count;
+            Dictionary<string, int> happenings = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (Happening h in trace.Happenings) happenings[h.Variable] = happenings.GetValueOrDefault(h.Variable) + 1;
+            foreach ((string? name, int count) in happenings) w.Happenings[name] = w.Happenings.GetValueOrDefault(name) + count;
             w.Timeline.Add(new FrameActivity(trace.Frame,
                 trace.Listeners.Select(r => r.Name).ToArray(),
                 trace.Listeners.SelectMany(r => r.Changed.Keys.Select(v => $"{r.Name}|{v}")).ToArray(),
                 happenings, trace.ChangedVariables.ToArray(),
                 trace.Listeners.SelectMany(r => r.Changed.Select(c => KeyValuePair.Create($"{r.Name}|{c.Key}", c.Value))).ToDictionary(StringComparer.Ordinal)));
-            foreach (var run in trace.Listeners)
+            foreach (ListenerRun run in trace.Listeners)
             {
                 w.Runs[run.Name] = w.Runs.GetValueOrDefault(run.Name) + 1;
                 w.DurationMs[run.Name] = w.DurationMs.GetValueOrDefault(run.Name) + run.DurationMs;
                 if (run.Entities is { } n) w.Entities[run.Name] = n;
                 if (run.Changed.Count == 0) continue;
-                if (!w.Changes.TryGetValue(run.Name, out var changes)) w.Changes[run.Name] = changes = new(StringComparer.Ordinal);
-                foreach (var (variable, count) in run.Changed) changes[variable] = changes.GetValueOrDefault(variable) + count;
+                if (!w.Changes.TryGetValue(run.Name, out Dictionary<string, long>? changes)) w.Changes[run.Name] = changes = new(StringComparer.Ordinal);
+                foreach ((string? variable, long count) in run.Changed) changes[variable] = changes.GetValueOrDefault(variable) + count;
             }
         }
     }
 
     private async Task ReceiveLoop(CancellationToken cancellation)
     {
-        var buffer = new byte[16 * 1024];
-        var message = new MemoryStream();
+        byte[] buffer = new byte[16 * 1024];
+        MemoryStream message = new MemoryStream();
         while (!cancellation.IsCancellationRequested && socket.State == WebSocketState.Open)
         {
-            var result = await socket.ReceiveAsync(buffer, cancellation);
+            WebSocketReceiveResult result = await socket.ReceiveAsync(buffer, cancellation);
             if (result.MessageType == WebSocketMessageType.Close) return;
             message.Write(buffer, 0, result.Count);
             if (!result.EndOfMessage) continue;
 
             try
             {
-                var json = JsonNode.Parse(message.ToArray());
+                JsonNode? json = JsonNode.Parse(message.ToArray());
                 if (json?["subscribe"] is JsonArray names)
                 {
                     lock (_gate)
                     {
                         _subscribed.Clear();
-                        foreach (var n in names) if (n?.GetValue<string>() is { } s) _subscribed.Add(s);
+                        foreach (JsonNode? n in names) if (n?.GetValue<string>() is { } s) _subscribed.Add(s);
                     }
                 }
             }
@@ -133,8 +133,8 @@ internal sealed class LiveSession(ProgramHost host, WebSocket socket, EditorSele
 
     private async Task SendLoop(CancellationToken cancellation)
     {
-        var lastVersion = host.Version;
-        var hello = HistoryRoutes.Status(host.Runtime);
+        int lastVersion = host.Version;
+        JsonObject hello = HistoryRoutes.Status(host.Runtime);
         hello["type"] = "hello";
         hello["version"] = host.Version;
         await Send(hello, cancellation);
@@ -162,19 +162,19 @@ internal sealed class LiveSession(ProgramHost host, WebSocket socket, EditorSele
 
     private JsonObject BuildMessage(Window w, string[] subscribed)
     {
-        var runtime = host.Runtime;
+        RippleRuntime runtime = host.Runtime;
 
-        var values = new JsonObject();
-        foreach (var name in subscribed) values[name] = runtime.VariableJson(name);
+        JsonObject values = new JsonObject();
+        foreach (string name in subscribed) values[name] = runtime.VariableJson(name);
 
-        var aggregates = new JsonObject();
-        foreach (var node in host.LatestAnalysis.Graph.Nodes.Where(n => NodeKinds.IsVariable(n.Kind)))
+        JsonObject aggregates = new JsonObject();
+        foreach (GraphNode? node in host.LatestAnalysis.Graph.Nodes.Where(n => NodeKinds.IsVariable(n.Kind)))
             aggregates[node.Id] = runtime.AggregateJson(node.Id);
 
-        var durations = new JsonObject();
-        foreach (var (name, total) in w.DurationMs) durations[name] = total / Math.Max(1, w.Runs.GetValueOrDefault(name));
+        JsonObject durations = new JsonObject();
+        foreach ((string? name, double total) in w.DurationMs) durations[name] = total / Math.Max(1, w.Runs.GetValueOrDefault(name));
 
-        var message = new JsonObject
+        JsonObject message = new JsonObject
         {
             ["type"] = "live",
             ["paused"] = runtime.Paused,
@@ -198,10 +198,10 @@ internal sealed class LiveSession(ProgramHost host, WebSocket socket, EditorSele
             ["diagnostics"] = ToNode(host.AllDiagnostics.Select(DiagnosticDto.From)),
         };
         // What a host last picked (POST /api/select): pages inspect it when the seq is new.
-        var (selSeq, selEntity) = selection.Current;
+        (long selSeq, int selEntity) = selection.Current;
         if (selSeq > 0) message["selection"] = new JsonObject { ["seq"] = selSeq, ["entity"] = selEntity };
         // The transport (HISTORY_SPEC H7): mode, cursor, head, speed, loop and divergence.
-        foreach (var (key, value) in HistoryRoutes.Status(runtime))
+        foreach ((string? key, JsonNode? value) in HistoryRoutes.Status(runtime))
             if (key is not ("paused" or "frame")) message[key] = value?.DeepClone();
         return message;
     }

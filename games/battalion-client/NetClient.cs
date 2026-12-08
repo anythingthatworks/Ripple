@@ -146,8 +146,8 @@ public sealed class NetClient : INetEventListener
 
     private void Send(byte kind, string json, DeliveryMethod method)
     {
-        var bytes = Encoding.UTF8.GetBytes(json);
-        var msg = new byte[bytes.Length + 1];
+        byte[] bytes = Encoding.UTF8.GetBytes(json);
+        byte[] msg = new byte[bytes.Length + 1];
         msg[0] = kind;
         bytes.CopyTo(msg, 1);
         _server.Send(msg, method);
@@ -169,12 +169,12 @@ public sealed class NetClient : INetEventListener
 
     public void OnNetworkReceive(NetPeer peer, NetPacketReader reader, byte channel, DeliveryMethod deliveryMethod)
     {
-        var bytes = reader.GetRemainingBytes();
+        byte[] bytes = reader.GetRemainingBytes();
         if (bytes.Length < 1) return;
         try
         {
-            using var doc = JsonDocument.Parse(new ReadOnlyMemory<byte>(bytes, 1, bytes.Length - 1));
-            var root = doc.RootElement;
+            using JsonDocument doc = JsonDocument.Parse(new ReadOnlyMemory<byte>(bytes, 1, bytes.Length - 1));
+            JsonElement root = doc.RootElement;
             switch (bytes[0])
             {
                 case Welcome: MyId = root.GetProperty("id").GetInt32(); Version++; break;
@@ -188,36 +188,36 @@ public sealed class NetClient : INetEventListener
         }
     }
 
-    private static float F(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetSingle() : 0;
-    private static int I(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0;
-    private static bool B(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
-    private static string S(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : "";
+    private static float F(JsonElement e, string name) => e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.Number ? v.GetSingle() : 0;
+    private static int I(JsonElement e, string name) => e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0;
+    private static bool B(JsonElement e, string name) => e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.True;
+    private static string S(JsonElement e, string name) => e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String ? v.GetString() : "";
 
     private static T[] Arr<T>(JsonElement e, string name, Func<JsonElement, T> f)
     {
-        if (!e.TryGetProperty(name, out var a) || a.ValueKind != JsonValueKind.Array) return Array.Empty<T>();
-        var r = new T[a.GetArrayLength()];
-        var i = 0;
-        foreach (var x in a.EnumerateArray()) r[i++] = f(x);
+        if (!e.TryGetProperty(name, out JsonElement a) || a.ValueKind != JsonValueKind.Array) return Array.Empty<T>();
+        T[] r = new T[a.GetArrayLength()];
+        int i = 0;
+        foreach (JsonElement x in a.EnumerateArray()) r[i++] = f(x);
         return r;
     }
 
     private void ReadGlobals(JsonElement g)
     {
-        if (g.TryGetProperty("$clock", out var c) && c.ValueKind == JsonValueKind.Object)
+        if (g.TryGetProperty("$clock", out JsonElement c) && c.ValueKind == JsonValueKind.Object)
         {
-            var cursor = c.TryGetProperty("cursor", out var cv) ? cv.GetInt64() : -1;
+            long cursor = c.TryGetProperty("cursor", out JsonElement cv) ? cv.GetInt64() : -1;
             // back in time, or far ahead: what was flying is gone, and the rounds of that moment arrive again below
             if (Clock.Cursor >= 0 && (cursor < Clock.Cursor || cursor > Clock.Cursor + 40)) { Clock.Jumps++; _lastFxSeq = -1; }
             Clock.Cursor = cursor;
-            Clock.Head = c.TryGetProperty("head", out var hv) ? hv.GetInt64() : -1;
+            Clock.Head = c.TryGetProperty("head", out JsonElement hv) ? hv.GetInt64() : -1;
             Clock.Mode = S(c, "mode");
             Clock.Speed = F(c, "speed");
             Clock.DeltaTime = F(c, "deltaTime");
             ClockVersion++;
         }
-        if (g.TryGetProperty("Phase", out var ph) && ph.ValueKind == JsonValueKind.Number) Phase = ph.GetInt32();
-        if (g.TryGetProperty("NetMap", out var m) && m.ValueKind == JsonValueKind.Object)
+        if (g.TryGetProperty("Phase", out JsonElement ph) && ph.ValueKind == JsonValueKind.Number) Phase = ph.GetInt32();
+        if (g.TryGetProperty("NetMap", out JsonElement m) && m.ValueKind == JsonValueKind.Object)
         {
             Map = new MapView
             {
@@ -230,26 +230,26 @@ public sealed class NetClient : INetEventListener
             };
             MapVersion++;
         }
-        if (g.TryGetProperty("NetOwner", out var o) && o.ValueKind == JsonValueKind.Array)
+        if (g.TryGetProperty("NetOwner", out JsonElement o) && o.ValueKind == JsonValueKind.Array)
         {
             Owner = Arr(g, "NetOwner", x => x.GetInt32());
             OwnerVersion++;
         }
-        if (g.TryGetProperty("NetStatus", out var s) && s.ValueKind == JsonValueKind.Object)
+        if (g.TryGetProperty("NetStatus", out JsonElement s) && s.ValueKind == JsonValueKind.Object)
         {
             SimTime = F(s, "SimTime");
             Winner = I(s, "Winner");
             Events = Arr(s, "Events", x => x.GetString());
             Sides = Arr(s, "Sides", x => (F(x, "Supply"), I(x, "Kills"), I(x, "Losses"), I(x, "Caps")));
         }
-        if (g.TryGetProperty("NetFx", out var fx) && fx.ValueKind == JsonValueKind.Array)
+        if (g.TryGetProperty("NetFx", out JsonElement fx) && fx.ValueKind == JsonValueKind.Array)
         {
-            var maxSeq = _lastFxSeq;
-            var newest = 0f;
-            foreach (var x in fx.EnumerateArray()) newest = Math.Max(newest, F(x, "T"));
-            foreach (var x in fx.EnumerateArray())
+            long maxSeq = _lastFxSeq;
+            float newest = 0f;
+            foreach (JsonElement x in fx.EnumerateArray()) newest = Math.Max(newest, F(x, "T"));
+            foreach (JsonElement x in fx.EnumerateArray())
             {
-                var seq = x.TryGetProperty("Seq", out var sv) && sv.ValueKind == JsonValueKind.Number ? sv.GetInt64() : 0;
+                long seq = x.TryGetProperty("Seq", out JsonElement sv) && sv.ValueKind == JsonValueKind.Number ? sv.GetInt64() : 0;
                 if (seq <= _lastFxSeq) continue;
                 NewFx.Add(new FxView { Seq = seq, T = F(x, "T"), Lead = newest - F(x, "T"), Kind = S(x, "Kind"), Side = I(x, "Side"), P = new Vector3(F(x, "PX"), F(x, "PY"), F(x, "PZ")), V = new Vector3(F(x, "VX"), F(x, "VY"), F(x, "VZ")) });
                 maxSeq = Math.Max(maxSeq, seq);
@@ -260,72 +260,72 @@ public sealed class NetClient : INetEventListener
 
     private void ReadTables(JsonElement root)
     {
-        var t = root.GetProperty("tables");
+        JsonElement t = root.GetProperty("tables");
         // the server's Placed: every body's slide over this tick (From → To, FromYaw → Yaw)
-        if (t.TryGetProperty("Placed", out var bodies))
+        if (t.TryGetProperty("Placed", out JsonElement bodies))
         {
-            var seen = new HashSet<int>();
-            foreach (var p in bodies.EnumerateObject())
+            HashSet<int> seen = new HashSet<int>();
+            foreach (JsonProperty p in bodies.EnumerateObject())
             {
-                var id = int.Parse(p.Name);
+                int id = int.Parse(p.Name);
                 seen.Add(id);
-                if (!Bodies.TryGetValue(id, out var b)) Bodies[id] = b = new BodyView { Id = id };
-                var v = p.Value;
+                if (!Bodies.TryGetValue(id, out BodyView b)) Bodies[id] = b = new BodyView { Id = id };
+                JsonElement v = p.Value;
                 b.Kind = S(v, "Kind"); b.Side = I(v, "Side"); b.Yaw = F(v, "Yaw"); b.FromYaw = F(v, "FromYaw");
                 b.Alive = B(v, "Alive"); b.Platoon = I(v, "Platoon"); b.Pose = I(v, "Pose");
-                if (v.TryGetProperty("To", out var to)) { b.X = F(to, "X"); b.Z = F(to, "Z"); }
-                if (v.TryGetProperty("From", out var from)) { b.FromX = F(from, "X"); b.FromZ = F(from, "Z"); }
+                if (v.TryGetProperty("To", out JsonElement to)) { b.X = F(to, "X"); b.Z = F(to, "Z"); }
+                if (v.TryGetProperty("From", out JsonElement from)) { b.FromX = F(from, "X"); b.FromZ = F(from, "Z"); }
             }
-            foreach (var id in new List<int>(Bodies.Keys)) if (!seen.Contains(id)) Bodies.Remove(id);
+            foreach (int id in new List<int>(Bodies.Keys)) if (!seen.Contains(id)) Bodies.Remove(id);
         }
-        if (t.TryGetProperty("NetUnit", out var units))
+        if (t.TryGetProperty("NetUnit", out JsonElement units))
         {
-            var seen = new HashSet<int>();
-            foreach (var p in units.EnumerateObject())
+            HashSet<int> seen = new HashSet<int>();
+            foreach (JsonProperty p in units.EnumerateObject())
             {
-                var id = int.Parse(p.Name);
+                int id = int.Parse(p.Name);
                 seen.Add(id);
-                if (!Units.TryGetValue(id, out var u)) Units[id] = u = new UnitView { Id = id };
-                var v = p.Value;
+                if (!Units.TryGetValue(id, out UnitView u)) Units[id] = u = new UnitView { Id = id };
+                JsonElement v = p.Value;
                 u.Kind = S(v, "Kind"); u.Side = I(v, "Side"); u.X = F(v, "X"); u.Z = F(v, "Z"); u.Strength = F(v, "Strength"); u.Supply = F(v, "Supply");
                 u.Plan = S(v, "Plan"); u.Node = S(v, "Node"); u.Why = S(v, "Why"); u.Trigger = S(v, "Trigger");
             }
-            foreach (var id in new List<int>(Units.Keys)) if (!seen.Contains(id)) Units.Remove(id);
+            foreach (int id in new List<int>(Units.Keys)) if (!seen.Contains(id)) Units.Remove(id);
         }
-        if (t.TryGetProperty("NetPlayer", out var players))
+        if (t.TryGetProperty("NetPlayer", out JsonElement players))
         {
-            var seen = new HashSet<int>();
-            foreach (var p in players.EnumerateObject())
+            HashSet<int> seen = new HashSet<int>();
+            foreach (JsonProperty p in players.EnumerateObject())
             {
-                var id = int.Parse(p.Name);
+                int id = int.Parse(p.Name);
                 seen.Add(id);
-                if (!Players.TryGetValue(id, out var pl)) Players[id] = pl = new PlayerView { Id = id };
-                var v = p.Value;
+                if (!Players.TryGetValue(id, out PlayerView pl)) Players[id] = pl = new PlayerView { Id = id };
+                JsonElement v = p.Value;
                 pl.Client = I(v, "Client"); pl.Name = S(v, "Name"); pl.X = F(v, "X"); pl.Y = F(v, "Y"); pl.Z = F(v, "Z"); pl.Yaw = F(v, "Yaw");
                 pl.Pitch = F(v, "Pitch"); pl.Health = F(v, "Health"); pl.Down = B(v, "Down"); pl.Seat = I(v, "Seat"); pl.Vehicle = I(v, "Vehicle");
             }
-            foreach (var id in new List<int>(Players.Keys)) if (!seen.Contains(id)) Players.Remove(id);
+            foreach (int id in new List<int>(Players.Keys)) if (!seen.Contains(id)) Players.Remove(id);
         }
-        if (t.TryGetProperty("NetVehicle", out var vehicles))
+        if (t.TryGetProperty("NetVehicle", out JsonElement vehicles))
         {
-            var seen = new HashSet<int>();
-            foreach (var p in vehicles.EnumerateObject())
+            HashSet<int> seen = new HashSet<int>();
+            foreach (JsonProperty p in vehicles.EnumerateObject())
             {
-                var id = int.Parse(p.Name);
+                int id = int.Parse(p.Name);
                 seen.Add(id);
-                if (!Vehicles.TryGetValue(id, out var vv)) Vehicles[id] = vv = new VehicleView { Id = id };
-                var v = p.Value;
+                if (!Vehicles.TryGetValue(id, out VehicleView vv)) Vehicles[id] = vv = new VehicleView { Id = id };
+                JsonElement v = p.Value;
                 vv.X = F(v, "X"); vv.Y = F(v, "Y"); vv.Z = F(v, "Z"); vv.Yaw = F(v, "Yaw"); vv.TurretYaw = F(v, "TurretYaw"); vv.TurretPitch = F(v, "TurretPitch");
                 vv.Health = F(v, "Health"); vv.Down = B(v, "Down"); vv.Driver = I(v, "Driver"); vv.Gunner = I(v, "Gunner");
             }
-            foreach (var id in new List<int>(Vehicles.Keys)) if (!seen.Contains(id)) Vehicles.Remove(id);
+            foreach (int id in new List<int>(Vehicles.Keys)) if (!seen.Contains(id)) Vehicles.Remove(id);
         }
         TablesVersion++;
     }
 
     public PlayerView Me()
     {
-        foreach (var p in Players.Values) if (p.Client == MyId) return p;
+        foreach (PlayerView p in Players.Values) if (p.Client == MyId) return p;
         return null;
     }
 }

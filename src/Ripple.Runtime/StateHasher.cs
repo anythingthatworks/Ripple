@@ -15,7 +15,7 @@ public sealed record FrameHash(ImmutableSortedDictionary<string, ulong> Variable
 {
     /// <summary>Variables present on both sides whose hashes differ, in name order.</summary>
     public IReadOnlyList<string> DifferencesFrom(FrameHash other) =>
-        Variables.Where(v => other.Variables.TryGetValue(v.Key, out var h) && h != v.Value).Select(v => v.Key).ToList();
+        Variables.Where(v => other.Variables.TryGetValue(v.Key, out ulong h) && h != v.Value).Select(v => v.Key).ToList();
 
     /// <summary>Variables present on only one side, in name order.</summary>
     public IReadOnlyList<string> OnlyOneSide(FrameHash other) =>
@@ -38,7 +38,7 @@ internal sealed class StateHasher
     private ulong Finish()
     {
         _writer.Flush();
-        var hash = XxHash64.HashToUInt64(_buffer.WrittenSpan);
+        ulong hash = XxHash64.HashToUInt64(_buffer.WrittenSpan);
         _buffer.ResetWrittenCount();
         _writer.Reset(_buffer);
         return hash;
@@ -53,7 +53,7 @@ internal sealed class StateHasher
     public ulong Table(ImmutableSortedDictionary<int, object?> live, Type valueType)
     {
         _writer.WriteStartArray();
-        foreach (var (id, value) in live)
+        foreach ((int id, object? value) in live)
         {
             _writer.WriteNumberValue(id);
             JsonSerializer.Serialize(_writer, value, value?.GetType() ?? valueType, StateJson.Options);
@@ -66,16 +66,16 @@ internal sealed class StateHasher
     {
         _writer.WriteStartArray();
         _writer.WriteNumberValue(entities.NextId);
-        foreach (var id in entities.Live) _writer.WriteNumberValue(id);
+        foreach (int id in entities.Live) _writer.WriteNumberValue(id);
         _writer.WriteEndArray();
         return Finish();
     }
 
     public static ulong Combine(ImmutableSortedDictionary<string, ulong> variables)
     {
-        var hash = new XxHash64();
+        XxHash64 hash = new XxHash64();
         Span<byte> bytes = stackalloc byte[8];
-        foreach (var (name, value) in variables)
+        foreach ((string? name, ulong value) in variables)
         {
             hash.Append(Encoding.UTF8.GetBytes(name));
             BitConverter.TryWriteBytes(bytes, value);
@@ -91,16 +91,16 @@ internal sealed class StateHasher
     /// </summary>
     public FrameHash Hash(StateStore state, IReadOnlySet<string> changed, FrameHash? previous)
     {
-        var builder = previous is null ? ImmutableSortedDictionary.CreateBuilder<string, ulong>(StringComparer.Ordinal) : previous.Variables.ToBuilder();
-        foreach (var (name, slot) in state.Globals)
+        ImmutableSortedDictionary<string, ulong>.Builder builder = previous is null ? ImmutableSortedDictionary.CreateBuilder<string, ulong>(StringComparer.Ordinal) : previous.Variables.ToBuilder();
+        foreach ((string? name, StateStore.GlobalSlot? slot) in state.Globals)
             if (previous is null || changed.Contains(name) || !builder.ContainsKey(name)) builder[name] = Value(slot.Cell.Committed, slot.Type);
-        foreach (var (name, slot) in state.Tables)
+        foreach ((string? name, StateStore.TableSlot? slot) in state.Tables)
             if (previous is null || changed.Contains(name) || !builder.ContainsKey(name)) builder[name] = Table(slot.Table.Live, slot.Table.ValueType);
         if (previous is null || changed.Contains(EntitiesName) || !builder.ContainsKey(EntitiesName)) builder[EntitiesName] = Entities(state.Entities);
         if (previous is not null)
-            foreach (var name in builder.Keys.Where(n => n != EntitiesName && !state.Globals.ContainsKey(n) && !state.Tables.ContainsKey(n)).ToList())
+            foreach (string? name in builder.Keys.Where(n => n != EntitiesName && !state.Globals.ContainsKey(n) && !state.Tables.ContainsKey(n)).ToList())
                 builder.Remove(name);
-        var variables = builder.ToImmutable();
+        ImmutableSortedDictionary<string, ulong> variables = builder.ToImmutable();
         return new FrameHash(variables, Combine(variables));
     }
 }

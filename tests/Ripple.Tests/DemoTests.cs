@@ -17,11 +17,11 @@ public static class Demo
     private static string FindDemo([System.Runtime.CompilerServices.CallerFilePath] string sourceFile = "")
     {
         // Look above the test binaries first, then above this source file (for builds with a custom OutDir).
-        foreach (var start in new[] { AppContext.BaseDirectory, Path.GetDirectoryName(sourceFile) ?? "" })
+        foreach (string? start in new[] { AppContext.BaseDirectory, Path.GetDirectoryName(sourceFile) ?? "" })
         {
-            for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
+            for (DirectoryInfo? dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
             {
-                var candidate = Path.Combine(dir.FullName, "demo", "asteroids");
+                string candidate = Path.Combine(dir.FullName, "demo", "asteroids");
                 if (System.IO.Directory.Exists(candidate)) return candidate;
             }
         }
@@ -35,7 +35,7 @@ public static class Demo
 
     public static RippleRuntime Start(long seed = 1)
     {
-        var result = ProgramCompiler.Compile(ProgramSource.FromDirectory(Directory));
+        CompileResult result = ProgramCompiler.Compile(ProgramSource.FromDirectory(Directory));
         Assert.True(result.Success, string.Join("\n", result.Diagnostics));
         return new RippleRuntime(result.Program!, new RuntimeOptions { RunSeed = seed, ThrowOnListenerError = true });
     }
@@ -64,7 +64,7 @@ public static class Demo
 
     public static void ClearAsteroids(this RippleRuntime rt)
     {
-        foreach (var e in rt.EntitiesWith("AsteroidSize")) rt.DestroyNow(e);
+        foreach (Entity e in rt.EntitiesWith("AsteroidSize")) rt.DestroyNow(e);
     }
 
     public static Entity PlaceAsteroid(this RippleRuntime rt, Vector2 position, string size = "Large") =>
@@ -90,19 +90,19 @@ public class DemoTests
     [Fact]
     public void GraphShowsTriggersDefinitionsWritesAndTheWorld()
     {
-        var a = Demo.Analyze();
+        ProgramAnalysis a = Demo.Analyze();
         a.AssertClean();
-        var g = a.Graph;
+        ProgramGraph g = a.Graph;
         GraphNode Node(string id) => g.Node(id) ?? throw new Xunit.Sdk.XunitException($"no node {id}");
 
         // Two node kinds; components, definitions and the world are badges.
-        foreach (var v in new[] { "Score", "Lives", "Wave", "GameOver", "CanFire", "FieldClear", "ShipMissing", "Screen" })
+        foreach (string? v in new[] { "Score", "Lives", "Wave", "GameOver", "CanFire", "FieldClear", "ShipMissing", "Screen" })
             Assert.Equal(NodeKinds.Variable, Node(v).Kind);
-        foreach (var d in new[] { "GameOver", "CanFire", "FieldClear", "ShipMissing", "ScoreText", "WaveText", "BlackHoles", "Radius", "Invulnerable", "Screen" })
+        foreach (string? d in new[] { "GameOver", "CanFire", "FieldClear", "ShipMissing", "ScoreText", "WaveText", "BlackHoles", "Radius", "Invulnerable", "Screen" })
             Assert.True(Node(d).Defined, d);
-        foreach (var c in new[] { "Position", "Velocity", "Rotation", "Lifetime", "AsteroidSize", "Ship", "Bullet", "Hit", "Crash", "ShieldUntil", "BlackHole", "Radius", "Invulnerable" })
+        foreach (string? c in new[] { "Position", "Velocity", "Rotation", "Lifetime", "AsteroidSize", "Ship", "Bullet", "Hit", "Crash", "ShieldUntil", "BlackHole", "Radius", "Invulnerable" })
             Assert.True(Node(c).PerEntity, c);
-        foreach (var i in new[] { "DeltaTime", "Time", "KeySpace", "KeyEnter", "ScreenWidth" }) Assert.Equal("input", Node(i).World);
+        foreach (string? i in new[] { "DeltaTime", "Time", "KeySpace", "KeyEnter", "ScreenWidth" }) Assert.Equal("input", Node(i).World);
         Assert.Equal("output", Node("Screen").World);
         Assert.Equal(NodeKinds.Reaction, Node(Move).Kind);
         Assert.True(Node(Move).PerEntity);
@@ -147,7 +147,7 @@ public class DemoTests
         Assert.True(a.HasEdge("Position", "Screen", EdgeKinds.Defines));
 
         // Pure helpers are not in the graph.
-        foreach (var h in new[] { "Wrap", "CirclesOverlap", "ShipVertices" })
+        foreach (string? h in new[] { "Wrap", "CirclesOverlap", "ShipVertices" })
         {
             Assert.Null(g.Node(h));
             Assert.True(a.Helpers.ContainsKey(h));
@@ -160,8 +160,8 @@ public class DemoTests
     [Fact]
     public void TheDemoHasNoPreviousNamedFunctionsOrOrderingComments()
     {
-        var a = Demo.Analyze();
-        foreach (var (name, text) in Demo.Fragments())
+        ProgramAnalysis a = Demo.Analyze();
+        foreach ((string? name, string? text) in Demo.Fragments())
         {
             Assert.DoesNotContain("Previous", text);
             Assert.DoesNotContain("cycle", text, StringComparison.OrdinalIgnoreCase);
@@ -175,11 +175,11 @@ public class DemoTests
     [Fact]
     public void ScriptedPlayHasNoSetConflicts()
     {
-        using var rt = Demo.Start(7);
-        var script = InputScript.Parse(PlayScript);
-        for (var i = 0; i < 600; i++)
+        using RippleRuntime rt = Demo.Start(7);
+        InputScript script = InputScript.Parse(PlayScript);
+        for (int i = 0; i < 600; i++)
         {
-            var report = rt.RunFrame(script.StateFor(rt.FrameCount));
+            FrameReport report = rt.RunFrame(script.StateFor(rt.FrameCount));
             Assert.Empty(report.Trace!.Conflicts);
         }
         Assert.DoesNotContain(rt.RuntimeDiagnostics, d => d.Code == Codes.SetConflictAtRuntime);
@@ -188,7 +188,7 @@ public class DemoTests
     [Fact]
     public void TheScreenIsDefinedFromTheHudAndEveryEntity()
     {
-        using var rt = Demo.Start();
+        using RippleRuntime rt = Demo.Start();
         rt.Frames(2);                                        // the first wave starts in the second frame
         rt.Frames(2);
         Assert.Contains(rt.Screen.Value, c => c is TextCommand { Text: "0" });       // the score
@@ -204,26 +204,26 @@ public class DemoTests
     [Fact]
     public void HoldingUpMovesTheShipAndItWrapsAtTheEdge()
     {
-        using var rt = Demo.Start();
+        using RippleRuntime rt = Demo.Start();
         rt.WithoutGravity();
         rt.Frames(2);                                        // the first wave starts in the second frame
-        var ship = rt.TheShip();
-        var start = rt.PositionOf(ship);
+        Entity ship = rt.TheShip();
+        Vector2 start = rt.PositionOf(ship);
         Assert.Equal(Demo.ShipSpawn, start);
 
-        for (var i = 0; i < 60; i++) rt.Frame(Key.Up);
-        var moved = rt.PositionOf(ship);
+        for (int i = 0; i < 60; i++) rt.Frame(Key.Up);
+        Vector2 moved = rt.PositionOf(ship);
         Assert.True(start.Y - moved.Y > 50, $"ship should have moved up, but went from {start} to {moved}");
         Assert.Equal(start.X, moved.X, 1);                  // facing straight up
         Assert.True(rt.GetComponent<Vector2>("Velocity", ship).Y < -100);
 
         // Keep thrusting until the ship crosses the top edge and reappears at the bottom.
-        var wrapped = false;
-        var previousY = moved.Y;
-        for (var i = 0; i < 120 && !wrapped; i++)
+        bool wrapped = false;
+        float previousY = moved.Y;
+        for (int i = 0; i < 120 && !wrapped; i++)
         {
             rt.Frame(Key.Up);
-            var y = rt.PositionOf(ship).Y;
+            float y = rt.PositionOf(ship).Y;
             wrapped = y > previousY + 300;
             previousY = y;
         }
@@ -235,10 +235,10 @@ public class DemoTests
     [Fact]
     public void ShipWrapsHorizontally()
     {
-        using var rt = Demo.Start();
+        using RippleRuntime rt = Demo.Start();
         rt.WithoutGravity();
         rt.Frames(2);                                        // the first wave starts in the second frame
-        var ship = rt.TheShip();
+        Entity ship = rt.TheShip();
         rt.SetComponentJson("Position", ship, """{"X":798,"Y":300}""");
         rt.SetComponentJson("Velocity", ship, """{"X":300,"Y":0}""");
         rt.Frames(3);
@@ -248,7 +248,7 @@ public class DemoTests
     [Fact]
     public void FiringAtAPlacedAsteroidScoresAndSplitsIt()
     {
-        using var rt = Demo.Start();
+        using RippleRuntime rt = Demo.Start();
         rt.WithoutGravity();
         rt.Frames(2);                                        // the first wave starts in the second frame
         rt.ClearAsteroids();
@@ -257,7 +257,7 @@ public class DemoTests
         Assert.Equal(["Large"], rt.AsteroidSizes());
 
         rt.Frame(Key.Space);
-        var frames = 0;
+        int frames = 0;
         while (rt.GetGlobal<int>("Score") == 0 && frames++ < 60) rt.Frame();
         Assert.Equal(20, rt.GetGlobal<int>("Score"));
         Assert.Empty(rt.EntitiesWith("Bullet"));             // the bullet was used up
@@ -271,7 +271,7 @@ public class DemoTests
     [Fact]
     public void SmallAsteroidsAreDestroyedWithoutSplitting()
     {
-        using var rt = Demo.Start();
+        using RippleRuntime rt = Demo.Start();
         rt.WithoutGravity();
         rt.Frames(2);                                        // the first wave starts in the second frame
         rt.ClearAsteroids();
@@ -286,19 +286,19 @@ public class DemoTests
     [Fact]
     public void HoldingSpaceFiresOnce()
     {
-        using var rt = Demo.Start();
+        using RippleRuntime rt = Demo.Start();
         rt.WithoutGravity();
         rt.Frames(2);                                        // the first wave starts in the second frame
         rt.ClearAsteroids();
         rt.PlaceAsteroid(new Vector2(60, 560));              // out of the line of fire
-        for (var i = 0; i < 10; i++) rt.Frame(Key.Space);
+        for (int i = 0; i < 10; i++) rt.Frame(Key.Space);
         Assert.Single(rt.EntitiesWith("Bullet"));            // CanFire turned true once
     }
 
     [Fact]
     public void BulletsExpire()
     {
-        using var rt = Demo.Start();
+        using RippleRuntime rt = Demo.Start();
         rt.WithoutGravity();
         rt.Frames(2);                                        // the first wave starts in the second frame
         rt.ClearAsteroids();
@@ -313,7 +313,7 @@ public class DemoTests
     [Fact]
     public void ClearingTheWaveStartsALargerOneAFrameLater()
     {
-        using var rt = Demo.Start();
+        using RippleRuntime rt = Demo.Start();
         rt.Frames(2);
         Assert.Equal(1, rt.GetGlobal<int>("Wave"));
         Assert.Equal(4, rt.EntitiesWith("AsteroidSize").Count);
@@ -330,19 +330,19 @@ public class DemoTests
     [Fact]
     public void CrashingCostsLivesUntilGameOverAndEnterRestarts()
     {
-        using var rt = Demo.Start();
+        using RippleRuntime rt = Demo.Start();
         rt.WithoutGravity();
         rt.Frames(2);                                        // the first wave starts in the second frame
         rt.SetGlobal("Score", 120);
         rt.ClearAsteroids();
         rt.PlaceAsteroid(Demo.ShipSpawn);                    // right on top of the ship's spawn point
 
-        for (var expectedLives = 2; expectedLives >= 0; expectedLives--)
+        for (int expectedLives = 2; expectedLives >= 0; expectedLives--)
         {
             // Wait for a ship, end its shield, and let it hit the asteroid.
-            var waited = 0;
+            int waited = 0;
             while (rt.EntitiesWith("Ship").Count == 0 && waited++ < 10) rt.Frame();
-            var ship = rt.TheShip();
+            Entity ship = rt.TheShip();
             rt.SetComponentJson("ShieldUntil", ship, "0");
             rt.Frames(2);
             Assert.Equal(expectedLives, rt.GetGlobal<int>("Lives"));
@@ -369,9 +369,9 @@ public class DemoTests
     [Fact]
     public void TheBlackHoleIsWiredIntoTheGraph()
     {
-        var a = Demo.Analyze();
+        ProgramAnalysis a = Demo.Analyze();
         a.AssertNoErrors();
-        var g = a.Graph;
+        ProgramGraph g = a.Graph;
         Assert.Equal(NodeKinds.Variable, g.Node("BlackHoleMass")?.Kind);
         Assert.Equal(NodeKinds.Variable, g.Node("EventHorizon")?.Kind);
         Assert.Null(g.Node("BlackHolePull"));                // a helper
@@ -385,7 +385,7 @@ public class DemoTests
         Assert.True(a.HasEdge("PlaceBlackHole", "BlackHole", EdgeKinds.SpawnInit));
 
         // Everything about black holes is one group.
-        var group = Assert.Single(g.Groups, gr => gr.Component == "BlackHole");
+        GraphGroup group = Assert.Single(g.Groups, gr => gr.Component == "BlackHole");
         Assert.Contains("BlackHoles", group.Members);
         Assert.Contains("PlaceBlackHole", group.Members);
         Assert.Contains("Swallow", group.Members);
@@ -394,12 +394,12 @@ public class DemoTests
     [Fact]
     public void GravityPullsTheShipTowardTheCenter()
     {
-        using var rt = Demo.Start();
+        using RippleRuntime rt = Demo.Start();
         rt.Frames(2);                                        // the first wave starts in the second frame
         rt.AddBlackHole();                                    // wave 1 has no black hole
-        var ship = rt.TheShip();
+        Entity ship = rt.TheShip();
         rt.Frames(60);
-        var moved = rt.PositionOf(ship);
+        Vector2 moved = rt.PositionOf(ship);
         Assert.True(moved.X < Demo.ShipSpawn.X - 3, $"the ship should drift toward the black hole, but is at {moved}");
         Assert.Equal(Demo.ShipSpawn.Y, moved.Y, 1);          // level with the hole: pulled straight sideways
         Assert.True(rt.GetComponent<Vector2>("Velocity", ship).X < 0);
@@ -408,7 +408,7 @@ public class DemoTests
     [Fact]
     public void WithoutMassThereIsNoPull()
     {
-        using var rt = Demo.Start();
+        using RippleRuntime rt = Demo.Start();
         rt.WithoutGravity();
         rt.Frames(2);                                        // the first wave starts in the second frame
         rt.AddBlackHole();
@@ -419,13 +419,13 @@ public class DemoTests
     [Fact]
     public void AsteroidsThatFallInVanishWithoutPointsOrPieces()
     {
-        using var rt = Demo.Start();
+        using RippleRuntime rt = Demo.Start();
         rt.Frames(2);                                        // the first wave starts in the second frame
         rt.AddBlackHole();
         rt.ClearAsteroids();
-        var doomed = rt.PlaceAsteroid(Demo.BlackHole + new Vector2(60, 60), "Large");
+        Entity doomed = rt.PlaceAsteroid(Demo.BlackHole + new Vector2(60, 60), "Large");
         rt.PlaceAsteroid(new Vector2(60, 60), "Large");      // keeps the wave going
-        var frames = 0;
+        int frames = 0;
         while (rt.EntitiesWith("AsteroidSize").Contains(doomed) && frames++ < 120) rt.Frame();
         Assert.DoesNotContain(doomed, rt.EntitiesWith("AsteroidSize"));
         Assert.Equal(["Large"], rt.AsteroidSizes());           // no pieces
@@ -436,10 +436,10 @@ public class DemoTests
     [Fact]
     public void AShipThatFallsInIsLostEvenWhileInvulnerable()
     {
-        using var rt = Demo.Start();
+        using RippleRuntime rt = Demo.Start();
         rt.Frames(2);                                        // the first wave starts in the second frame
         rt.AddBlackHole();
-        var ship = rt.TheShip();
+        Entity ship = rt.TheShip();
         Assert.True(rt.GetComponent<float>("ShieldUntil", ship) > rt.Time);
         rt.SetComponentJson("Position", ship, $$"""{"X":{{Demo.BlackHole.X + 5}},"Y":{{Demo.BlackHole.Y}}}""");
         rt.Frames(2);
@@ -467,16 +467,16 @@ public class DemoTests
 
     private static string Play(long seed, int frames = 600)
     {
-        using var rt = Demo.Start(seed);
-        var script = InputScript.Parse(PlayScript);
-        for (var i = 0; i < frames; i++) rt.RunFrame(script.StateFor(rt.FrameCount));
+        using RippleRuntime rt = Demo.Start(seed);
+        InputScript script = InputScript.Parse(PlayScript);
+        for (int i = 0; i < frames; i++) rt.RunFrame(script.StateFor(rt.FrameCount));
         return StateJson.Dump(rt);
     }
 
     [Fact]
     public void SameSeedAndScriptGiveIdenticalState()
     {
-        var first = Play(7);
+        string first = Play(7);
         Assert.Equal(first, Play(7));
         Assert.NotEqual(first, Play(8));
     }

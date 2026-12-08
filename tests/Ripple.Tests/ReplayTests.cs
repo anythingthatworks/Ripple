@@ -9,8 +9,8 @@ public class ReplayTests
 {
     private static ProgramHost PlayCopy(DemoCopy demo, int frames)
     {
-        var host = ProgramHost.Load(demo.Directory, new RuntimeOptions { RunSeed = 3, ThrowOnListenerError = true });
-        var script = InputScript.Parse(HistoryTests.Script);
+        ProgramHost host = ProgramHost.Load(demo.Directory, new RuntimeOptions { RunSeed = 3, ThrowOnListenerError = true });
+        InputScript script = InputScript.Parse(HistoryTests.Script);
         while (host.Runtime.FrameCount < frames) host.Runtime.RunFrame(script.StateFor(host.Runtime.FrameCount));
         return host;
     }
@@ -18,7 +18,7 @@ public class ReplayTests
     private static int PlayToEnd(RippleRuntime rt)
     {
         rt.Resume();
-        var frames = 0;
+        int frames = 0;
         while (rt.Mode == PlaybackMode.Playback)
             if (rt.Advance(() => throw new InvalidOperationException("playback reads the tape")) is not null) frames++;
         return frames;
@@ -27,10 +27,10 @@ public class ReplayTests
     [Fact]
     public void ChangingThrustWhileScrubbedBackDivergesAtTheFirstThrust()
     {
-        using var demo = new DemoCopy();
-        using var host = PlayCopy(demo, 120);
-        var rt = host.Runtime;
-        var oldVelocity = rt.Record(80)!.Hash!.Variables["Velocity"];
+        using DemoCopy demo = new DemoCopy();
+        using ProgramHost host = PlayCopy(demo, 120);
+        RippleRuntime rt = host.Runtime;
+        ulong oldVelocity = rt.Record(80)!.Hash!.Variables["Velocity"];
         Assert.True(rt.Seek(10));
         demo.Edit(Demo.ShipControl, "const float Thrust = 250f;", "const float Thrust = 1000f;");
         Assert.True(host.Reload().Success);
@@ -44,7 +44,7 @@ public class ReplayTests
         Assert.Null(rt.Divergence);
 
         Assert.Equal(109, PlayToEnd(rt));
-        var divergence = rt.Divergence!;
+        Divergence divergence = rt.Divergence!;
         Assert.Equal(20, divergence.Frame);                  // Up is first held at frame 20
         Assert.Contains("Velocity", divergence.Variables);
         Assert.All(rt.Records(), r => Assert.False(r.Stale));
@@ -58,9 +58,9 @@ public class ReplayTests
     [Fact]
     public void ACosmeticChangeDoesNotDiverge()
     {
-        using var demo = new DemoCopy();
-        using var host = PlayCopy(demo, 90);
-        var rt = host.Runtime;
+        using DemoCopy demo = new DemoCopy();
+        using ProgramHost host = PlayCopy(demo, 90);
+        RippleRuntime rt = host.Runtime;
         Assert.True(rt.Seek(30));
         demo.Edit("Screen per Bullet Position", "Color.Yellow", "Color.Orange");
         Assert.True(host.Reload().Success);
@@ -72,9 +72,9 @@ public class ReplayTests
     [Fact]
     public void SeekingForwardPastStaleFramesRecomputesThem()
     {
-        using var demo = new DemoCopy();
-        using var host = PlayCopy(demo, 80);
-        var rt = host.Runtime;
+        using DemoCopy demo = new DemoCopy();
+        using ProgramHost host = PlayCopy(demo, 80);
+        RippleRuntime rt = host.Runtime;
         Assert.True(rt.Seek(10));
         demo.Edit(Demo.ShipControl, "const float Thrust = 250f;", "const float Thrust = 900f;");
         Assert.True(host.Reload().Success);
@@ -88,11 +88,11 @@ public class ReplayTests
     [Fact]
     public void TenLoopIterationsWithoutChangesAreIdentical()
     {
-        using var rt = HistoryTests.PlayDemo(120);
+        using RippleRuntime rt = HistoryTests.PlayDemo(120);
         Assert.True(rt.SetLoop(30, 60));
         Assert.Equal(PlaybackMode.Loop, rt.Mode);
         Assert.Equal(29, rt.Cursor);
-        var hashes = new List<ulong>();
+        List<ulong> hashes = new List<ulong>();
         while (rt.Loop!.Iteration <= 10)
         {
             rt.Advance(() => throw new InvalidOperationException("a loop plays the tape"));
@@ -112,7 +112,7 @@ public class ReplayTests
     [Fact]
     public void ALoopWithNoRangeCoversTheWholeSavedTimeline()
     {
-        using var rt = HistoryTests.PlayDemo(120);
+        using RippleRuntime rt = HistoryTests.PlayDemo(120);
         Assert.True(rt.Seek(70));
         Assert.True(rt.SetLoop());
         Assert.Equal((rt.Oldest, 119L), (rt.Loop!.From, rt.Loop.To));
@@ -123,9 +123,9 @@ public class ReplayTests
     [Fact]
     public void AReloadDuringALoopRestartsItWithTheNewCode()
     {
-        using var demo = new DemoCopy();
-        using var host = PlayCopy(demo, 100);
-        var rt = host.Runtime;
+        using DemoCopy demo = new DemoCopy();
+        using ProgramHost host = PlayCopy(demo, 100);
+        RippleRuntime rt = host.Runtime;
         Assert.True(rt.SetLoop(15, 45));
         while (rt.Loop!.Iteration < 2 || rt.Cursor < 30) rt.Advance(() => InputState.Empty);   // into the second pass
 
@@ -136,9 +136,9 @@ public class ReplayTests
         Assert.Equal(host.Version, rt.CodeVersion);
 
         // The pass with the new code is compared with the last pass of the old code.
-        var iteration = rt.Loop!.Iteration;
+        int iteration = rt.Loop!.Iteration;
         while (rt.Loop!.Iteration == iteration || rt.Cursor < 15) rt.Advance(() => InputState.Empty);
-        var difference = rt.Loop!.IterationDivergence!;
+        Divergence difference = rt.Loop!.IterationDivergence!;
         Assert.Equal(20, difference.Frame);
         Assert.Contains("Velocity", difference.Variables);
         Assert.Equal(host.Version, rt.Record(30)!.CodeVersion);
@@ -147,9 +147,9 @@ public class ReplayTests
     [Fact]
     public void ALoopSurvivesLongerThanTheHistory()
     {
-        using var rt = HistoryTests.PlayDemo(100);
+        using RippleRuntime rt = HistoryTests.PlayDemo(100);
         Assert.True(rt.SetLoop(0, 40));
-        for (var i = 0; i < 1300; i++) rt.Advance(() => InputState.Empty);   // over 20 seconds of looping
+        for (int i = 0; i < 1300; i++) rt.Advance(() => InputState.Empty);   // over 20 seconds of looping
         Assert.True(rt.Loop!.Iteration > 30);
         Assert.NotNull(rt.Record(0));
         Assert.Null(rt.Loop.IterationDivergence);
@@ -159,15 +159,15 @@ public class ReplayTests
     [Fact]
     public void ReRecordingReplacesTheLoopsTapeFromTheClick()
     {
-        using var rt = HistoryTests.PlayDemo(120);
+        using RippleRuntime rt = HistoryTests.PlayDemo(120);
         Assert.True(rt.SetLoop(30, 60));
         while (rt.Cursor != 40) rt.Advance(() => InputState.Empty);
-        var before = rt.Record(35)!.Input;
+        InputState before = rt.Record(35)!.Input;
 
         rt.TakeOver();                                                  // a click during the loop
         Assert.Contains("recording", rt.StatusLine);
-        var held = InputState.Next(InputState.Empty, [Key.Right, Key.Space]);
-        var reads = 0;
+        InputState held = InputState.Next(InputState.Empty, [Key.Right, Key.Space]);
+        int reads = 0;
         while (rt.Cursor != 60) rt.Advance(() => { reads++; return InputState.Next(rt.Keys, [Key.Right]); });
         Assert.Equal(20, reads);                                        // frames 41..60 read the keyboard
         Assert.All(Enumerable.Range(41, 20), f => Assert.True(rt.Record(f)!.Input.Down(Key.Right)));
@@ -175,7 +175,7 @@ public class ReplayTests
         Assert.True(rt.Record(61)!.Stale);                              // after the loop: the old timeline
 
         // The next pass replays the new recording without reading the keyboard.
-        var hash = rt.Record(55)!.Hash!.Combined;
+        ulong hash = rt.Record(55)!.Hash!.Combined;
         while (rt.Cursor != 55) rt.Advance(() => throw new InvalidOperationException("the next pass plays the new tape"));
         Assert.Equal(hash, rt.Record(55)!.Hash!.Combined);
         Assert.DoesNotContain(rt.RuntimeDiagnostics, d => d.Code == Codes.Nondeterminism);
@@ -185,7 +185,7 @@ public class ReplayTests
     [Fact]
     public void AHostEditBehindTheHeadMakesTheRestStale()
     {
-        using var rt = HistoryTests.PlayDemo(80);
+        using RippleRuntime rt = HistoryTests.PlayDemo(80);
         Assert.True(rt.Seek(20));
         rt.SetGlobal("Score", 500);
         Assert.All(rt.Records().Where(r => r.Frame > 20), r => Assert.True(r.Stale));

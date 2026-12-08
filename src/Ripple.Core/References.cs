@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Ripple.Builtins;
@@ -35,26 +36,26 @@ public static class RoslynSetup
     private static IReadOnlyList<MetadataReference> BuildReferences()
     {
         // The shared framework directory (System.*.dll) plus the Ripple.Builtins assembly.
-        var frameworkDir = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
-        var paths = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-        var tpa = (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string ?? "")
+        string frameworkDir = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
+        SortedSet<string> paths = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        string[] tpa = (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string ?? "")
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
-        foreach (var p in tpa)
+        foreach (string p in tpa)
             if (string.Equals(Path.GetDirectoryName(p), frameworkDir, StringComparison.OrdinalIgnoreCase))
                 paths.Add(p);
         if (paths.Count == 0)
-            foreach (var p in Directory.GetFiles(frameworkDir, "*.dll")) paths.Add(p);
-        var builtins = typeof(ProgramBase).Assembly;
+            foreach (string p in Directory.GetFiles(frameworkDir, "*.dll")) paths.Add(p);
+        Assembly builtins = typeof(ProgramBase).Assembly;
         if (builtins.Location.Length > 0) paths.Add(builtins.Location);
 
-        var refs = new List<MetadataReference>();
-        foreach (var p in paths)
+        List<MetadataReference> refs = new List<MetadataReference>();
+        foreach (string p in paths)
         {
             try
             {
                 System.Reflection.AssemblyName.GetAssemblyName(p); // throws for native dlls
                 // Documentation (the built-ins' /// comments) for the editor's hovers, completion and signature help.
-                var xml = Path.ChangeExtension(p, ".xml");
+                string xml = Path.ChangeExtension(p, ".xml");
                 refs.Add(File.Exists(xml)
                     ? MetadataReference.CreateFromFile(p, documentation: new XmlDocs(xml))
                     : MetadataReference.CreateFromFile(p));
@@ -71,7 +72,7 @@ public static class RoslynSetup
     /// </summary>
     private static unsafe MetadataReference InMemoryReference(System.Reflection.Assembly assembly)
     {
-        if (!System.Reflection.Metadata.AssemblyExtensions.TryGetRawMetadata(assembly, out var blob, out var length))
+        if (!System.Reflection.Metadata.AssemblyExtensions.TryGetRawMetadata(assembly, out byte* blob, out int length))
             throw new InvalidOperationException($"Cannot read the metadata of {assembly.GetName().Name}.");
         return AssemblyMetadata.Create(ModuleMetadata.CreateFromMetadata((IntPtr)blob, length)).GetReference();
     }

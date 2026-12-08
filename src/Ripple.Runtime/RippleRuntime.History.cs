@@ -154,7 +154,7 @@ public sealed partial class RippleRuntime
         lock (Sync)
         {
             if (frame >= _oldest && frame <= _head) return _ring[frame % Capacity];
-            return _loop is not null && _loop.Pinned.TryGetValue(frame, out var pinned) ? pinned : null;
+            return _loop is not null && _loop.Pinned.TryGetValue(frame, out FrameRecord? pinned) ? pinned : null;
         }
     }
 
@@ -163,8 +163,8 @@ public sealed partial class RippleRuntime
     {
         lock (Sync)
         {
-            var list = new List<FrameRecord>((int)Math.Max(0, _head - _oldest + 1));
-            for (var f = _oldest; f <= _head; f++)
+            List<FrameRecord> list = new List<FrameRecord>((int)Math.Max(0, _head - _oldest + 1));
+            for (long f = _oldest; f <= _head; f++)
                 if (_ring[f % Capacity] is { } r) list.Add(r);
             return list;
         }
@@ -186,7 +186,7 @@ public sealed partial class RippleRuntime
     {
         lock (Sync)
         {
-            var (globals, tables, entities) = State.Capture();
+            (StateSnapshot.GlobalValue[]? globals, StateSnapshot.TableValue[]? tables, EntitySnapshot? entities) = State.Capture();
             return new StateSnapshot
             {
                 Globals = globals, Tables = tables, Entities = entities,
@@ -206,7 +206,7 @@ public sealed partial class RippleRuntime
     {
         lock (Sync)
         {
-            var sameProgram = snapshot.ProgramGeneration == _programGeneration;
+            bool sameProgram = snapshot.ProgramGeneration == _programGeneration;
             if (sameProgram) State.RestoreInPlace(snapshot);
             else State.ReplaceWith(snapshot);
             Time = snapshot.Time;
@@ -221,9 +221,9 @@ public sealed partial class RippleRuntime
             if (sameProgram) return;
 
             // A hot reload into the past.
-            _instance = Attach(_program, out var diagnostics);
+            _instance = Attach(_program, out IReadOnlyList<RippleDiagnostic>? diagnostics);
             _lastHash = null;
-            foreach (var d in diagnostics)
+            foreach (RippleDiagnostic d in diagnostics)
                 if (!_runtimeDiagnostics.Contains(d)) _runtimeDiagnostics.Add(d);
         }
     }
@@ -235,7 +235,7 @@ public sealed partial class RippleRuntime
         {
             if (frame == _head) return _headStateValid ? _headState : null;
             if (frame == _cursor) return Capture();
-            var next = Record(frame + 1);
+            FrameRecord? next = Record(frame + 1);
             return next is { SnapshotValid: true } ? next.Snapshot : null;
         }
     }
@@ -247,16 +247,16 @@ public sealed partial class RippleRuntime
     {
         if (!_recording)
         {
-            var unrecorded = ExecuteFrame(input, renderer).Report;
+            FrameReport unrecorded = ExecuteFrame(input, renderer).Report;
             _head = _cursor = unrecorded.Frame;
             return unrecorded;
         }
         if (_cursor < _head) Cut();
-        var start = _headState;
+        StateSnapshot start = _headState;
         HostEdit[] edits = _pendingEdits.Count == 0 ? [] : [.. _pendingEdits];
         _pendingEdits.Clear();
         _headPendingEdits = null;
-        var (report, hash) = ExecuteFrame(input, renderer);
+        (FrameReport? report, FrameHash? hash) = ExecuteFrame(input, renderer);
         Append(new FrameRecord(report.Frame, start, input, edits) { Trace = report.Trace, Hash = hash, CodeVersion = CodeVersion });
         _head = _cursor = report.Frame;
         _headState = Capture();
@@ -272,8 +272,8 @@ public sealed partial class RippleRuntime
     /// </summary>
     private FrameReport RecomputeNext(IFrameRenderer? renderer, InputState? liveInput = null)
     {
-        var record = Record(_cursor + 1) ?? throw new InvalidOperationException($"Frame {_cursor + 1} is not recorded.");
-        var compareOnly = IsCurrent(record) && liveInput is null;
+        FrameRecord record = Record(_cursor + 1) ?? throw new InvalidOperationException($"Frame {_cursor + 1} is not recorded.");
+        bool compareOnly = IsCurrent(record) && liveInput is null;
         // The snapshot is where this timeline starts the frame (pending edits were made on top of the one already there).
         if (_pendingEdits.Count == 0) record.Snapshot = Capture();
         record.SnapshotValid = true;
@@ -282,7 +282,7 @@ public sealed partial class RippleRuntime
         _replaying++;
         try
         {
-            foreach (var edit in record.HostEdits) edit.Apply(this);
+            foreach (HostEdit edit in record.HostEdits) edit.Apply(this);
         }
         finally
         {
@@ -291,8 +291,8 @@ public sealed partial class RippleRuntime
         if (pending.Length > 0) record.HostEdits = [.. pending, .. record.HostEdits];
         if (liveInput is not null) record.Input = liveInput;
 
-        var expected = record.Hash;
-        var (report, hash) = ExecuteFrame(record.Input, renderer);
+        FrameHash? expected = record.Hash;
+        (FrameReport? report, FrameHash? hash) = ExecuteFrame(record.Input, renderer);
         record.Trace = report.Trace;
         if (compareOnly)
         {
@@ -301,7 +301,7 @@ public sealed partial class RippleRuntime
         }
         else
         {
-            var old = record.Stale ? record.OldHash : expected;
+            FrameHash? old = record.Stale ? record.OldHash : expected;
             if (old is not null && hash is not null)
             {
                 record.Diverged = hash.DifferencesFrom(old);
@@ -327,7 +327,7 @@ public sealed partial class RippleRuntime
 
     private void ReportNondeterminism(long frame, IReadOnlyList<string> variables)
     {
-        var names = variables.Count == 0 ? "the combined state" : string.Join(", ", variables);
+        string names = variables.Count == 0 ? "the combined state" : string.Join(", ", variables);
         _runtimeDiagnostics.Add(new RippleDiagnostic(Severity.Error, Codes.Nondeterminism,
             $"Nondeterminism at frame {frame} in {names}: replaying it with unchanged code gave different values. Something in the program depends on more than its state and input (check RP024 warnings)."));
         _mode = PlaybackMode.Paused;
@@ -339,7 +339,7 @@ public sealed partial class RippleRuntime
     private void InvalidateAfter(long frame)
     {
         Changes.TruncateAfter(frame);
-        for (var f = frame + 1; f <= _head; f++)
+        for (long f = frame + 1; f <= _head; f++)
         {
             if (Record(f) is not { } r) continue;
             if (!r.Stale) r.OldHash = r.Hash;
@@ -354,8 +354,8 @@ public sealed partial class RippleRuntime
     /// <summary>Drops every record after the cursor: the cursor becomes the head, and new frames are recorded from there.</summary>
     private void Cut()
     {
-        var next = Record(_cursor + 1);
-        for (var f = _cursor + 1; f <= _head; f++) _ring[f % Capacity] = null;
+        FrameRecord? next = Record(_cursor + 1);
+        for (long f = _cursor + 1; f <= _head; f++) _ring[f % Capacity] = null;
         // The head state is the state before pending edits: the next record's snapshot when edits were made here.
         _headState = _pendingEdits.Count > 0 && next is { SnapshotValid: true } ? next.Snapshot : Capture();
         _headStateValid = true;
@@ -372,7 +372,7 @@ public sealed partial class RippleRuntime
     private void SwapBehindHead()
     {
         if (_loop is not null && _mode == PlaybackMode.Loop) MoveTo(_loop.From - 1, applySwap: false);
-        var next = Record(_cursor + 1)!;
+        FrameRecord next = Record(_cursor + 1)!;
         if (_pendingEdits.Count > 0)
         {
             // Edits made here go on the tape of the next frame, and the state goes back to before them.
@@ -420,7 +420,7 @@ public sealed partial class RippleRuntime
             }
             else
             {
-                var target = frame == _head ? _headState : Record(frame + 1)!.Snapshot;
+                StateSnapshot target = frame == _head ? _headState : Record(frame + 1)!.Snapshot;
                 Restore(target);
                 _cursor = frame;
                 if (Record(frame) is { } record && record.Hash is not null && target.ProgramGeneration == _programGeneration) _lastHash = record.Hash;
@@ -428,7 +428,7 @@ public sealed partial class RippleRuntime
                 if (frame == _head && _headPendingEdits is not null)
                 {
                     _replaying++;
-                    try { foreach (var edit in _headPendingEdits) edit.Apply(this); }
+                    try { foreach (HostEdit edit in _headPendingEdits) edit.Apply(this); }
                     finally { _replaying--; }
                     _pendingEdits.AddRange(_headPendingEdits);
                     _headPendingEdits = null;
@@ -441,7 +441,7 @@ public sealed partial class RippleRuntime
 
     private bool NeedsRecompute(long frame)
     {
-        for (var f = _cursor + 1; f <= frame; f++)
+        for (long f = _cursor + 1; f <= frame; f++)
             if (Record(f) is not { } r || !IsCurrent(r)) return true;
         return frame == _head ? !_headStateValid : Record(frame + 1) is not { SnapshotValid: true };
     }
@@ -502,7 +502,7 @@ public sealed partial class RippleRuntime
 
     private CallRecording? _lastCalls;
 
-    private bool IsView(string variable) => Analysis.Variables.TryGetValue(variable, out var v) && v.View;
+    private bool IsView(string variable) => Analysis.Variables.TryGetValue(variable, out VariableDecl? v) && v.View;
 
     /// <summary>
     /// A [View]: SVG markup the program draws of its own state, for the editor. Views are not computed while the program runs
@@ -514,14 +514,14 @@ public sealed partial class RippleRuntime
     {
         lock (Sync)
         {
-            var step = _steps.OfType<DefinitionStep>().FirstOrDefault(s => s.Decl.Variable == name && s.Evaluate is not null);
-            if (step is null) return State.Globals.TryGetValue(name, out var slot) ? slot.Cell.Committed as string : null;
+            DefinitionStep? step = _steps.OfType<DefinitionStep>().FirstOrDefault(s => s.Decl.Variable == name && s.Evaluate is not null);
+            if (step is null) return State.Globals.TryGetValue(name, out StateStore.GlobalSlot? slot) ? slot.Cell.Committed as string : null;
             if (frame is not long f || f == _cursor) return Draw(step);
-            var snapshot = StateAt(f);
+            StateSnapshot? snapshot = StateAt(f);
             if (snapshot is null) return null;
-            var saved = Capture();
-            var savedHash = _lastHash;
-            var savedLast = LastFrame;
+            StateSnapshot saved = Capture();
+            FrameHash? savedHash = _lastHash;
+            FrameReport? savedLast = LastFrame;
             _replaying++;
             _quiet++;
             try
@@ -560,18 +560,18 @@ public sealed partial class RippleRuntime
         lock (Sync)
         {
             if (_lastCalls is { } last && last.Frame == frame && last.CodeVersion == CodeVersion && !(Record(frame)?.Stale ?? true)) return last;
-            var record = Record(frame);
+            FrameRecord? record = Record(frame);
             if (record is null || !record.SnapshotValid || record.Snapshot is null) return null;
-            var saved = Capture();
-            var savedHash = _lastHash;
-            var savedLast = LastFrame;
+            StateSnapshot saved = Capture();
+            FrameHash? savedHash = _lastHash;
+            FrameReport? savedLast = LastFrame;
             _replaying++;
             _quiet++;
             try
             {
                 Restore(record.Snapshot);
-                foreach (var edit in record.HostEdits) edit.Apply(this);
-                using var recorder = CallTrace.Record();
+                foreach (HostEdit edit in record.HostEdits) edit.Apply(this);
+                using CallRecorder recorder = CallTrace.Record();
                 ExecuteFrame(record.Input, null);
                 return _lastCalls = new CallRecording(frame, recorder.Calls.ToList(), recorder.Truncated, CodeVersion);
             }
@@ -588,11 +588,11 @@ public sealed partial class RippleRuntime
 
     private void CheckWatches(long frame)
     {
-        foreach (var v in Analysis.Variables.Values)
+        foreach (VariableDecl v in Analysis.Variables.Values)
         {
             if (!v.Watch) continue;
-            var now = State.Globals.TryGetValue(v.Name, out var slot) && slot.Cell.Committed is true;
-            var was = _watchWas.GetValueOrDefault(v.Name);
+            bool now = State.Globals.TryGetValue(v.Name, out StateStore.GlobalSlot? slot) && slot.Cell.Committed is true;
+            bool was = _watchWas.GetValueOrDefault(v.Name);
             _watchWas[v.Name] = now;
             if (!now || was) continue;
             LastWatchHit = new WatchHit(v.Name, frame);
@@ -645,11 +645,11 @@ public sealed partial class RippleRuntime
     /// <summary>Sets the time scale (one of <see cref="Speeds"/>). Returns false for any other value.</summary>
     public bool SetSpeed(float scale)
     {
-        var index = Speeds.ToList().FindIndex(s => Math.Abs(s - scale) < 1e-4);
+        int index = Speeds.ToList().FindIndex(s => Math.Abs(s - scale) < 1e-4);
         if (index < 0) return false;
         lock (Sync)
         {
-            var s = Speeds[index];
+            float s = Speeds[index];
             _ticksPerFrame = s >= 1 ? 1 : (int)Math.Round(1 / s);
             _framesPerTick = s > 1 ? (int)Math.Round(s) : 1;
             _ticks = 0;
@@ -699,11 +699,11 @@ public sealed partial class RippleRuntime
         lock (Sync)
         {
             if (!_recording || _head < 0) return false;
-            var end = to ?? _head;
-            var start = from ?? Oldest;
+            long end = to ?? _head;
+            long start = from ?? Oldest;
             if (start > end || start < Oldest || end > _head || Record(start) is null) return false;
-            var loop = new LoopState(start, end);
-            for (var f = start; f <= end; f++) loop.Pinned[f] = Record(f)!;
+            LoopState loop = new LoopState(start, end);
+            for (long f = start; f <= end; f++) loop.Pinned[f] = Record(f)!;
             _loop = loop;
             _mode = PlaybackMode.Loop;
             _endOfRecording = false;
@@ -735,16 +735,16 @@ public sealed partial class RippleRuntime
     /// <summary>Goes back to the loop's start; compares the pass that just ended with the one before it.</summary>
     private void RestartLoop(bool countIteration = true)
     {
-        var loop = _loop!;
+        LoopState loop = _loop!;
         if (countIteration && loop.Current.Count > 0)
         {
             if (loop.Previous is { } previous)
             {
                 loop.IterationDivergence = null;
-                for (var f = loop.From; f <= loop.To; f++)
+                for (long f = loop.From; f <= loop.To; f++)
                 {
-                    if (!loop.Current.TryGetValue(f, out var now) || !previous.TryGetValue(f, out var before)) continue;
-                    var differences = now.DifferencesFrom(before);
+                    if (!loop.Current.TryGetValue(f, out FrameHash? now) || !previous.TryGetValue(f, out FrameHash? before)) continue;
+                    IReadOnlyList<string> differences = now.DifferencesFrom(before);
                     if (differences.Count == 0) continue;
                     loop.IterationDivergence = new Divergence(f, differences, now.OnlyOneSide(before));
                     break;
@@ -757,7 +757,7 @@ public sealed partial class RippleRuntime
         if (_pendingEdits.Count > 0 && _cursor < loop.To && Record(_cursor + 1) is { } next)
             next.HostEdits = [.. _pendingEdits, .. next.HostEdits]; // edits made during the pass stay on the loop's tape
         _pendingEdits.Clear();
-        var first = Record(loop.From)!;
+        FrameRecord first = Record(loop.From)!;
         Restore(first.Snapshot);
         _cursor = loop.From - 1;
         _lastHash = Record(_cursor) is { Hash: { } h } && first.Snapshot.ProgramGeneration == _programGeneration ? h : null;
@@ -766,13 +766,13 @@ public sealed partial class RippleRuntime
 
     private FrameReport? AdvanceLoop(Func<InputState> input, IFrameRenderer? renderer)
     {
-        var loop = _loop!;
+        LoopState loop = _loop!;
         if (_cursor >= loop.To || _cursor < loop.From - 1)
         {
             if (loop.Recording) loop.Recording = false; // the new recording is in place; the next pass plays it
             RestartLoop();
         }
-        var report = RecomputeNext(renderer, loop.Recording ? input() : null);
+        FrameReport report = RecomputeNext(renderer, loop.Recording ? input() : null);
         if (Record(report.Frame)?.Hash is { } hash) loop.Current[report.Frame] = hash;
         if (_cursor >= loop.To && loop.Recording) loop.Recording = false;
         return report;
@@ -816,7 +816,7 @@ public sealed partial class RippleRuntime
                     case PlaybackMode.Playback:
                         if (_cursor < _head)
                         {
-                            for (var k = 1; k < _framesPerTick && _cursor + 1 < _head; k++) RecomputeNext(null);
+                            for (int k = 1; k < _framesPerTick && _cursor + 1 < _head; k++) RecomputeNext(null);
                             return RecomputeNext(renderer);
                         }
                         _mode = PlaybackMode.Paused;
@@ -829,7 +829,7 @@ public sealed partial class RippleRuntime
                     default:
                         _mode = PlaybackMode.Live;
                         // faster than real time: the extra frames run without drawing
-                        for (var k = 1; k < _framesPerTick; k++) RunLive(input(), null);
+                        for (int k = 1; k < _framesPerTick; k++) RunLive(input(), null);
                         return RunLive(input(), renderer);
                 }
             }
@@ -852,7 +852,7 @@ public sealed partial class RippleRuntime
     {
         if (_replaying > 0 || _editDepth > 0 || !_recording || _cursor >= _head) return;
         if (_pendingEdits.Count > 0) return; // already done for an earlier edit at this cursor
-        var next = Record(_cursor + 1)!;
+        FrameRecord next = Record(_cursor + 1)!;
         next.Snapshot = Capture(); // the state before the edits: they are applied on top of it when the frame is computed
         next.SnapshotValid = true;
         InvalidateAfter(_cursor);
@@ -873,7 +873,7 @@ public sealed partial class RippleRuntime
         {
             lock (Sync)
             {
-                var speed = SpeedLabel(_framesPerTick > 1 ? _framesPerTick : 1f / _ticksPerFrame);
+                string speed = SpeedLabel(_framesPerTick > 1 ? _framesPerTick : 1f / _ticksPerFrame);
                 return _mode switch
                 {
                     PlaybackMode.Live => _ticksPerFrame == 1 && _framesPerTick == 1 ? null : $"LIVE {speed}",
@@ -901,7 +901,7 @@ public sealed partial class RippleRuntime
     {
         lock (Sync)
         {
-            var frames = Records().Select(r => new HistoryFrame(r.Frame, r.Trace?.DurationMs ?? 0, r.CodeVersion,
+            List<HistoryFrame> frames = Records().Select(r => new HistoryFrame(r.Frame, r.Trace?.DurationMs ?? 0, r.CodeVersion,
                 r.Stale || (r.Frame > _cursor && r.CodeVersion != CodeVersion), r.Diverged is { Count: > 0 })).ToList();
             return new HistoryInfo(Oldest, _head, _cursor, _mode, _framesPerTick > 1 ? _framesPerTick : 1f / _ticksPerFrame, _loop?.Info, _cut, _divergence,
                 _endOfRecording, CodeVersion, frames);

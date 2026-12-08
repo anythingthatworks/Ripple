@@ -10,9 +10,9 @@ internal static class Markdown
     /// <summary>Roslyn's tagged text as markdown: the first line (the signature) as C# code, the rest as prose.</summary>
     public static string FromTaggedText(ImmutableArray<TaggedText> parts)
     {
-        var lines = new List<string>();
-        var current = new StringBuilder();
-        foreach (var part in parts)
+        List<string> lines = new List<string>();
+        StringBuilder current = new StringBuilder();
+        foreach (TaggedText part in parts)
         {
             if (part.Tag == TextTags.LineBreak)
             {
@@ -22,11 +22,11 @@ internal static class Markdown
             else current.Append(part.Text);
         }
         lines.Add(current.ToString());
-        var first = lines.FindIndex(l => l.Trim().Length > 0);
+        int first = lines.FindIndex(l => l.Trim().Length > 0);
         if (first < 0) return "";
-        var sb = new StringBuilder();
+        StringBuilder sb = new StringBuilder();
         sb.Append(Code(lines[first]));
-        var rest = string.Join("\n", lines.Skip(first + 1)).Trim();
+        string rest = string.Join("\n", lines.Skip(first + 1)).Trim();
         if (rest.Length > 0) sb.Append("\n\n").Append(Escape(rest));
         return sb.ToString();
     }
@@ -44,20 +44,20 @@ internal static class Markdown
 
     public static string Links(IEnumerable<string> names, Func<string, string?>? label = null)
     {
-        var list = names.Distinct().OrderBy(n => n, StringComparer.Ordinal).Select(n => Link(n, label?.Invoke(n))).ToList();
+        List<string> list = names.Distinct().OrderBy(n => n, StringComparer.Ordinal).Select(n => Link(n, label?.Invoke(n))).ToList();
         return list.Count == 0 ? "none" : string.Join(", ", list);
     }
 
     /// <summary>The summary and parameter docs of a symbol's XML documentation comment.</summary>
     public static (string Summary, IReadOnlyDictionary<string, string> Parameters) Documentation(ISymbol symbol)
     {
-        var xml = symbol.GetDocumentationCommentXml(expandIncludes: false);
+        string? xml = symbol.GetDocumentationCommentXml(expandIncludes: false);
         if (string.IsNullOrWhiteSpace(xml)) return ("", new Dictionary<string, string>());
         try
         {
-            var doc = XElement.Parse(xml.Trim().StartsWith("<member", StringComparison.Ordinal) ? xml : $"<member>{xml}</member>");
-            var summary = Collapse(doc.Element("summary"));
-            var parameters = doc.Elements("param")
+            XElement doc = XElement.Parse(xml.Trim().StartsWith("<member", StringComparison.Ordinal) ? xml : $"<member>{xml}</member>");
+            string summary = Collapse(doc.Element("summary"));
+            Dictionary<string, string> parameters = doc.Elements("param")
                 .Where(p => p.Attribute("name") is not null)
                 .ToDictionary(p => p.Attribute("name")!.Value, Collapse, StringComparer.Ordinal);
             return (summary, parameters);
@@ -71,8 +71,8 @@ internal static class Markdown
     private static string Collapse(XElement? element)
     {
         if (element is null) return "";
-        var sb = new StringBuilder();
-        foreach (var node in element.Nodes())
+        StringBuilder sb = new StringBuilder();
+        foreach (XNode node in element.Nodes())
         {
             sb.Append(node switch
             {
@@ -89,7 +89,7 @@ internal static class Markdown
 
     private static string ShortRef(string cref)
     {
-        var name = cref.Contains(':') ? cref[(cref.IndexOf(':') + 1)..] : cref;
+        string name = cref.Contains(':') ? cref[(cref.IndexOf(':') + 1)..] : cref;
         name = name.Split('(')[0];
         return name.Contains('.') ? name[(name.LastIndexOf('.') + 1)..] : name;
     }

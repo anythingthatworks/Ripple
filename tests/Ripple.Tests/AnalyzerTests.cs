@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Ripple.Core;
 using static Ripple.Tests.Fixture;
 
@@ -20,7 +21,7 @@ public class AnalyzerTests
     [Fact]
     public void ReadsWritesAndTheTrigger()
     {
-        var a = Analyze(Score, Lives, $"void On({Tick}) {{ Lives = Score; }}");
+        ProgramAnalysis a = Analyze(Score, Lives, $"void On({Tick}) {{ Lives = Score; }}");
         a.AssertClean();
         a.AssertEdges(EachFrame, reads: ["Score"], writes: ["Lives"]);
         Assert.True(a.HasEdge("Score", EachFrame, EdgeKinds.Read));
@@ -37,7 +38,7 @@ public class AnalyzerTests
     [InlineData("Score += 1; Score -= 2;")]
     public void AddingOperatorsAdd(string statement)
     {
-        var a = Analyze(Score, $"void On({Tick}) {{ {statement} }}");
+        ProgramAnalysis a = Analyze(Score, $"void On({Tick}) {{ {statement} }}");
         a.AssertClean();
         Assert.Equal(WriteKind.Add, a.Listeners[EachFrame].KindOfWrite("Score"));
         Assert.Equal("add", a.Graph.Edges.Single(e => e.Kind == EdgeKinds.Write).Mark);
@@ -49,7 +50,7 @@ public class AnalyzerTests
     [InlineData("Score = Score + 1;")]
     public void OtherWritesSet(string statement)
     {
-        var a = Analyze(Score, $"void On({Tick}) {{ {statement} }}");
+        ProgramAnalysis a = Analyze(Score, $"void On({Tick}) {{ {statement} }}");
         a.AssertClean();
         Assert.Equal(WriteKind.Set, a.Listeners[EachFrame].KindOfWrite("Score"));
     }
@@ -57,7 +58,7 @@ public class AnalyzerTests
     [Fact]
     public void AddsOnNonAdditiveTypesSet()
     {
-        var a = Analyze("bool Flag = false;", "Component<string> Label;",
+        ProgramAnalysis a = Analyze("bool Flag = false;", "Component<string> Label;",
             $"void On({Tick}) {{ Flag |= true; }}",
             $"void On({Tick}, ref string Label) {{ Label += \"!\"; }}");
         a.AssertClean();
@@ -68,7 +69,7 @@ public class AnalyzerTests
     [Fact]
     public void InputsAreWorldVariables()
     {
-        var a = Analyze(Position,
+        ProgramAnalysis a = Analyze(Position,
             "void On(bool KeySpace) { if (!KeySpace) return; Entity e = Spawn(); Position[e] = new Vector2(Time, ScreenWidth); }");
         a.AssertClean();
         a.AssertEdges("on KeySpace", reads: ["ScreenWidth", "Time"], writes: ["Position"]);
@@ -81,23 +82,23 @@ public class AnalyzerTests
     [Fact]
     public void GlobalDefinitionsAreVariablesWithDefinesEdges()
     {
-        var a = Analyze(Lives, "bool GameOver => Lives <= 0;", "bool Done { get { return GameOver; } }", "void On(bool Done) { }");
+        ProgramAnalysis a = Analyze(Lives, "bool GameOver => Lives <= 0;", "bool Done { get { return GameOver; } }", "void On(bool Done) { }");
         a.AssertClean();
-        var node = a.Graph.Node("GameOver")!;
+        GraphNode node = a.Graph.Node("GameOver")!;
         Assert.Equal(NodeKinds.Variable, node.Kind);
         Assert.True(node.Defined);
         Assert.True(a.HasEdge("Lives", "GameOver", EdgeKinds.Defines));
         Assert.True(a.HasEdge("GameOver", "Done", EdgeKinds.Defines));
         Assert.True(a.HasEdge("Done", "on Done", EdgeKinds.Trigger));
         Assert.DoesNotContain(a.Graph.Nodes, n => n.Kind is not (NodeKinds.Variable or NodeKinds.Reaction));
-        var order = a.Graph.Order.ToList();
+        List<string> order = a.Graph.Order.ToList();
         Assert.True(order.IndexOf("GameOver") < order.IndexOf("Done"));
     }
 
     [Fact]
     public void PerEntityDefinitionsReadLikeComponents()
     {
-        var a = Analyze(Velocity, "float Speed(in Vector2 Velocity) => Velocity.Length();", "bool Fast(in float Speed) => Speed > 10;",
+        ProgramAnalysis a = Analyze(Velocity, "float Speed(in Vector2 Velocity) => Velocity.Length();", "bool Fast(in float Speed) => Speed > 10;",
             "float Top = 0;", $"void On({Tick}) {{ float t = 0f; foreach ((Entity e, float s) in Speed) if (Speed.Has(e)) t = MathF.Max(t, Speed[e]); Top = t; }}",
             $"void On({Tick}, in bool Fast) {{ }}");
         a.AssertClean();
@@ -111,10 +112,10 @@ public class AnalyzerTests
     [Fact]
     public void AdditiveDefinitionsHavePartsKeyedByEntitySet()
     {
-        var a = Analyze(Position, "DrawList Screen => Text(\"hi\", 1, 1, 10, Color.White);",
+        ProgramAnalysis a = Analyze(Position, "DrawList Screen => Text(\"hi\", 1, 1, 10, Color.White);",
             "DrawList Screen(in Vector2 Position) => Circle(Position, 2, Color.Red);");
         a.AssertClean();
-        var screen = a.Definitions["Screen"];
+        DefinitionDecl screen = a.Definitions["Screen"];
         Assert.True(screen.Additive);
         Assert.Equal(["", "Position"], screen.Parts.Select(p => p.Key));
         Assert.Contains(a.Source.Fragments, f => f.Name == "Screen per Position");
@@ -125,7 +126,7 @@ public class AnalyzerTests
     [Fact]
     public void TwoAdditivePartsWithTheSameKeyAreAnError()
     {
-        var a = Analyze(Position, "DrawList Screen(in Vector2 Position) => Circle(Position, 2, Color.Red);",
+        ProgramAnalysis a = Analyze(Position, "DrawList Screen(in Vector2 Position) => Circle(Position, 2, Color.Red);",
             "DrawList Screen(in Vector2 Position) => Circle(Position, 3, Color.Blue);");
         a.AssertDiagnostic(Codes.DuplicatePart);
     }
@@ -133,7 +134,7 @@ public class AnalyzerTests
     [Fact]
     public void WritingADefinedVariableIsAnError()
     {
-        var a = Analyze(Lives, "bool GameOver => Lives <= 0;", $"void On({Tick}) {{ GameOver = true; }}",
+        ProgramAnalysis a = Analyze(Lives, "bool GameOver => Lives <= 0;", $"void On({Tick}) {{ GameOver = true; }}",
             $"void On(bool KeyX) {{ Screen = DrawList.Empty; }}");
         a.AssertDiagnostic(Codes.DefinedVariableWritten, EachFrame);
         Assert.True(a.HasErrors);
@@ -145,15 +146,15 @@ public class AnalyzerTests
     [InlineData("int Twice { get { Spawn(); return 2; } }")]
     public void DefinitionsWithSideEffectsAreErrors(string definition)
     {
-        var a = Analyze(Score, definition);
+        ProgramAnalysis a = Analyze(Score, definition);
         Assert.Contains(a.Diagnostics, d => d.Code is Codes.ImpureDefinition or Codes.DefinedVariableWritten or Codes.VariableByRef);
     }
 
     [Fact]
     public void ADefinitionLoopIsAnError()
     {
-        var a = Analyze("int A => B + 1;", "int B => A + 1;");
-        var d = a.AssertDiagnostic(Codes.DefinitionLoop);
+        ProgramAnalysis a = Analyze("int A => B + 1;", "int B => A + 1;");
+        RippleDiagnostic d = a.AssertDiagnostic(Codes.DefinitionLoop);
         Assert.Contains("A", d.Message);
         Assert.DoesNotContain("Next", d.Message);
         Assert.Empty(Assert.Single(a.Graph.Loops).Links);
@@ -164,7 +165,7 @@ public class AnalyzerTests
     [Fact]
     public void TriggerFormsAndKeys()
     {
-        var a = Analyze(Score, "record Hit(int Points);", "Hit LastHit = new Hit(0);",
+        ProgramAnalysis a = Analyze(Score, "record Hit(int Points);", "Hit LastHit = new Hit(0);",
             "void On(int Score) { }", "void On(Written<Hit> LastHit) { }", "void On(Next<Changed<int>> Score) { }",
             "void On(Next<Written<Hit>> LastHit) { }");
         a.AssertClean();
@@ -181,7 +182,7 @@ public class AnalyzerTests
     public void AReactionHasExactlyOneTrigger()
     {
         Analyze(Score, "void On() { Score = 1; }").AssertDiagnostic(Codes.NoTrigger);
-        var two = Analyze(Score, Lives, "void On(int Score, int Lives) { }");
+        ProgramAnalysis two = Analyze(Score, Lives, "void On(int Score, int Lives) { }");
         Assert.Contains("define a variable that combines them", two.AssertDiagnostic(Codes.MixedTriggers).Message, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -195,7 +196,7 @@ public class AnalyzerTests
     [Fact]
     public void TwoReactionsWithTheSameKeyAreAnError()
     {
-        var a = Analyze(Score, Lives, $"void On({Tick}) {{ Score += 1; }}", $"void On({Tick}) {{ Lives = 3; }}");
+        ProgramAnalysis a = Analyze(Score, Lives, $"void On({Tick}) {{ Score += 1; }}", $"void On({Tick}) {{ Lives = 3; }}");
         Assert.Equal(2, a.Diagnostics.Count(d => d.Code == Codes.DuplicateKey));
         // A different iteration set or an Entity parameter is a different key.
         Analyze(Position, Velocity, $"void On({Tick}, ref Vector2 Position) {{ }}", $"void On({Tick}, in Vector2 Velocity) {{ }}",
@@ -208,9 +209,9 @@ public class AnalyzerTests
     public void ReactionsAreNamedByWhatTheyDo()
     {
         // The name is what the graph shows; the key still decides that there is one block per trigger and entity set.
-        var a = Analyze(Score, $"void Bump({Tick}) {{ Score += 1; }}");
+        ProgramAnalysis a = Analyze(Score, $"void Bump({Tick}) {{ Score += 1; }}");
         a.AssertClean();
-        var node = a.Graph.Node("Bump")!;
+        GraphNode node = a.Graph.Node("Bump")!;
         Assert.Equal(NodeKinds.Reaction, node.Kind);
         Assert.Equal("each frame", node.Label);
         Assert.Equal(EachFrame, node.Key);
@@ -226,7 +227,7 @@ public class AnalyzerTests
     [Fact]
     public void PerEntityTriggersNeedAnEntity()
     {
-        var a = Analyze("Component<int> Hp;", "int Deaths = 0;", "void On(Entity e, Written<int> Hp) { Deaths += 1; }");
+        ProgramAnalysis a = Analyze("Component<int> Hp;", "int Deaths = 0;", "void On(Entity e, Written<int> Hp) { Deaths += 1; }");
         a.AssertClean();
         Assert.True(a.Graph.Node("on Written Hp with Entity")!.PerEntity);
         Analyze("Component<int> Hp;", "void On(Written<int> Hp) { }").AssertDiagnostic(Codes.InvalidFunction);
@@ -236,13 +237,13 @@ public class AnalyzerTests
     public void FileNamesFollowNamesOrKeys()
     {
         // An unnamed reaction ('void On') goes by its key.
-        var a = Analyzer.Analyze(ProgramSource.FromFragments(("Score", Score), ("Bump", $"void On({Tick}) {{ Score += 1; }}")));
-        var d = a.AssertDiagnostic(Codes.FileNameMismatch, "Bump");
+        ProgramAnalysis a = Analyzer.Analyze(ProgramSource.FromFragments(("Score", Score), ("Bump", $"void On({Tick}) {{ Score += 1; }}")));
+        RippleDiagnostic d = a.AssertDiagnostic(Codes.FileNameMismatch, "Bump");
         Assert.Contains("'on Written DeltaTime.cs'", d.Message);
         Assert.Equal("on Written DeltaTime", a.ExpectedFragmentNames["Bump"]);
 
         // A named one by its name.
-        var named = Analyzer.Analyze(ProgramSource.FromFragments(("Score", Score), ("Tally", $"void Bump({Tick}) {{ Score += 1; }}")));
+        ProgramAnalysis named = Analyzer.Analyze(ProgramSource.FromFragments(("Score", Score), ("Tally", $"void Bump({Tick}) {{ Score += 1; }}")));
         Assert.Contains("'Bump.cs'", named.AssertDiagnostic(Codes.FileNameMismatch, "Tally").Message);
     }
 
@@ -251,12 +252,12 @@ public class AnalyzerTests
     [Fact]
     public void CauseEdgesOrderReactionsAndDefinitions()
     {
-        var a = Analyze("int A = 0;", "int B = 0;", "int Twice => A * 2;", "int C = 0;",
+        ProgramAnalysis a = Analyze("int A = 0;", "int B = 0;", "int Twice => A * 2;", "int C = 0;",
             $"void On({Tick}) {{ A = 1; }}",
             "void On(int Twice) { B = Twice; }",
             "void On(bool KeyX) { C = A + B; }");  // reads A and B: reads order nothing
         a.AssertClean();
-        var order = a.Graph.Order.ToList();
+        List<string> order = a.Graph.Order.ToList();
         Assert.True(order.IndexOf(EachFrame) < order.IndexOf("Twice"));
         Assert.True(order.IndexOf("Twice") < order.IndexOf("on Twice"));
         Assert.Equal(0, order.IndexOf("on KeyX"));
@@ -265,11 +266,11 @@ public class AnalyzerTests
     [Fact]
     public void ATriggerLoopThroughADefinitionIsAnErrorWithAFixPerLink()
     {
-        var a = Analyze("int X = 0;", "int Y = 0;", "int Double => X * 2;",
+        ProgramAnalysis a = Analyze("int X = 0;", "int Y = 0;", "int Double => X * 2;",
             "void On(int Double) { Y += 1; }", "void On(int Y) { X += 1; }");
-        var d = a.AssertDiagnostic(Codes.TriggerLoop);
+        RippleDiagnostic d = a.AssertDiagnostic(Codes.TriggerLoop);
         Assert.Contains("Next", d.Message);
-        var loop = Assert.Single(a.Graph.Loops);
+        GraphLoop loop = Assert.Single(a.Graph.Loops);
         Assert.Equal(["on Double", "on Y"], loop.Links.Select(l => l.Reaction).Order());
         Assert.Contains("Double", loop.Path);
     }
@@ -277,7 +278,7 @@ public class AnalyzerTests
     [Fact]
     public void ALoopWithAnExplicitNextIsAccepted()
     {
-        var a = Analyze("int X = 0;", "int Y = 0;", "void On(int X) { Y += 1; }", "void On(Next<int> Y) { if (Y.Value < 5) X += 1; }");
+        ProgramAnalysis a = Analyze("int X = 0;", "int Y = 0;", "void On(int X) { Y += 1; }", "void On(Next<int> Y) { if (Y.Value < 5) X += 1; }");
         a.AssertClean();
         Assert.Empty(a.Graph.Loops);
         Assert.True(a.HasEdge("Y", "on Next Y", EdgeKinds.Next));
@@ -288,7 +289,7 @@ public class AnalyzerTests
     {
         Analyze("int Ping = 0;", "int Count = 0;", $"void On({Tick}) {{ Ping = 1; }}", "void On(bool KeyB) { Ping = 2; }",
             "void On(Written<int> Ping) { Count += 1; }").AssertClean();
-        var a = Analyze(Score, "void On(bool KeyA) { Score = 1; }", "void On(bool KeyB) { Score = 2; }", "void On(int Score) { }");
+        ProgramAnalysis a = Analyze(Score, "void On(bool KeyA) { Score = 1; }", "void On(bool KeyB) { Score = 2; }", "void On(int Score) { }");
         Assert.Equal(Severity.Warning, a.AssertDiagnostic(Codes.SetConflict).Severity);
         Assert.True(a.Graph.Node("Score")!.Conflict);
     }
@@ -298,13 +299,13 @@ public class AnalyzerTests
     [Fact]
     public void TagComponentsDeriveGroups()
     {
-        var a = Analyze(Position, Velocity, "Component<bool> BlackHole;",
+        ProgramAnalysis a = Analyze(Position, Velocity, "Component<bool> BlackHole;",
             "ImmutableList<Vector2> Holes => BlackHole.Select(h => Position[h.Entity]).ToImmutableList();",
             "void On(int Wave) { Entity h = Spawn(); Position[h] = Vector2.Zero; BlackHole[h] = true; }", "int Wave = 0;",
             $"void On({Tick}, ref Vector2 Velocity, in Vector2 Position) {{ foreach (Vector2 h in Holes) Velocity += h - Position; }}",
             "DrawList Screen(in Vector2 Position, in bool BlackHole) => Circle(Position, 9, Color.Black);");
         a.AssertClean();
-        var group = Assert.Single(a.Graph.Groups, g => g.Component == "BlackHole");
+        GraphGroup group = Assert.Single(a.Graph.Groups, g => g.Component == "BlackHole");
         Assert.Contains("on Wave", group.Members);                                 // spawns entities with it
         Assert.Contains("Holes", group.Members);                                   // a definition reading it
         Assert.Contains($"{EachFrame} per Position Velocity", group.Members);       // reads Holes: it pulls toward black holes
@@ -313,11 +314,11 @@ public class AnalyzerTests
     [Fact]
     public void GraphJsonHasOnlyTheNewKinds()
     {
-        var a = Analyze(Score, Position, Velocity, "bool High => Score > 10;",
+        ProgramAnalysis a = Analyze(Score, Position, Velocity, "bool High => Score > 10;",
             $"void On({Tick}, ref Vector2 Position, in Vector2 Velocity) {{ Position += Velocity * DeltaTime.Value; }}",
             "void On(Changed<bool> High) { }", $"void On({Tick}) {{ Score += 1; }}");
-        using var doc = System.Text.Json.JsonDocument.Parse(a.Graph.ToJson());
-        var root = doc.RootElement;
+        using JsonDocument doc = System.Text.Json.JsonDocument.Parse(a.Graph.ToJson());
+        JsonElement root = doc.RootElement;
         Assert.All(root.GetProperty("nodes").EnumerateArray(), n => Assert.Contains(n.GetProperty("kind").GetString(), new[] { "variable", "reaction" }));
         Assert.All(root.GetProperty("edges").EnumerateArray(), e => Assert.Contains(e.GetProperty("kind").GetString(), new[] { "trigger", "next", "defines", "read", "write", "spawnInit" }));
         Assert.Contains(root.GetProperty("nodes").EnumerateArray(), n => n.GetProperty("id").GetString() == "High" && n.GetProperty("defined").GetBoolean());
@@ -332,8 +333,8 @@ public class AnalyzerTests
     [Fact]
     public void HelperReadingVariableIsImpure()
     {
-        var a = Analyze(Score, "int Bonus(int x) => x + Score;");
-        var d = a.AssertDiagnostic(Codes.ImpureHelper, "Bonus");
+        ProgramAnalysis a = Analyze(Score, "int Bonus(int x) => x + Score;");
+        RippleDiagnostic d = a.AssertDiagnostic(Codes.ImpureHelper, "Bonus");
         Assert.Contains("Score", d.Message);
         Assert.Equal(1, d.Line);
     }
@@ -344,14 +345,14 @@ public class AnalyzerTests
     [InlineData("int Bonus(int x) => Previous(Score);")]
     public void HelperUsingBuiltinStateIsImpure(string helper)
     {
-        var a = Analyze(Score, helper);
+        ProgramAnalysis a = Analyze(Score, helper);
         a.AssertDiagnostic(Codes.ImpureHelper);
     }
 
     [Fact]
     public void HelperMayUseChaos()
     {
-        var a = Analyze("float Jitter(float x) => x + ChaosRange(-1, 1, x, 7);");
+        ProgramAnalysis a = Analyze("float Jitter(float x) => x + ChaosRange(-1, 1, x, 7);");
         a.AssertClean();
     }
 
@@ -362,14 +363,14 @@ public class AnalyzerTests
     [InlineData("ImmutableList<System.Collections.Generic.List<int>> Items = ImmutableList<System.Collections.Generic.List<int>>.Empty;")]
     public void MutableStateTypesAreErrors(string declaration)
     {
-        var a = Analyze(declaration);
+        ProgramAnalysis a = Analyze(declaration);
         a.AssertDiagnostic(Codes.MutableType, "Items");
     }
 
     [Fact]
     public void RecordWithSetterIsMutable()
     {
-        var a = Analyze("record Box { public int V { get; set; } }", "Box Thing = new Box();");
+        ProgramAnalysis a = Analyze("record Box { public int V { get; set; } }", "Box Thing = new Box();");
         a.AssertDiagnostic(Codes.MutableType, "Thing");
     }
 
@@ -387,7 +388,7 @@ public class AnalyzerTests
     [Fact]
     public void RecordWithMethodIsError()
     {
-        var a = Analyze("record Hit(int Points) { public int Double() => Points * 2; }");
+        ProgramAnalysis a = Analyze("record Hit(int Points) { public int Double() => Points * 2; }");
         a.AssertDiagnostic(Codes.RecordMember, "Hit");
     }
 
@@ -401,23 +402,23 @@ public class AnalyzerTests
     [InlineData("readonly int X = 3;", "X")]
     public void DisallowedConstructs(string fragment, string name)
     {
-        var a = Analyze(fragment);
+        ProgramAnalysis a = Analyze(fragment);
         a.AssertDiagnostic(Codes.DisallowedConstruct, name);
     }
 
     [Fact]
     public void AwaitIsDisallowed()
     {
-        var a = Analyze("void L() { Func<System.Threading.Tasks.Task> f = async () => await System.Threading.Tasks.Task.Delay(1); }");
+        ProgramAnalysis a = Analyze("void L() { Func<System.Threading.Tasks.Task> f = async () => await System.Threading.Tasks.Task.Delay(1); }");
         a.AssertDiagnostic(Codes.DisallowedConstruct, "L");
     }
 
     [Fact]
     public void UsingAndNamespaceAreDisallowed()
     {
-        var a = Analyze("using System.IO;\nint Score = 0;");
+        ProgramAnalysis a = Analyze("using System.IO;\nint Score = 0;");
         a.AssertDiagnostic(Codes.DisallowedConstruct);
-        var b = Analyzer.Analyze(ProgramSource.FromFragments(("Score", "namespace Foo { }")));
+        ProgramAnalysis b = Analyzer.Analyze(ProgramSource.FromFragments(("Score", "namespace Foo { }")));
         Assert.True(b.HasErrors);
     }
 
@@ -435,42 +436,42 @@ public class AnalyzerTests
     [InlineData("int R() => Environment.TickCount;")]
     public void DisallowedApis(string fragment)
     {
-        var a = Analyze(fragment);
+        ProgramAnalysis a = Analyze(fragment);
         a.AssertDiagnostic(Codes.DisallowedApi, "R");
     }
 
     [Fact]
     public void ComponentTablesCannotBeAliased()
     {
-        var a = Analyze(Position, "void On(Written<float> DeltaTime) { Component<Vector2> p = Position; }");
+        ProgramAnalysis a = Analyze(Position, "void On(Written<float> DeltaTime) { Component<Vector2> p = Position; }");
         a.AssertDiagnostic(Codes.ComponentAliasing, "on Written DeltaTime");
     }
 
     [Fact]
     public void ComponentTablesCannotBePassedToHelpers()
     {
-        var a = Analyze(Position, "int Count(Component<Vector2> c) => 0;", "int N = 0;", "void On(Written<float> DeltaTime) { N = Count(Position); }");
+        ProgramAnalysis a = Analyze(Position, "int Count(Component<Vector2> c) => 0;", "int N = 0;", "void On(Written<float> DeltaTime) { N = Count(Position); }");
         a.AssertDiagnostic(Codes.ComponentAliasing, "on Written DeltaTime");
     }
 
     [Fact]
     public void GlobalInitializerCannotReadVariables()
     {
-        var a = Analyze(Score, "int Lives = Score + 1;");
+        ProgramAnalysis a = Analyze(Score, "int Lives = Score + 1;");
         a.AssertDiagnostic(Codes.InvalidInitializer, "Lives");
     }
 
     [Fact]
     public void GlobalInitializerMayCallPureHelpers()
     {
-        var a = Analyze("int Lives = Start(3);", "int Start(int x) => x * 2;");
+        ProgramAnalysis a = Analyze("int Lives = Start(3);", "int Start(int x) => x * 2;");
         a.AssertClean();
     }
 
     [Fact]
     public void GlobalWithoutInitializerIsError()
     {
-        var a = Analyze("int Score;");
+        ProgramAnalysis a = Analyze("int Score;");
         a.AssertDiagnostic(Codes.InvalidVariable, "Score");
     }
 
@@ -486,26 +487,26 @@ public class AnalyzerTests
     [Fact]
     public void FileNameMustMatchDeclaration()
     {
-        var a = Analyzer.Analyze(ProgramSource.FromFragments(("Points", "int Score = 0;")));
+        ProgramAnalysis a = Analyzer.Analyze(ProgramSource.FromFragments(("Points", "int Score = 0;")));
         a.AssertDiagnostic(Codes.FileNameMismatch, "Points");
     }
 
     [Fact]
     public void OneDeclarationPerFile()
     {
-        var a = Analyzer.Analyze(ProgramSource.FromFragments(("Score", "int Score = 0;\nint Lives = 3;")));
+        ProgramAnalysis a = Analyzer.Analyze(ProgramSource.FromFragments(("Score", "int Score = 0;\nint Lives = 3;")));
         a.AssertDiagnostic(Codes.OneDeclarationPerFile, "Score");
     }
 
     [Fact]
     public void SubdirectoriesAreErrors()
     {
-        var dir = Directory.CreateTempSubdirectory("ripple-test-").FullName;
+        string dir = Directory.CreateTempSubdirectory("ripple-test-").FullName;
         try
         {
             File.WriteAllText(Path.Combine(dir, "Score.cs"), "int Score = 0;");
             Directory.CreateDirectory(Path.Combine(dir, "nested"));
-            var a = Analyzer.Analyze(ProgramSource.FromDirectory(dir));
+            ProgramAnalysis a = Analyzer.Analyze(ProgramSource.FromDirectory(dir));
             a.AssertDiagnostic(Codes.SubdirectoryNotAllowed);
         }
         finally { Directory.Delete(dir, true); }
@@ -514,8 +515,8 @@ public class AnalyzerTests
     [Fact]
     public void CompileErrorsAreReportedWithFragmentAndLine()
     {
-        var a = Analyze(Score, "void L()\n{\n    Score = Nope;\n}");
-        var d = a.AssertDiagnostic(Codes.CompileError, "L");
+        ProgramAnalysis a = Analyze(Score, "void L()\n{\n    Score = Nope;\n}");
+        RippleDiagnostic d = a.AssertDiagnostic(Codes.CompileError, "L");
         Assert.Equal(3, d.Line);
         Assert.Contains("Nope", d.Message);
     }

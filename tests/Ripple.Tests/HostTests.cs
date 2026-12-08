@@ -38,11 +38,11 @@ public class HostTests
     [Fact]
     public void TheWorldDrawsTheSettledScreenAfterCommit()
     {
-        using var rt = Run.Start("int Score = 0;",
+        using RippleRuntime rt = Run.Start("int Score = 0;",
             "void On(Written<float> DeltaTime) { Score += 1; }",
             "void On(int Score) { }",
             "DrawList Screen => Circle(Vector2.Zero, Score, Color.Red) + Text($\"Score {Score}\", 10, 10, 20, Color.White);");
-        var renderer = new RecordingRenderer();
+        RecordingRenderer renderer = new RecordingRenderer();
         rt.RunFrame(InputState.Empty, renderer);
         renderer.Calls.Clear();
         rt.RunFrame(InputState.Empty, renderer);
@@ -53,8 +53,8 @@ public class HostTests
     [Fact]
     public void HeadlessRunsStillSettleTheScreen()
     {
-        using var rt = Run.Start("int Score = 0;", "DrawList Screen => Text($\"Score {Score}\", 10, 10, 20, Color.White);");
-        var report = rt.RunFrame(InputState.Empty);
+        using RippleRuntime rt = Run.Start("int Score = 0;", "DrawList Screen => Text($\"Score {Score}\", 10, 10, 20, Color.White);");
+        FrameReport report = rt.RunFrame(InputState.Empty);
         Assert.Empty(report.Ran);                            // a definition, not a reaction
         Assert.Single(rt.Screen.Value);
     }
@@ -62,11 +62,11 @@ public class HostTests
     [Fact]
     public void PerEntityDrawingDrawsEachEntity()
     {
-        using var rt = Run.Start("Component<Vector2> Position;",
+        using RippleRuntime rt = Run.Start("Component<Vector2> Position;",
             "DrawList Screen(in Vector2 Position) => CircleLines(Position, 3, Color.White);");
         rt.SpawnNow(new Dictionary<string, string> { ["Position"] = """{"X":1,"Y":2}""" });
         rt.SpawnNow(new Dictionary<string, string> { ["Position"] = """{"X":3,"Y":4}""" });
-        var renderer = new RecordingRenderer();
+        RecordingRenderer renderer = new RecordingRenderer();
         rt.RunFrame(InputState.Empty, renderer);
         Assert.Equal(["Begin", "CircleLines <1, 2> 3", "CircleLines <3, 4> 3", "End"], renderer.Calls);
     }
@@ -74,20 +74,20 @@ public class HostTests
     [Fact]
     public async Task CliHeadlessRunWithInputScriptDumpsState()
     {
-        var dir = Directory.CreateTempSubdirectory("ripple-cli-").FullName;
+        string dir = Directory.CreateTempSubdirectory("ripple-cli-").FullName;
         try
         {
             File.WriteAllText(Path.Combine(dir, "Presses.cs"), "int Presses = 0;");
             File.WriteAllText(Path.Combine(dir, "on KeySpace.cs"), "void On(bool KeySpace)\n{\n    if (KeySpace) Presses++;\n}\n");
             File.WriteAllText(Path.Combine(dir, "Screen.cs"), "DrawList Screen => Text(Presses.ToString(), 1, 1, 10, Color.White);\n");
-            var script = Path.Combine(dir, "..", Path.GetFileName(dir) + "-input.json");
+            string script = Path.Combine(dir, "..", Path.GetFileName(dir) + "-input.json");
             File.WriteAllText(script, """[ {"frame": 3, "pressed": ["Space"]}, {"frame": 7, "pressed": ["Space"]}, {"frame": 50, "pressed": ["Space"]} ]""");
-            var dump = Path.Combine(Path.GetTempPath(), Path.GetFileName(dir) + "-state.json");
+            string dump = Path.Combine(Path.GetTempPath(), Path.GetFileName(dir) + "-state.json");
 
-            var output = new StringWriter();
-            var exit = await CliApp.RunAsync(["run", dir, "--headless", "--frames", "20", "--input", script, "--dump-state", dump], output, output);
+            StringWriter output = new StringWriter();
+            int exit = await CliApp.RunAsync(["run", dir, "--headless", "--frames", "20", "--input", script, "--dump-state", dump], output, output);
             Assert.True(exit == 0, output.ToString());
-            using var doc = JsonDocument.Parse(File.ReadAllText(dump));
+            using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(dump));
             Assert.Equal(2, doc.RootElement.GetProperty("globals").GetProperty("Presses").GetInt32());
             Assert.Equal(20, doc.RootElement.GetProperty("frame").GetInt32());
             File.Delete(script);
@@ -99,18 +99,18 @@ public class HostTests
     [Fact]
     public async Task CliCheckAndGraph()
     {
-        var dir = Directory.CreateTempSubdirectory("ripple-cli-").FullName;
+        string dir = Directory.CreateTempSubdirectory("ripple-cli-").FullName;
         try
         {
             File.WriteAllText(Path.Combine(dir, "Score.cs"), "int Score = 0;");
             File.WriteAllText(Path.Combine(dir, "on Written DeltaTime.cs"), "void On(Written<float> DeltaTime) { Score += (int)Time; }");
-            var output = new StringWriter();
+            StringWriter output = new StringWriter();
             Assert.Equal(0, await CliApp.RunAsync(["check", dir], output, output));
             Assert.Contains("0 error(s)", output.ToString());
 
             output = new StringWriter();
             Assert.Equal(0, await CliApp.RunAsync(["graph", dir, "--json"], output, output));
-            using var doc = JsonDocument.Parse(output.ToString());
+            using JsonDocument doc = JsonDocument.Parse(output.ToString());
             Assert.Equal(4, doc.RootElement.GetProperty("nodes").GetArrayLength()); // Score, Time, DeltaTime, the reaction
 
             File.WriteAllText(Path.Combine(dir, "on KeyB.cs"), "void On(bool KeyB) { Nope(); }");

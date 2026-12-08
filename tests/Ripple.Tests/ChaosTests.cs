@@ -50,7 +50,7 @@ public class ChaosTests
             "string wave" => ["wave"],
             _ => [1, 2.5f, "x", true],
         };
-        var all = keys.Concat(Enumerable.Repeat(default(ChaosKey), 4 - keys.Length)).ToArray();
+        ChaosKey[] all = keys.Concat(Enumerable.Repeat(default(ChaosKey), 4 - keys.Length)).ToArray();
         Assert.Equal(expected, ChaosHash.Hash(all[0], all[1], all[2], all[3]));
         Assert.Equal((expected >> 40) / (float)(1 << 24), ChaosHash.Unit(all[0], all[1], all[2], all[3]));
     }
@@ -67,7 +67,7 @@ public class ChaosTests
     [Fact]
     public void ChaosBuiltinsRunInListenersAndHelpers()
     {
-        using var rt = Run.Start("float A = 0;", "float B = 0;", "Vector2 D = Vector2.Zero;",
+        using RippleRuntime rt = Run.Start("float A = 0;", "float B = 0;", "Vector2 D = Vector2.Zero;",
             "float Spread(int i) => ChaosRange(-1, 1, i, 7);",
             "void On(Written<float> DeltaTime) { A = Chaos(1, default); B = Spread(3); D = ChaosDirection(\"dir\", 2); }");
         rt.Frame();
@@ -83,8 +83,8 @@ public class ChaosTests
     [InlineData("void On(Written<float> DeltaTime) { foreach ((Entity e, Vector2 p) in Position) X = RandomRange(0, 1); }")]
     public void RandomBuiltinsAreRP023(string listener)
     {
-        var a = Fixture.Analyze("float X = 0;", "Component<Vector2> Position;", listener);
-        var d = a.AssertDiagnostic(Codes.Randomness, "on Written DeltaTime");
+        ProgramAnalysis a = Fixture.Analyze("float X = 0;", "Component<Vector2> Position;", listener);
+        RippleDiagnostic d = a.AssertDiagnostic(Codes.Randomness, "on Written DeltaTime");
         Assert.True(d.IsError);
         Assert.Contains("Chaos", d.Message);
         Assert.DoesNotContain(a.Diagnostics, x => x.Code == Codes.CompileError); // declared, so no unexplained CS0103
@@ -93,7 +93,7 @@ public class ChaosTests
     [Fact]
     public void ChaosNamesAndRunSeedAreReserved()
     {
-        foreach (var name in new[] { "Chaos", "ChaosRange", "ChaosDirection", "ChaosKey", "RunSeed", "RandomFloat", "RandomRange" })
+        foreach (string? name in new[] { "Chaos", "ChaosRange", "ChaosDirection", "ChaosKey", "RunSeed", "RandomFloat", "RandomRange" })
             Assert.True(BuiltinNames.IsReserved(name), name);
     }
 
@@ -107,13 +107,13 @@ public class ChaosTests
     [InlineData("void On(Written<float> DeltaTime) { foreach (string n in Sorted) Count += n.Length; }", false)]
     public void HashOrderedIterationOfUnstableKeysIsRP024(string listener, bool expected)
     {
-        var a = Fixture.Analyze("int Count = 0;", "ImmutableHashSet<string> Names = ImmutableHashSet<string>.Empty;",
+        ProgramAnalysis a = Fixture.Analyze("int Count = 0;", "ImmutableHashSet<string> Names = ImmutableHashSet<string>.Empty;",
             "ImmutableDictionary<string, int> Lookup = ImmutableDictionary<string, int>.Empty;",
             "ImmutableHashSet<int> Ids = ImmutableHashSet<int>.Empty;", "record Tag(int Id, string Label);",
             "ImmutableHashSet<Tag> Tagged = ImmutableHashSet<Tag>.Empty;",
             "ImmutableSortedSet<string> Sorted = ImmutableSortedSet<string>.Empty;", listener);
         a.AssertNoErrors();
-        var warning = a.Diagnostics.FirstOrDefault(d => d.Code == Codes.UnstableOrder);
+        RippleDiagnostic? warning = a.Diagnostics.FirstOrDefault(d => d.Code == Codes.UnstableOrder);
         Assert.Equal(expected, warning is not null);
         if (warning is not null)
         {
@@ -125,11 +125,11 @@ public class ChaosTests
     [Fact]
     public void RunSeedIsConstantAcrossFramesAndReloads()
     {
-        using var demo = new DemoCopy();
+        using DemoCopy demo = new DemoCopy();
         demo.Write("Seen", "long Seen = 0;");
         demo.Write("on RunSeed", "void On(long RunSeed) { Seen = RunSeed; }");
-        using var host = ProgramHost.Load(demo.Directory, new RuntimeOptions { RunSeed = 1234, ThrowOnListenerError = true });
-        var rt = host.Runtime;
+        using ProgramHost host = ProgramHost.Load(demo.Directory, new RuntimeOptions { RunSeed = 1234, ThrowOnListenerError = true });
+        RippleRuntime rt = host.Runtime;
         rt.Frames(3);
         Assert.Equal(1234L, rt.GetGlobal<long>("Seen"));
         Assert.Equal(1234L, rt.RunSeed);
@@ -146,11 +146,11 @@ public class ChaosTests
     [Fact]
     public async Task RunSeedComesFromTheCommandLine()
     {
-        var dump = Path.Combine(Path.GetTempPath(), $"ripple-seed-{System.Diagnostics.Process.GetCurrentProcess().Id}-{Environment.TickCount64}.json");
+        string dump = Path.Combine(Path.GetTempPath(), $"ripple-seed-{System.Diagnostics.Process.GetCurrentProcess().Id}-{Environment.TickCount64}.json");
         try
         {
-            var output = new StringWriter();
-            var code = await CliApp.RunAsync(["run", Demo.Directory, "--headless", "--frames", "3", "--run-seed", "-42", "--dump-state", dump], output, output);
+            StringWriter output = new StringWriter();
+            int code = await CliApp.RunAsync(["run", Demo.Directory, "--headless", "--frames", "3", "--run-seed", "-42", "--dump-state", dump], output, output);
             Assert.True(code == 0, output.ToString());
             Assert.Contains("\"runSeed\": -42", File.ReadAllText(dump));
 
@@ -158,7 +158,7 @@ public class ChaosTests
             Assert.Equal(0, code);
             Assert.Contains("\"runSeed\": 0", File.ReadAllText(dump)); // headless runs default to 0
 
-            var removed = new StringWriter();
+            StringWriter removed = new StringWriter();
             Assert.Equal(2, await CliApp.RunAsync(["run", Demo.Directory, "--headless", "--seed", "3"], removed, removed));
             Assert.Contains("--run-seed", removed.ToString());
         }
@@ -171,7 +171,7 @@ public class ChaosTests
     [Fact]
     public void TheDemoUsesChaosAndEachRunSeedGivesItsOwnWaves()
     {
-        var a = Demo.Analyze();
+        ProgramAnalysis a = Demo.Analyze();
         a.AssertNoErrors();
         Assert.True(a.HasEdge("RunSeed", "StartWave", EdgeKinds.Read));
         Assert.True(a.HasEdge("RoundStart", "StartWave", EdgeKinds.Read));
@@ -179,7 +179,7 @@ public class ChaosTests
 
         static List<Vector2> FirstWave(long seed)
         {
-            using var rt = Demo.Start(seed);
+            using RippleRuntime rt = Demo.Start(seed);
             rt.Frames(2);
             return rt.EntitiesWith("AsteroidSize").Select(rt.PositionOf).ToList();
         }

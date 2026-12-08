@@ -41,8 +41,8 @@ internal static class LanguageRoutes
                     return Results.NotFound(new { error = $"No fragment '{body.Fragment}'." });
             }
 
-            var request = new LangRequest(body.Fragment ?? "", body.Text ?? "", body.Version, Math.Max(1, body.Line), Math.Max(1, body.Column));
-            var ct = http.RequestAborted;
+            LangRequest request = new LangRequest(body.Fragment ?? "", body.Text ?? "", body.Version, Math.Max(1, body.Line), Math.Max(1, body.Column));
+            CancellationToken ct = http.RequestAborted;
             try
             {
                 object? result = route switch
@@ -63,7 +63,7 @@ internal static class LanguageRoutes
                     _ => null,
                 };
                 if (result is null) return Results.NotFound(new { error = $"No language route '{route}'." });
-                var node = JsonSerializer.SerializeToNode(result, Json)!.AsObject();
+                JsonObject node = JsonSerializer.SerializeToNode(result, Json)!.AsObject();
                 node["version"] = body.Version;
                 node["programVersion"] = host.Version;
                 return Results.Json(node);
@@ -100,16 +100,16 @@ internal static class LanguageRoutes
     /// <summary>A rename preview, or with <c>apply</c> the rename itself: the buffer and every changed fragment written, files renamed, one reload.</summary>
     private static async Task<object> Rename(ProgramHost host, LanguageService service, LangRequest request, Body body, CancellationToken ct)
     {
-        var rename = await service.RenameAsync(request, body.NewName ?? "", ct);
+        RenameResult rename = await service.RenameAsync(request, body.NewName ?? "", ct);
         if (rename.Error is not null) return new { error = rename.Error };
         var preview = new { edits = rename.Edits, fileRenames = rename.FileRenames };
         if (!body.Apply) return preview;
 
-        var ops = ProgramEdits.FromRename(rename).ToList();
+        List<FileOp> ops = ProgramEdits.FromRename(rename).ToList();
         if (!rename.NewTexts.ContainsKey(request.Fragment))
             ops.Add(new FileOp(FileOp.Write, request.Fragment, request.Text)); // the unsaved buffer is saved with the rename
-        var reload = ProgramEdits.Apply(host, ops, rename.StateRenames);
-        var open = rename.FileRenames.FirstOrDefault(r => r.From == request.Fragment)?.To ?? request.Fragment;
+        ReloadResult reload = ProgramEdits.Apply(host, ops, rename.StateRenames);
+        string open = rename.FileRenames.FirstOrDefault(r => r.From == request.Fragment)?.To ?? request.Fragment;
         return new
         {
             edits = rename.Edits, fileRenames = rename.FileRenames,
@@ -121,16 +121,16 @@ internal static class LanguageRoutes
     /// <summary>A code action: edits for the client to apply, or file operations carried out here followed by one reload.</summary>
     private static async Task<object> ApplyAction(ProgramHost host, LanguageService service, LangRequest request, Body body, CancellationToken ct)
     {
-        var result = await service.ApplyCodeActionAsync(request, body.Range ?? Whole(request), body.Id ?? "", body.Argument, ct);
+        CodeActionResult result = await service.ApplyCodeActionAsync(request, body.Range ?? Whole(request), body.Id ?? "", body.Argument, ct);
         if (result.Error is not null) return new { error = result.Error };
         if (!result.Reload) return new { edits = result.Edits, fileOps = result.FileOps, command = result.Command };
 
-        var reload = ProgramEdits.Apply(host, result.FileOps, result.StateRenames);
+        ReloadResult reload = ProgramEdits.Apply(host, result.FileOps, result.StateRenames);
         // The open fragment may have moved (a file rename) or been rewritten: tell the client what to show.
-        var open = File.Exists(Path.Combine(host.Directory, request.Fragment + ".cs"))
+        string open = File.Exists(Path.Combine(host.Directory, request.Fragment + ".cs"))
             ? request.Fragment
             : result.FileOps.FirstOrDefault(o => o.Op == FileOp.Write && o.Text == request.Text)?.Fragment ?? request.Fragment;
-        var path = Path.Combine(host.Directory, open + ".cs");
+        string path = Path.Combine(host.Directory, open + ".cs");
         return new
         {
             edits = result.Edits, fileOps = result.FileOps, command = result.Command,

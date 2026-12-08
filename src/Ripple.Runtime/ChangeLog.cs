@@ -19,7 +19,7 @@ public sealed class ChangeLog
 
     internal void Add(string variable, Change change)
     {
-        if (!_changes.TryGetValue(variable, out var list)) _changes[variable] = list = [];
+        if (!_changes.TryGetValue(variable, out List<Change>? list)) _changes[variable] = list = [];
         list.Add(change);
         if (list.Count > PerVariable * 2) list.RemoveRange(0, list.Count - PerVariable);
     }
@@ -30,9 +30,9 @@ public sealed class ChangeLog
     internal void TruncateAfter(long frame)
     {
         if (Head <= frame) return;
-        foreach (var list in _changes.Values)
+        foreach (List<Change> list in _changes.Values)
         {
-            var keep = list.Count;
+            int keep = list.Count;
             while (keep > 0 && list[keep - 1].Frame > frame) keep--;
             if (keep < list.Count) list.RemoveRange(keep, list.Count - keep);
         }
@@ -45,11 +45,11 @@ public sealed class ChangeLog
     /// </summary>
     public IReadOnlyList<Change> Of(string variable, int? entity = null, int limit = 200, long? before = null)
     {
-        if (!_changes.TryGetValue(variable, out var list)) return [];
-        var picked = new List<Change>();
-        for (var i = list.Count - 1; i >= 0 && picked.Count < limit; i--)
+        if (!_changes.TryGetValue(variable, out List<Change>? list)) return [];
+        List<Change> picked = new List<Change>();
+        for (int i = list.Count - 1; i >= 0 && picked.Count < limit; i--)
         {
-            var c = list[i];
+            Change c = list[i];
             if (entity is int e && c.Entity != e) continue;
             if (before is long b && c.Frame > b) continue;
             picked.Add(c);
@@ -59,7 +59,7 @@ public sealed class ChangeLog
     }
 
     /// <summary>The oldest frame still covered for a variable (-1: no changes recorded).</summary>
-    public long OldestFrame(string variable) => _changes.TryGetValue(variable, out var list) && list.Count > 0 ? list[Math.Max(0, list.Count - PerVariable)].Frame : -1;
+    public long OldestFrame(string variable) => _changes.TryGetValue(variable, out List<Change>? list) && list.Count > 0 ? list[Math.Max(0, list.Count - PerVariable)].Frame : -1;
 
     internal void Clear()
     {

@@ -37,7 +37,7 @@ internal sealed class SortedCollectionFix : ICodeFix
         if (id != Id) return Task.FromResult<CodeActionResult?>(null);
         if (Plan(c) is not { } plan) return Task.FromResult<CodeActionResult?>(CodeActionResult.Fail("There is no hash-ordered iteration to fix here any more."));
         if (plan.Fragment == c.Fragment) return Task.FromResult<CodeActionResult?>(c.Edit(plan.Edits));
-        var ops = new List<FileOp>
+        List<FileOp> ops = new List<FileOp>
         {
             new(FileOp.Write, plan.Fragment, FixContext.Apply(c.TextOf(plan.Fragment), plan.Edits)),
             new(FileOp.Write, c.Fragment, c.Text), // the open buffer goes with it, so the reload sees what the editor shows
@@ -49,24 +49,24 @@ internal sealed class SortedCollectionFix : ICodeFix
 
     private static FixPlan? Plan(FixContext c)
     {
-        foreach (var d in c.Diagnostics.Where(d => d.Code == Codes.UnstableOrder && d.Line > 0))
+        foreach (RippleDiagnostic? d in c.Diagnostics.Where(d => d.Code == Codes.UnstableOrder && d.Line > 0))
         {
-            var token = c.Root.FindToken(c.OffsetOf(d.Line, d.Column) + LanguageService.Prefix);
-            var source = token.Parent?.AncestorsAndSelf().OfType<ExpressionSyntax>().LastOrDefault(e => e.SpanStart == token.SpanStart);
+            SyntaxToken token = c.Root.FindToken(c.OffsetOf(d.Line, d.Column) + LanguageService.Prefix);
+            ExpressionSyntax? source = token.Parent?.AncestorsAndSelf().OfType<ExpressionSyntax>().LastOrDefault(e => e.SpanStart == token.SpanStart);
             if (source is null || HashOrder.Iterated(HashOrder.Describe(c.Model, source)) is not { } iteration) continue;
             if (!HashOrder.IsComparable(iteration.Key)) continue;
-            var names = iteration.Collection == "ImmutableHashSet" ? SetNames : DictionaryNames;
+            IReadOnlyDictionary<string, string> names = iteration.Collection == "ImmutableHashSet" ? SetNames : DictionaryNames;
 
             // Where the iterated value is declared: a local or parameter in this fragment, or a global in its own fragment.
-            var root = source is MemberAccessExpressionSyntax { Name.Identifier.Text: "Keys" or "Values" } access ? access.Expression : source;
-            var symbol = c.Model.GetSymbolInfo(root).Symbol;
-            if (symbol is IFieldSymbol field && c.Analysis.Variables.TryGetValue(field.Name, out var variable) && variable.Fragment is { } fragment)
+            ExpressionSyntax root = source is MemberAccessExpressionSyntax { Name.Identifier.Text: "Keys" or "Values" } access ? access.Expression : source;
+            ISymbol? symbol = c.Model.GetSymbolInfo(root).Symbol;
+            if (symbol is IFieldSymbol field && c.Analysis.Variables.TryGetValue(field.Name, out VariableDecl? variable) && variable.Fragment is { } fragment)
             {
-                var text = c.TextOf(fragment);
-                var tree = CSharpSyntaxTree.ParseText(text);
+                string text = c.TextOf(fragment);
+                SyntaxTree tree = CSharpSyntaxTree.ParseText(text);
                 return new FixPlan(iteration.Sorted, fragment, Renames(tree.GetRoot(), names, 0));
             }
-            var scope = symbol is ILocalSymbol or IParameterSymbol
+            SyntaxNode scope = symbol is ILocalSymbol or IParameterSymbol
                 ? source.Ancestors().OfType<MemberDeclarationSyntax>().LastOrDefault(m => m.Parent is ClassDeclarationSyntax) ?? (SyntaxNode)c.Root
                 : c.Root;
             return new FixPlan(iteration.Sorted, c.Fragment, Renames(scope, names, LanguageService.Prefix));

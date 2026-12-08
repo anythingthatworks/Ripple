@@ -92,7 +92,7 @@ public sealed class DrawList : IEquatable<DrawList>, IReadOnlyList<DrawCommand>
     /// <summary>Draws every command in order.</summary>
     public void Render(IDrawing surface)
     {
-        foreach (var command in _commands) command.Render(surface);
+        foreach (DrawCommand command in _commands) command.Render(surface);
     }
 
     public IEnumerator<DrawCommand> GetEnumerator() => _commands.GetEnumerator();

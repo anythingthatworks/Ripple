@@ -36,8 +36,8 @@ public static class ApiRules
     {
         if (symbol is INamespaceSymbol ns)
         {
-            var name = ns.ToDisplayString();
-            foreach (var banned in BannedNamespaces)
+            string name = ns.ToDisplayString();
+            foreach (string banned in BannedNamespaces)
                 if (name == banned || name.StartsWith(banned + ".", StringComparison.Ordinal))
                     return $"'{name}' is not allowed: Ripple programs may not use I/O, networking, threads, reflection, or interop.";
             return null;
@@ -55,10 +55,10 @@ public static class ApiRules
                 ? "'Guid.NewGuid()' is not allowed: it differs in every run. Use Chaos(keys) for reproducible variety, or RunSeed for a value that differs between runs."
                 : $"'{owner.Name}.{method.Name}' is not allowed in Ripple programs.";
 
-        var type = symbol as ITypeSymbol ?? symbol.ContainingType;
+        ITypeSymbol? type = symbol as ITypeSymbol ?? symbol.ContainingType;
         while (type is not null)
         {
-            var full = TypeName(type);
+            string full = TypeName(type);
             if (BannedTypes.Contains(full))
             {
                 return full switch
@@ -70,8 +70,8 @@ public static class ApiRules
                     _ => $"'{full}' is not allowed in Ripple programs.",
                 };
             }
-            var containing = type.ContainingNamespace?.ToDisplayString() ?? "";
-            foreach (var banned in BannedNamespaces)
+            string containing = type.ContainingNamespace?.ToDisplayString() ?? "";
+            foreach (string banned in BannedNamespaces)
                 if (containing == banned || containing.StartsWith(banned + ".", StringComparison.Ordinal))
                     return $"'{full}' ({banned}) is not allowed: Ripple programs may not use I/O, networking, threads, reflection, or interop.";
             type = type.ContainingType;
@@ -126,7 +126,7 @@ public static class HashOrder
     /// </summary>
     public static Iteration? Iterated(ExpressionSyntaxInfo source)
     {
-        var type = source.Type;
+        ITypeSymbol? type = source.Type;
         if (source.MemberName is "Keys" or "Values" && source.ReceiverType is { } receiver) type = receiver;
         if (type is not INamedTypeSymbol { IsGenericType: true } named || named.ContainingNamespace?.ToDisplayString() != "System.Collections.Immutable")
             return null;
@@ -161,14 +161,14 @@ public static class HashOrder
             return WhyUnstable(nullable.TypeArguments[0], seen);
         if (type is INamedTypeSymbol { IsTupleType: true })
             return "tuples hash through System.HashCode, which is seeded differently in each process";
-        var ns = type.ContainingNamespace?.ToDisplayString() ?? "";
+        string ns = type.ContainingNamespace?.ToDisplayString() ?? "";
         if (ns == "System.Numerics")
             return $"{type.Name} hashes through System.HashCode, which is seeded differently in each process";
         // Records, structs and record structs (the program's own and the built-ins such as Entity and Color) hash their
         // fields with fixed arithmetic, so they are as stable as their fields.
         if (type.IsRecord || type.TypeKind == TypeKind.Struct)
         {
-            foreach (var field in type.GetMembers().OfType<IFieldSymbol>().Where(f => !f.IsStatic && !f.IsConst))
+            foreach (IFieldSymbol? field in type.GetMembers().OfType<IFieldSymbol>().Where(f => !f.IsStatic && !f.IsConst))
                 if (WhyUnstable(field.Type, seen) is { } inner)
                     return $"{type.Name} contains {(field.IsImplicitlyDeclared ? field.AssociatedSymbol?.Name ?? field.Name : field.Name)}, and {inner}";
             return null;

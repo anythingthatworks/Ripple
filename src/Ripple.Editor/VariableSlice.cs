@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 using Ripple.Core;
 
 namespace Ripple.Editor;
@@ -21,41 +22,41 @@ internal static class VariableSlice
 
     public static Result? Build(ProgramAnalysis analysis, string variable)
     {
-        if (!analysis.Variables.TryGetValue(variable, out var decl)) return null;
-        var sections = new List<Section>();
-        var edges = analysis.Graph.Edges;
+        if (!analysis.Variables.TryGetValue(variable, out VariableDecl? decl)) return null;
+        List<Section> sections = new List<Section>();
+        IReadOnlyList<GraphEdge> edges = analysis.Graph.Edges;
 
         // Writes to other variables, by fragment and line: a kept line that also writes something else is shared.
-        var otherWrites = edges.Where(e => e.To != variable && e.Kind is EdgeKinds.Write or EdgeKinds.SpawnInit)
+        Dictionary<(string Fragment, int Line), List<string>> otherWrites = edges.Where(e => e.To != variable && e.Kind is EdgeKinds.Write or EdgeKinds.SpawnInit)
             .SelectMany(e => e.Locations.Select(l => (l.Fragment, l.Line, e.To)))
             .GroupBy(x => (x.Fragment, x.Line))
             .ToDictionary(g => g.Key, g => g.Select(x => x.To).Distinct().Order(StringComparer.Ordinal).ToList());
 
         // Where it is declared (its type and starting value) and, for a definition, every part that defines it.
-        var definition = analysis.Definitions.GetValueOrDefault(variable);
-        var defined = definition?.Parts.Select(p => p.Fragment).ToHashSet() ?? [];
+        DefinitionDecl? definition = analysis.Definitions.GetValueOrDefault(variable);
+        HashSet<string> defined = definition?.Parts.Select(p => p.Fragment).ToHashSet() ?? [];
         if (decl.Fragment is { } home && !defined.Contains(home) && analysis.Trees.ContainsKey(home))
             sections.Add(new Section(home, "declaration", [], [[1, 1_000_000]], [], []));
-        foreach (var part in definition?.Parts ?? [])
+        foreach (DefinitionPart part in definition?.Parts ?? [])
         {
-            if (!analysis.Trees.TryGetValue(part.Fragment, out var tree)) continue;
-            var span = Lines(tree, part.Syntax);
+            if (!analysis.Trees.TryGetValue(part.Fragment, out SyntaxTree? tree)) continue;
+            (int Start, int End) span = Lines(tree, part.Syntax);
             sections.Add(new Section(part.Fragment, "definition", [variable], [[span.Start, span.End]], [], []));
         }
 
         // Every write, grouped by the fragment it is in (a reaction's own, or a helper's it calls).
-        var writes = edges.Where(e => e.To == variable && e.Kind is EdgeKinds.Write or EdgeKinds.SpawnInit)
+        IOrderedEnumerable<IGrouping<string, (SourceLocation Location, GraphEdge Edge)>> writes = edges.Where(e => e.To == variable && e.Kind is EdgeKinds.Write or EdgeKinds.SpawnInit)
             .SelectMany(e => e.Locations.Select(l => (Location: l, Edge: e)))
             .GroupBy(x => x.Location.Fragment)
             .OrderBy(g => g.Key, StringComparer.Ordinal);
-        foreach (var group in writes)
+        foreach (IGrouping<string, (SourceLocation Location, GraphEdge Edge)>? group in writes)
         {
-            if (!analysis.Trees.TryGetValue(group.Key, out var tree)) continue;
-            var keep = new SortedSet<int>();
-            var slicer = new Slicer(tree, keep);
-            foreach (var (location, _) in group) slicer.KeepWrite(location.Line);
+            if (!analysis.Trees.TryGetValue(group.Key, out SyntaxTree? tree)) continue;
+            SortedSet<int> keep = new SortedSet<int>();
+            Slicer slicer = new Slicer(tree, keep);
+            foreach ((SourceLocation? location, GraphEdge _) in group) slicer.KeepWrite(location.Line);
             slicer.KeepSources();
-            var shared = keep.Where(l => otherWrites.ContainsKey((group.Key, l)))
+            List<Shared> shared = keep.Where(l => otherWrites.ContainsKey((group.Key, l)))
                 .Select(l => new Shared(l, otherWrites[(group.Key, l)])).ToList();
             sections.Add(new Section(group.Key, "writes",
                 group.Select(x => x.Edge.From).Distinct().Order(StringComparer.Ordinal).ToList(),
@@ -68,14 +69,14 @@ internal static class VariableSlice
 
     private static (int Start, int End) Lines(SyntaxTree tree, SyntaxNode node)
     {
-        var span = tree.GetMappedLineSpan(node.Span);
+        FileLinePositionSpan span = tree.GetMappedLineSpan(node.Span);
         return (span.StartLinePosition.Line + 1, span.EndLinePosition.Line + 1);
     }
 
     private static List<int[]> Ranges(SortedSet<int> lines)
     {
-        var ranges = new List<int[]>();
-        foreach (var line in lines)
+        List<int[]> ranges = new List<int[]>();
+        foreach (int line in lines)
         {
             if (ranges.Count > 0 && ranges[^1][1] == line - 1) ranges[^1][1] = line;
             else ranges.Add([line, line]);
@@ -101,28 +102,28 @@ internal static class VariableSlice
 
         private void KeepLines(int from, int to)
         {
-            for (var l = from; l <= to; l++) if (l >= 1) keep.Add(l);
+            for (int l = from; l <= to; l++) if (l >= 1) keep.Add(l);
         }
 
         public void KeepWrite(int line)
         {
             _lastWrite = Math.Max(_lastWrite, line);
-            var lines = tree.GetText().Lines;
-            var index = line - 1 + _offset;
+            TextLineCollection lines = tree.GetText().Lines;
+            int index = line - 1 + _offset;
             if (index < 0 || index >= lines.Count) return;
-            var text = lines[index];
-            var token = _root.FindToken(text.Start);
+            TextLine text = lines[index];
+            SyntaxToken token = _root.FindToken(text.Start);
             while (token.Span.End <= text.Start && token != default) token = token.GetNextToken();
             if (token == default || token.SpanStart > text.End)
             {
                 KeepLines(line, line);
                 return;
             }
-            var statement = token.Parent?.AncestorsAndSelf().FirstOrDefault(n => n is StatementSyntax and not BlockSyntax);
+            SyntaxNode? statement = token.Parent?.AncestorsAndSelf().FirstOrDefault(n => n is StatementSyntax and not BlockSyntax);
             if (statement is null)
             {
                 // Not in a body: a field initializer, an expression-bodied member. The member is the write.
-                var member = token.Parent?.AncestorsAndSelf().OfType<MemberDeclarationSyntax>().FirstOrDefault();
+                MemberDeclarationSyntax? member = token.Parent?.AncestorsAndSelf().OfType<MemberDeclarationSyntax>().FirstOrDefault();
                 if (member is not null) KeepLines(LineOf(member), EndLineOf(member));
                 else KeepLines(line, line);
                 return;
@@ -142,7 +143,7 @@ internal static class VariableSlice
             }
             else KeepLines(LineOf(statement), EndLineOf(statement));
 
-            foreach (var parent in statement.Ancestors())
+            foreach (SyntaxNode parent in statement.Ancestors())
             {
                 if (parent is MemberDeclarationSyntax member)
                 {
@@ -160,13 +161,13 @@ internal static class VariableSlice
                 else if (parent is ElseClauseSyntax)
                     KeepLines(LineOf(parent), LineOf(parent));
                 else if (parent is SwitchSectionSyntax section)
-                    foreach (var label in section.Labels) KeepLines(LineOf(label), EndLineOf(label));
+                    foreach (SwitchLabelSyntax label in section.Labels) KeepLines(LineOf(label), EndLineOf(label));
                 else if (parent is StatementSyntax)
                     KeepHeader(parent);
                 else if (parent is LambdaExpressionSyntax or AnonymousMethodExpressionSyntax)
                 {
                     // A statement inside a lambda: the statement holding the lambda is the context.
-                    var outer = parent.Ancestors().FirstOrDefault(n => n is StatementSyntax and not BlockSyntax);
+                    SyntaxNode? outer = parent.Ancestors().FirstOrDefault(n => n is StatementSyntax and not BlockSyntax);
                     if (outer is not null) KeepLines(LineOf(outer), LineOf(parent));
                 }
             }
@@ -180,7 +181,7 @@ internal static class VariableSlice
         /// <summary>The lines from a node's start up to (and including) the token before its body.</summary>
         private void KeepHeader(SyntaxNode node)
         {
-            var start = LineOf(node);
+            int start = LineOf(node);
             SyntaxToken? last = node switch
             {
                 SwitchStatementSyntax s => s.OpenBraceToken,
@@ -190,7 +191,7 @@ internal static class VariableSlice
                 BaseMethodDeclarationSyntax { ExpressionBody: { } } m => m.GetLastToken(),
                 _ => node.ChildNodes().FirstOrDefault(n => n is StatementSyntax) is { } body ? body.GetFirstToken().GetPreviousToken() : null,
             };
-            var end = last is { } t2 && t2 != default ? LineOf(t2) : start;
+            int end = last is { } t2 && t2 != default ? LineOf(t2) : start;
             if (node is BaseMethodDeclarationSyntax { Body: null, ExpressionBody: null }) end = EndLineOf(node);
             KeepLines(start, Math.Max(start, end));
             if (node is DoStatementSyntax doStatement) KeepLines(LineOf(doStatement.WhileKeyword), EndLineOf(doStatement));
@@ -202,17 +203,17 @@ internal static class VariableSlice
         /// </summary>
         public void KeepSources()
         {
-            foreach (var member in _members)
+            foreach (MemberDeclarationSyntax member in _members)
             {
-                var locals = LocalNames(member);
+                HashSet<string> locals = LocalNames(member);
                 if (locals.Count == 0) continue;
-                var candidates = member.DescendantNodes().Where(n => n is StatementSyntax and not BlockSyntax && !HasBody(n)).ToList();
-                for (var changed = true; changed;)
+                List<SyntaxNode> candidates = member.DescendantNodes().Where(n => n is StatementSyntax and not BlockSyntax && !HasBody(n)).ToList();
+                for (bool changed = true; changed;)
                 {
                     changed = false;
-                    var used = UsedNames(member, locals);
-                    var lastKept = _lastWrite;
-                    foreach (var statement in candidates)
+                    HashSet<string> used = UsedNames(member, locals);
+                    int lastKept = _lastWrite;
+                    foreach (SyntaxNode? statement in candidates)
                     {
                         if (_kept.Contains(statement) || LineOf(statement) > lastKept) continue;
                         if (!Assigns(statement).Any(used.Contains)) continue;
@@ -221,7 +222,7 @@ internal static class VariableSlice
                     }
                     // Guards: an early return, continue or break before the write, in a block the write is in, decides
                     // whether it happens.
-                    foreach (var guard in member.DescendantNodes().OfType<IfStatementSyntax>())
+                    foreach (IfStatementSyntax guard in member.DescendantNodes().OfType<IfStatementSyntax>())
                     {
                         if (_kept.Contains(guard) || guard.Else is not null || LineOf(guard) > lastKept || !IsJump(guard.Statement)) continue;
                         if (guard.Parent is not BlockSyntax block || !keep.Contains(LineOf(block.CloseBraceToken))) continue;
@@ -234,8 +235,8 @@ internal static class VariableSlice
 
         private static HashSet<string> LocalNames(MemberDeclarationSyntax member)
         {
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var n in member.DescendantNodes())
+            HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (SyntaxNode n in member.DescendantNodes())
             {
                 switch (n)
                 {
@@ -250,8 +251,8 @@ internal static class VariableSlice
         /// <summary>The local names read on the kept lines of a member.</summary>
         private HashSet<string> UsedNames(MemberDeclarationSyntax member, HashSet<string> locals)
         {
-            var used = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var id in member.DescendantNodes().OfType<IdentifierNameSyntax>())
+            HashSet<string> used = new HashSet<string>(StringComparer.Ordinal);
+            foreach (IdentifierNameSyntax id in member.DescendantNodes().OfType<IdentifierNameSyntax>())
                 if (locals.Contains(id.Identifier.ValueText) && keep.Contains(LineOf(id))) used.Add(id.Identifier.ValueText);
             return used;
         }
@@ -262,14 +263,14 @@ internal static class VariableSlice
         /// <summary>The local names a statement declares or assigns.</summary>
         private static IEnumerable<string> Assigns(SyntaxNode statement)
         {
-            foreach (var n in statement.DescendantNodesAndSelf(d => d is not (LambdaExpressionSyntax or AnonymousMethodExpressionSyntax)))
+            foreach (SyntaxNode n in statement.DescendantNodesAndSelf(d => d is not (LambdaExpressionSyntax or AnonymousMethodExpressionSyntax)))
             {
                 switch (n)
                 {
                     case VariableDeclaratorSyntax v: yield return v.Identifier.ValueText; break;
                     case SingleVariableDesignationSyntax d: yield return d.Identifier.ValueText; break;
                     case AssignmentExpressionSyntax { Left: TupleExpressionSyntax tuple }:
-                        foreach (var argument in tuple.Arguments)
+                        foreach (ArgumentSyntax argument in tuple.Arguments)
                             if (Root(argument.Expression) is { } t) yield return t;
                         break;
                     case AssignmentExpressionSyntax { Left: var left }:

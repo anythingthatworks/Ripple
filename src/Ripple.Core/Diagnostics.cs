@@ -10,7 +10,7 @@ public sealed record RippleDiagnostic(Severity Severity, string Code, string Mes
 
     public override string ToString()
     {
-        var where = Fragment is null ? "" : Line > 0 ? $"{Fragment}.cs({Line},{Column}): " : $"{Fragment}.cs: ";
+        string where = Fragment is null ? "" : Line > 0 ? $"{Fragment}.cs({Line},{Column}): " : $"{Fragment}.cs: ";
         return $"{where}{Severity.ToString().ToLowerInvariant()} {Code}: {Message}";
     }
 }

@@ -30,7 +30,7 @@ public sealed class EntityStore : IEntityStatus
 
     public Entity Spawn()
     {
-        var id = NextId++;
+        int id = NextId++;
         _pendingSpawn.Add(id);
         Version++;
         return new Entity(id);
@@ -49,14 +49,14 @@ public sealed class EntityStore : IEntityStatus
 
     public StructuralChanges ApplyStructuralChanges()
     {
-        var destroyed = _pendingDestroy.ToList();
-        foreach (var id in destroyed)
+        List<int> destroyed = _pendingDestroy.ToList();
+        foreach (int id in destroyed)
         {
             _live.Remove(id);
             _pendingSpawn.Remove(id); // spawned and destroyed in the same frame: never becomes live
         }
-        var spawned = _pendingSpawn.ToList();
-        foreach (var id in spawned) _live.Add(id);
+        List<int> spawned = _pendingSpawn.ToList();
+        foreach (int id in spawned) _live.Add(id);
         _pendingSpawn.Clear();
         _pendingDestroy.Clear();
         return new StructuralChanges(spawned, destroyed);
@@ -66,7 +66,7 @@ public sealed class EntityStore : IEntityStatus
 
     public Entity SpawnLiveNow()
     {
-        var id = NextId++;
+        int id = NextId++;
         _live.Add(id);
         Version++;
         return new Entity(id);

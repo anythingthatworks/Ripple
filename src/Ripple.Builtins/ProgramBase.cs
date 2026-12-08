@@ -240,7 +240,7 @@ public abstract class ProgramBase
     /// <param name="d">Another key (optional).</param>
     protected Vector2 ChaosDirection(ChaosKey a, ChaosKey b = default, ChaosKey c = default, ChaosKey d = default)
     {
-        var angle = ChaosHash.Unit(a, b, c, d) * MathF.Tau;
+        float angle = ChaosHash.Unit(a, b, c, d) * MathF.Tau;
         return new Vector2(MathF.Cos(angle), MathF.Sin(angle));
     }
 
@@ -328,7 +328,7 @@ public static class BuiltinNames
 
     private static Dictionary<string, string> BuildInputs()
     {
-        var inputs = new Dictionary<string, string>
+        Dictionary<string, string> inputs = new Dictionary<string, string>
         {
             ["Time"] = "float",
             ["DeltaTime"] = "float",
@@ -338,7 +338,7 @@ public static class BuiltinNames
             ["RunSeed"] = "long",
             ["Started"] = "bool",
         };
-        foreach (var key in Enum.GetValues<Key>())
+        foreach (Key key in Enum.GetValues<Key>())
             if (key != Key.None) inputs["Key" + key] = "bool";
         return inputs;
     }

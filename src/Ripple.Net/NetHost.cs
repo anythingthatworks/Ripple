@@ -65,7 +65,7 @@ public sealed class NetHost : INetEventListener
     /// <summary>Runs until cancelled (or <see cref="NetHostOptions.Frames"/>); returns the number of frames run.</summary>
     public static int Run(RippleRuntime runtime, NetHostOptions options, CancellationToken stop)
     {
-        var host = new NetHost(runtime, options);
+        NetHost host = new NetHost(runtime, options);
         if (!host._net.Start(options.Port)) throw new InvalidOperationException($"Cannot listen on UDP port {options.Port}.");
         options.Log?.WriteLine($"Game server: udp://0.0.0.0:{options.Port}");
         try { return host.Loop(stop); }
@@ -74,9 +74,9 @@ public sealed class NetHost : INetEventListener
 
     private int Loop(CancellationToken stop)
     {
-        var clock = Stopwatch.StartNew();
-        var frames = 0;
-        var ticks = 0;
+        Stopwatch clock = Stopwatch.StartNew();
+        int frames = 0;
+        int ticks = 0;
         while (!stop.IsCancellationRequested && (_options.Frames is null || frames < _options.Frames))
         {
             _options.BeforeFrame?.Invoke();
@@ -85,10 +85,10 @@ public sealed class NetHost : INetEventListener
             // Clients see the frame on screen: live frames every SendEvery, and in the editor's playback, pause, step or
             // seek, every frame the cursor moves to (and when the mode or speed changes). Actions sent while the
             // program is not live are dropped: the past replays its own.
-            var now = (_runtime.Cursor, _runtime.Mode, _runtime.Speed);
-            var live = now.Mode == PlaybackMode.Live;
-            if (!live) foreach (var acts in _pendingActions.Values) acts.Clear();
-            var moved = now.Cursor != _sentClock.Cursor;
+            (long Cursor, PlaybackMode Mode, float Speed) now = (_runtime.Cursor, _runtime.Mode, _runtime.Speed);
+            bool live = now.Mode == PlaybackMode.Live;
+            if (!live) foreach (JsonArray acts in _pendingActions.Values) acts.Clear();
+            bool moved = now.Cursor != _sentClock.Cursor;
             if (_needsAllGlobals.Count > 0 || now.Mode != _sentClock.Mode || now.Speed != _sentClock.Speed
                 || (moved && (!live || frames % _options.SendEvery == 0)))
             {
@@ -96,7 +96,7 @@ public sealed class NetHost : INetEventListener
                 Broadcast();
             }
             ticks++;
-            var due = TimeSpan.FromSeconds(ticks * _runtime.Options.DeltaTime) - clock.Elapsed;
+            TimeSpan due = TimeSpan.FromSeconds(ticks * _runtime.Options.DeltaTime) - clock.Elapsed;
             if (due > TimeSpan.Zero) Thread.Sleep(due);
         }
         return frames;
@@ -106,12 +106,12 @@ public sealed class NetHost : INetEventListener
     private InputState NextInput()
     {
         if (!_hasClientsInput) return InputState.Empty;
-        var list = new JsonArray();
-        foreach (var (id, state) in _clients)
+        JsonArray list = new JsonArray();
+        foreach ((int id, JsonObject? state) in _clients)
         {
-            var client = (JsonObject)state.DeepClone();
+            JsonObject client = (JsonObject)state.DeepClone();
             client["Id"] = id;
-            client["Actions"] = _pendingActions.Remove(id, out var acts) ? acts : new JsonArray();
+            client["Actions"] = _pendingActions.Remove(id, out JsonArray? acts) ? acts : new JsonArray();
             list.Add(client);
         }
         _runtime.SetInputJson(_options.ClientsInput, list.ToJsonString());
@@ -124,49 +124,49 @@ public sealed class NetHost : INetEventListener
     {
         if (_net.ConnectedPeersCount == 0) { _needsAllGlobals.Clear(); return; }
         byte[] tables;
-        var globals = new JsonObject();
-        var all = new JsonObject();
+        JsonObject globals = new JsonObject();
+        JsonObject all = new JsonObject();
         lock (_runtime.Sync)
         {
             // "$clock", first in every globals message: the frame on screen (the editor's cursor), the newest frame, the
             // mode (live, paused, playback, loop) and the time scale, so clients can tell time ran, stood still or jumped
             // before they read the values of that frame
-            var clock = new JsonObject
+            JsonObject clock = new JsonObject
             {
                 ["cursor"] = _runtime.Cursor, ["head"] = _runtime.Head, ["mode"] = _runtime.Mode.ToString().ToLowerInvariant(),
                 ["speed"] = _runtime.Speed, ["deltaTime"] = _runtime.Options.DeltaTime,
             };
             globals["$clock"] = clock;
             all["$clock"] = clock.DeepClone();
-            var t = new JsonObject { ["frame"] = _runtime.FrameCount, ["time"] = _runtime.Time, ["clock"] = clock.DeepClone() };
-            var tablesNode = new JsonObject();
-            foreach (var (name, slot) in _runtime.State.Tables)
+            JsonObject t = new JsonObject { ["frame"] = _runtime.FrameCount, ["time"] = _runtime.Time, ["clock"] = clock.DeepClone() };
+            JsonObject tablesNode = new JsonObject();
+            foreach ((string? name, StateStore.TableSlot? slot) in _runtime.State.Tables)
             {
                 if (!_outputs.Contains(name)) continue;
-                var rows = new JsonObject();
-                foreach (var (id, value) in slot.Table.Live) rows[id.ToString()] = StateJson.ToNode(value);
+                JsonObject rows = new JsonObject();
+                foreach ((int id, object? value) in slot.Table.Live) rows[id.ToString()] = StateJson.ToNode(value);
                 tablesNode[name] = rows;
             }
             t["tables"] = tablesNode;
             tables = Encode(NetProtocol.Tables, t);
 
-            foreach (var (name, slot) in _runtime.State.Globals)
+            foreach ((string? name, StateStore.GlobalSlot? slot) in _runtime.State.Globals)
             {
                 if (!_outputs.Contains(name)) continue;
-                var value = slot.Cell.Committed;
-                var changed = !_sentGlobals.TryGetValue(name, out var sent) || !Equals(sent, value);
+                object? value = slot.Cell.Committed;
+                bool changed = !_sentGlobals.TryGetValue(name, out object? sent) || !Equals(sent, value);
                 if (changed || _needsAllGlobals.Count > 0)
                 {
-                    var node = StateJson.ToNode(value);
+                    JsonNode? node = StateJson.ToNode(value);
                     if (changed) { globals[name] = node; _sentGlobals[name] = value; }
                     all[name] = node?.DeepClone();
                 }
             }
         }
 
-        var changedMsg = Encode(NetProtocol.Globals, globals);
-        var allMsg = _needsAllGlobals.Count > 0 ? Encode(NetProtocol.Globals, all) : null;
-        foreach (var peer in _net.ConnectedPeerList)
+        byte[]? changedMsg = Encode(NetProtocol.Globals, globals);
+        byte[]? allMsg = _needsAllGlobals.Count > 0 ? Encode(NetProtocol.Globals, all) : null;
+        foreach (NetPeer? peer in _net.ConnectedPeerList)
         {
             if (allMsg is not null && _needsAllGlobals.Contains(peer.Id)) peer.Send(allMsg, DeliveryMethod.ReliableOrdered);
             else if (changedMsg is not null) peer.Send(changedMsg, DeliveryMethod.ReliableOrdered);
@@ -177,8 +177,8 @@ public sealed class NetHost : INetEventListener
 
     private static byte[] Encode(byte kind, JsonNode node)
     {
-        var json = Encoding.UTF8.GetBytes(node.ToJsonString());
-        var bytes = new byte[json.Length + 1];
+        byte[] json = Encoding.UTF8.GetBytes(node.ToJsonString());
+        byte[] bytes = new byte[json.Length + 1];
         bytes[0] = kind;
         json.CopyTo(bytes, 1);
         return bytes;
@@ -205,11 +205,11 @@ public sealed class NetHost : INetEventListener
 
     public void OnNetworkReceive(NetPeer peer, NetPacketReader reader, byte channel, DeliveryMethod method)
     {
-        var bytes = reader.GetRemainingBytes();
+        byte[] bytes = reader.GetRemainingBytes();
         if (bytes.Length < 1) return;
         try
         {
-            var json = Encoding.UTF8.GetString(bytes, 1, bytes.Length - 1);
+            string json = Encoding.UTF8.GetString(bytes, 1, bytes.Length - 1);
             switch (bytes[0])
             {
                 case NetProtocol.State:
@@ -223,7 +223,7 @@ public sealed class NetHost : INetEventListener
                 case NetProtocol.Action:
                 {
                     if (JsonNode.Parse(json) is not JsonObject a) return;
-                    if (!_pendingActions.TryGetValue(peer.Id, out var list)) _pendingActions[peer.Id] = list = [];
+                    if (!_pendingActions.TryGetValue(peer.Id, out JsonArray? list)) _pendingActions[peer.Id] = list = [];
                     list.Add(a);
                     break;
                 }

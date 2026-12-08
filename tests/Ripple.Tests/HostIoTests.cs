@@ -20,11 +20,11 @@ public class HostIoTests
     [Fact]
     public void InputsAndOutputsAreDeclaredByTheProgram()
     {
-        var a = Analyze("[Input] int Speed = 0;", "[Output] int Double => Speed * 2;", "int Seen = 0;", "void Watch(int Speed) { Seen = Speed; }");
+        ProgramAnalysis a = Analyze("[Input] int Speed = 0;", "[Output] int Double => Speed * 2;", "int Seen = 0;", "void Watch(int Speed) { Seen = Speed; }");
         a.AssertClean();
         Assert.Equal("input", a.Graph.Node("Speed")!.World);
         Assert.Equal("output", a.Graph.Node("Double")!.World);
-        using var rt = Run.Start("[Input] int Speed = 0;", "[Output] int Double => Speed * 2;");
+        using RippleRuntime rt = Run.Start("[Input] int Speed = 0;", "[Output] int Double => Speed * 2;");
         Assert.Equal(["Speed"], rt.Inputs);
         Assert.Equal(["Double"], rt.Outputs);
     }
@@ -32,16 +32,16 @@ public class HostIoTests
     [Fact]
     public void TheProgramCannotWriteAnInput()
     {
-        var a = Analyze("[Input] int Speed = 0;", $"void On({Tick}) {{ Speed = 3; }}");
+        ProgramAnalysis a = Analyze("[Input] int Speed = 0;", $"void On({Tick}) {{ Speed = 3; }}");
         a.AssertDiagnostic(Codes.InputWritten);
     }
 
     [Fact]
     public void AHostInputTriggersReactionsIsRecordedAndEqualValuesAreNotWrites()
     {
-        using var rt = Run.Start("[Input] int Speed = 0;", "int Runs = 0;", "void Watch(Written<int> Speed) { Runs += 1; }");
+        using RippleRuntime rt = Run.Start("[Input] int Speed = 0;", "int Runs = 0;", "void Watch(Written<int> Speed) { Runs += 1; }");
         Step(rt); // the first instant counts every initial value as a write
-        var start = rt.GetGlobal<int>("Runs");
+        int start = rt.GetGlobal<int>("Runs");
         Step(rt, () => rt.SetInput("Speed", 5));
         Step(rt);
         Assert.Equal(start + 1, rt.GetGlobal<int>("Runs"));
@@ -55,7 +55,7 @@ public class HostIoTests
     [Fact]
     public void AHostValueOfTheSameShapeIsConvertedBothWays()
     {
-        using var rt = Run.Start("record Point(int X, string Name);", "[Input] Point In = new(0, \"\");", "[Output] Point Out => new(In.X * 2, In.Name + \"!\");");
+        using RippleRuntime rt = Run.Start("record Point(int X, string Name);", "[Input] Point In = new(0, \"\");", "[Output] Point Out => new(In.X * 2, In.Name + \"!\");");
         Step(rt, () => rt.SetInput("In", new HostPoint(21, "hi")));
         Step(rt);
         Assert.Equal(new HostPoint(42, "hi!"), rt.GetAs<HostPoint>("Out"));
@@ -66,22 +66,22 @@ public class HostIoTests
     {
         // Fresh builds a new array every time it is computed, so it never compares equal to its last value: recomputing it
         // on an unrelated host write would look like a change and run Seen.
-        using var rt = Run.Start("[Input] int Speed = 0;", "int Base = 1;", "ImmutableArray<int> Fresh => ImmutableArray.Create(Base, 2);",
+        using RippleRuntime rt = Run.Start("[Input] int Speed = 0;", "int Base = 1;", "ImmutableArray<int> Fresh => ImmutableArray.Create(Base, 2);",
             "int Changes = 0;", "void Seen(ImmutableArray<int> Fresh) { Changes += 1; }");
         Step(rt);
-        var before = rt.GetGlobal<int>("Changes");
-        for (var i = 1; i <= 5; i++) Step(rt, () => rt.SetInput("Speed", i));
+        int before = rt.GetGlobal<int>("Changes");
+        for (int i = 1; i <= 5; i++) Step(rt, () => rt.SetInput("Speed", i));
         Assert.Equal(before, rt.GetGlobal<int>("Changes"));
     }
 
     [Fact]
     public void RisingRunsOnlyWhenTheVariableBecomesTrue()
     {
-        using var rt = Run.Start("int N = 0;", $"void Count({Tick}) {{ N += 1; }}", "bool Even => N % 2 == 0;",
+        using RippleRuntime rt = Run.Start("int N = 0;", $"void Count({Tick}) {{ N += 1; }}", "bool Even => N % 2 == 0;",
             "int Rises = 0;", "void Up(Rising Even) { Rises += 1; }", "int Flips = 0;", "void Any(bool Even) { Flips += 1; }");
         rt.Frames(10);
-        var rises = rt.GetGlobal<int>("Rises");
-        var flips = rt.GetGlobal<int>("Flips");
+        int rises = rt.GetGlobal<int>("Rises");
+        int flips = rt.GetGlobal<int>("Flips");
         Assert.InRange(rises, 4, 6);
         Assert.InRange(flips, 9, 11); // a change trigger runs on both edges
     }
@@ -99,8 +99,8 @@ public class HostIoTests
     [Fact]
     public void LivePlayPausesOnTheFrameAWatchBecomesTrue()
     {
-        using var rt = Run.Start("int N = 0;", $"void Count({Tick}) {{ N += 1; }}", "[Watch] bool Big => N >= 5;");
-        var ran = 0;
+        using RippleRuntime rt = Run.Start("int N = 0;", $"void Count({Tick}) {{ N += 1; }}", "[Watch] bool Big => N >= 5;");
+        int ran = 0;
         while (!rt.Paused && ran < 50) { if (Step(rt) is not null) ran++; }
         Assert.True(rt.Paused);
         Assert.Equal("Big", rt.LastWatchHit!.Name);
@@ -112,9 +112,9 @@ public class HostIoTests
     [Fact]
     public void AViewIsDrawnOnlyWhenAskedNowOrAtARecordedFrame()
     {
-        using var rt = Run.Start("int N = 0;", "Component<int> Dot;",
+        using RippleRuntime rt = Run.Start("int N = 0;", "Component<int> Dot;",
             $"void Count({Tick}) {{ N += 1; Entity e = Spawn(); Dot[e] = 1; }}", "[View] string Picture => $\"<svg><text>{N}</text></svg>\";"); // the spawns refresh definitions too
-        for (var i = 0; i < 6; i++) Step(rt);
+        for (int i = 0; i < 6; i++) Step(rt);
         Assert.Null(rt.GetGlobal<string>("Picture"));               // never computed while running
         Assert.Empty(rt.Changes.Of("Picture"));                     // and never in the history
         Assert.Equal("<svg><text>6</text></svg>", rt.EvaluateView("Picture"));
@@ -128,15 +128,15 @@ public class HostIoTests
     [Fact]
     public void ReplayingAFrameRecordsItsHelperCallsAndLeavesThePresentAlone()
     {
-        using var rt = Run.Start("int N = 0;", "int Twice(int x) => Add(x, x);", "int Add(int a, int b) { if (a < 0) return 0; return a + b; }",
+        using RippleRuntime rt = Run.Start("int N = 0;", "int Twice(int x) => Add(x, x);", "int Add(int a, int b) { if (a < 0) return 0; return a + b; }",
             "void Log(string s) { }", $"void Step({Tick}) {{ N = Twice(N + 1); Log(\"x\"); }}");
-        for (var i = 0; i < 4; i++) Step(rt);
-        var n = rt.GetGlobal<int>("N");
-        var frame = rt.FrameCount;
-        var rec = rt.RecordCalls(2)!;
+        for (int i = 0; i < 4; i++) Step(rt);
+        int n = rt.GetGlobal<int>("N");
+        long frame = rt.FrameCount;
+        RippleRuntime.CallRecording rec = rt.RecordCalls(2)!;
         Assert.Equal(n, rt.GetGlobal<int>("N"));
         Assert.Equal(frame, rt.FrameCount);
-        var twice = Assert.Single(rec.Calls, c => c.Function == "Twice");
+        CallNode twice = Assert.Single(rec.Calls, c => c.Function == "Twice");
         Assert.Equal(twice.Index, Assert.Single(rec.Calls, c => c.Function == "Add").Parent);
         Assert.StartsWith("Step#", twice.Invocation);
         Assert.Equal("7", twice.Args); // N went 0, 2, 6: frame 2 starts at 6, plus 1
@@ -148,11 +148,11 @@ public class HostIoTests
     [Fact]
     public void TheChangeLogKeepsEveryChangeWithItsWriterAndEntity()
     {
-        using var rt = Run.Start("Component<int> Hp;", "int Spawned = 0;", "void Make(bool Started) { if (Started) { Entity e = Spawn(); Hp[e] = 10; } }",
+        using RippleRuntime rt = Run.Start("Component<int> Hp;", "int Spawned = 0;", "void Make(bool Started) { if (Started) { Entity e = Spawn(); Hp[e] = 10; } }",
             $"void Hurt({Tick}, ref int Hp) {{ Hp -= 1; }}");
         rt.Frames(6);
-        var e = rt.EntitiesWith("Hp")[0].Id;
-        var changes = rt.Changes.Of("Hp", e);
+        int e = rt.EntitiesWith("Hp")[0].Id;
+        IReadOnlyList<Change> changes = rt.Changes.Of("Hp", e);
         Assert.Equal("spawn", changes[0].By);
         Assert.True(changes.Count >= 4);
         Assert.All(changes.Skip(1), c => Assert.Equal("Hurt", c.By));

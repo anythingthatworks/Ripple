@@ -84,7 +84,7 @@ public partial class RippleSpectator : Node3D
     {
         Active = true;
         Camera.GlobalPosition = from.Origin;
-        var fwd = -from.Basis.Z;
+        Vector3 fwd = -from.Basis.Z;
         _yaw = Mathf.Atan2(-fwd.X, -fwd.Z);
         _pitch = Mathf.Clamp(Mathf.Asin(Mathf.Clamp(fwd.Y, -1, 1)), -1.5f, 1.5f);
         ApplyLook();
@@ -134,32 +134,32 @@ public partial class RippleSpectator : Node3D
     {
         _now += delta;
         if (!Active) return;
-        var dt = (float)delta;
-        var move = Vector3.Zero;
+        float dt = (float)delta;
+        Vector3 move = Vector3.Zero;
         if (Input.IsPhysicalKeyPressed(Key.W)) move.Z -= 1;
         if (Input.IsPhysicalKeyPressed(Key.S)) move.Z += 1;
         if (Input.IsPhysicalKeyPressed(Key.A)) move.X -= 1;
         if (Input.IsPhysicalKeyPressed(Key.D)) move.X += 1;
-        var up = (Input.IsPhysicalKeyPressed(Key.E) ? 1 : 0) - (Input.IsPhysicalKeyPressed(Key.Q) ? 1 : 0);
-        var speed = Input.IsPhysicalKeyPressed(Key.Shift) ? FastSpeed : Speed;
+        int up = (Input.IsPhysicalKeyPressed(Key.E) ? 1 : 0) - (Input.IsPhysicalKeyPressed(Key.Q) ? 1 : 0);
+        float speed = Input.IsPhysicalKeyPressed(Key.Shift) ? FastSpeed : Speed;
         if (move != Vector3.Zero) Camera.GlobalPosition += Camera.GlobalBasis * move.Normalized() * speed * dt;
         Camera.GlobalPosition += Vector3.Up * up * speed * dt;
 
         // the pick's marker: a ring at its feet and its id, growing with distance so it stays visible
-        var at = Selected >= 0 ? Locate?.Invoke(Selected) : null;
+        Vector3? at = Selected >= 0 ? Locate?.Invoke(Selected) : null;
         _ring.Visible = _tag.Visible = Selected >= 0;
         if (Selected >= 0)
         {
-            var p = at ?? _pickedAt;
-            var k = Math.Max(1, Camera.GlobalPosition.DistanceTo(p) / 80);
+            Vector3 p = at ?? _pickedAt;
+            float k = Math.Max(1, Camera.GlobalPosition.DistanceTo(p) / 80);
             _ring.GlobalPosition = p + Vector3.Up * 0.3f;
             _ring.Scale = new Vector3(k, 1, k) * (1 + 0.25f * Mathf.Max(0, 1 - (float)(_now - _noteAt) * 3));
             _tag.GlobalPosition = p + Vector3.Up * (3.5f * k);
             _tag.Text = at is null ? $"#{Selected} (gone)" : $"#{Selected}";
         }
 
-        var clock = Clock?.Invoke();
-        var time = clock is { } c ? $"frame {c.Frame}   {(c.Running ? $"{c.Speed:0.##}×" : "paused")}" : "";
+        (long Frame, bool Running, float Speed)? clock = Clock?.Invoke();
+        string time = clock is { } c ? $"frame {c.Frame}   {(c.Running ? $"{c.Speed:0.##}×" : "paused")}" : "";
         _hud.Text = $"DEBUG CAMERA   {time}   {(Selected >= 0 ? $"selected #{Selected}" : "")}" + (_now - _noteAt < 3 ? $"   {_note}" : "") +
             "\nWASD fly  E/Q up/down  Shift fast  right mouse look  left click select  Space pause  ← → step  [ ] speed";
     }
@@ -167,8 +167,8 @@ public partial class RippleSpectator : Node3D
     /// <summary>Picks what is under a point of the screen, as a left click does.</summary>
     public void PickAt(Vector2 screen)
     {
-        var o = Camera.ProjectRayOrigin(screen);
-        var dir = Camera.ProjectRayNormal(screen);
+        Vector3 o = Camera.ProjectRayOrigin(screen);
+        Vector3 dir = Camera.ProjectRayNormal(screen);
         if (Pick?.Invoke(o, dir) is not { } hit)
         {
             Note("nothing there");
@@ -183,7 +183,7 @@ public partial class RippleSpectator : Node3D
     /// <summary>Space, Right, Left, [ and ]: the server's clock, through its editor.</summary>
     private bool ClockKey(Key key)
     {
-        var c = Clock?.Invoke();
+        (long Frame, bool Running, float Speed)? c = Clock?.Invoke();
         switch (key)
         {
             case Key.Space:
@@ -196,9 +196,9 @@ public partial class RippleSpectator : Node3D
                 Post("/api/control", c is { Running: true } ? "{\"action\":\"pause\"}" : "{\"action\":\"stepBack\"}");
                 return true;
             case Key.Bracketleft or Key.Bracketright:
-                var now = Array.IndexOf(Speeds, c?.Speed ?? 1);
+                int now = Array.IndexOf(Speeds, c?.Speed ?? 1);
                 if (now < 0) now = 3;
-                var next = Speeds[Math.Clamp(now + (key == Key.Bracketright ? 1 : -1), 0, Speeds.Length - 1)];
+                float next = Speeds[Math.Clamp(now + (key == Key.Bracketright ? 1 : -1), 0, Speeds.Length - 1)];
                 Post("/api/control", $"{{\"action\":\"speed\",\"scale\":{next.ToString(CultureInfo.InvariantCulture)}}}");
                 Note($"speed {next:0.##}×");
                 return true;
@@ -210,7 +210,7 @@ public partial class RippleSpectator : Node3D
 
     private void Post(string path, string json)
     {
-        var url = EditorUrl.TrimEnd('/') + path;
+        string url = EditorUrl.TrimEnd('/') + path;
         _ = Http.PostAsync(url, new StringContent(json, Encoding.UTF8, "application/json")).ContinueWith(t =>
         {
             if (!t.IsCompletedSuccessfully) GD.PrintErr($"debug camera: {url} unreachable");

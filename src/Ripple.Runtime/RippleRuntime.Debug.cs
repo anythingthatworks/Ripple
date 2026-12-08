@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Ripple.Builtins;
 using Ripple.Core;
 
@@ -12,7 +13,7 @@ public sealed partial class RippleRuntime
 {
     public object? GetGlobal(string name)
     {
-        lock (Sync) return State.Globals.TryGetValue(name, out var slot) ? slot.Cell.Committed : throw new KeyNotFoundException($"No global '{name}'.");
+        lock (Sync) return State.Globals.TryGetValue(name, out StateStore.GlobalSlot? slot) ? slot.Cell.Committed : throw new KeyNotFoundException($"No global '{name}'.");
     }
 
     public T GetGlobal<T>(string name) => (T)GetGlobal(name)!;
@@ -21,11 +22,11 @@ public sealed partial class RippleRuntime
     {
         lock (Sync)
         {
-            var slot = State.Globals[name];
+            StateStore.GlobalSlot slot = State.Globals[name];
             BeforeHostEdit();
             // A replayed edit may carry a value from an older program: migrate it to the current type.
-            if (value is not null && !slot.Type.IsInstanceOfType(value) && ValueMigrator.TryConvert(value, slot.Type, out var migrated)) value = migrated;
-            var old = slot.Cell.Committed;
+            if (value is not null && !slot.Type.IsInstanceOfType(value) && ValueMigrator.TryConvert(value, slot.Type, out object? migrated)) value = migrated;
+            object? old = slot.Cell.Committed;
             slot.Cell.Committed = value;
             Touched(name, null, old, value);
             RecordEdit(new SetGlobalEdit(name, value));
@@ -53,9 +54,9 @@ public sealed partial class RippleRuntime
     {
         lock (Sync)
         {
-            if (!State.Globals.TryGetValue(name, out var slot)) throw new KeyNotFoundException($"No global '{name}'.");
-            if (!Analysis.Variables.TryGetValue(name, out var v) || v.World != WorldRole.Input) throw new InvalidOperationException($"'{name}' is not an [Input] of the program.");
-            if (value is not null && !slot.Type.IsInstanceOfType(value)) value = ValueMigrator.TryConvert(value, slot.Type, out var converted, byShape: true) ? converted : throw new InvalidCastException($"Cannot convert {value.GetType().Name} to the type of '{name}'.");
+            if (!State.Globals.TryGetValue(name, out StateStore.GlobalSlot? slot)) throw new KeyNotFoundException($"No global '{name}'.");
+            if (!Analysis.Variables.TryGetValue(name, out VariableDecl? v) || v.World != WorldRole.Input) throw new InvalidOperationException($"'{name}' is not an [Input] of the program.");
+            if (value is not null && !slot.Type.IsInstanceOfType(value)) value = ValueMigrator.TryConvert(value, slot.Type, out object? converted, byShape: true) ? converted : throw new InvalidCastException($"Cannot convert {value.GetType().Name} to the type of '{name}'.");
             if (Equals(slot.Cell.Committed, value)) return;
             SetGlobal(name, value);
         }
@@ -66,7 +67,7 @@ public sealed partial class RippleRuntime
     {
         lock (Sync)
         {
-            if (!State.Globals.TryGetValue(name, out var slot)) throw new KeyNotFoundException($"No global '{name}'.");
+            if (!State.Globals.TryGetValue(name, out StateStore.GlobalSlot? slot)) throw new KeyNotFoundException($"No global '{name}'.");
             SetInput(name, StateJson.Deserialize(json, slot.Type));
         }
     }
@@ -74,8 +75,8 @@ public sealed partial class RippleRuntime
     /// <summary>An output (or any variable) converted to a host-side type of the same shape (records by property name).</summary>
     public T? GetAs<T>(string name)
     {
-        var value = GetGlobal(name);
-        return value is T t ? t : value is not null && ValueMigrator.TryConvert(value, typeof(T), out var converted, byShape: true) ? (T?)converted : default;
+        object? value = GetGlobal(name);
+        return value is T t ? t : value is not null && ValueMigrator.TryConvert(value, typeof(T), out object? converted, byShape: true) ? (T?)converted : default;
     }
 
     /// <summary>Live entities that have the given component, in id order.</summary>
@@ -86,7 +87,7 @@ public sealed partial class RippleRuntime
 
     public object? GetComponent(string component, Entity e)
     {
-        lock (Sync) return State.Tables[component].Table.TryGet(e, out var v) ? v : null;
+        lock (Sync) return State.Tables[component].Table.TryGet(e, out object? v) ? v : null;
     }
 
     public T GetComponent<T>(string component, Entity e) => (T)GetComponent(component, e)!;
@@ -96,10 +97,10 @@ public sealed partial class RippleRuntime
         lock (Sync)
         {
             if (!Entities.IsLive(e.Id)) throw new InvalidOperationException($"Entity {e} is not live.");
-            var table = State.Tables[component].Table;
+            ComponentTable table = State.Tables[component].Table;
             BeforeHostEdit();
-            if (value is not null && !table.ValueType.IsInstanceOfType(value) && ValueMigrator.TryConvert(value, table.ValueType, out var migrated)) value = migrated;
-            var old = table.Live.TryGetValue(e.Id, out var before) ? before : null;
+            if (value is not null && !table.ValueType.IsInstanceOfType(value) && ValueMigrator.TryConvert(value, table.ValueType, out object? migrated)) value = migrated;
+            object? old = table.Live.TryGetValue(e.Id, out object? before) ? before : null;
             table.SetLiveDirect(e.Id, value);
             Touched(component, e.Id, old, value);
             RecordEdit(new SetComponentEdit(component, e.Id, value));
@@ -124,7 +125,7 @@ public sealed partial class RippleRuntime
             try
             {
                 e = Entities.SpawnLiveNow();
-                foreach (var (name, json) in componentsJson) SetComponentJson(name, e, json);
+                foreach ((string? name, string? json) in componentsJson) SetComponentJson(name, e, json);
             }
             finally
             {
@@ -142,7 +143,7 @@ public sealed partial class RippleRuntime
         lock (Sync)
         {
             BeforeHostEdit();
-            foreach (var (name, slot) in State.Tables)
+            foreach ((string? name, StateStore.TableSlot? slot) in State.Tables)
                 slot.Table.Purge(e.Id);
             Entities.DestroyNow(e.Id);
             RecordEdit(new DestroyEdit(e.Id));
@@ -156,7 +157,7 @@ public sealed partial class RippleRuntime
     /// </summary>
     private void Touched(string name, int? entity, object? old, object? value)
     {
-        var existing = _pending.FindIndex(p => p.OnlyFunction is null && p.Writer == Host && p.Variable == name && p.Entity == entity);
+        int existing = _pending.FindIndex(p => p.OnlyFunction is null && p.Writer == Host && p.Variable == name && p.Entity == entity);
         if (existing >= 0)
         {
             _pending[existing] = _pending[existing] with { New = value };
@@ -173,8 +174,8 @@ public sealed partial class RippleRuntime
     {
         lock (Sync)
         {
-            if (State.Globals.TryGetValue(name, out var g)) return StateJson.ToNode(g.Cell.Committed);
-            if (State.Tables.TryGetValue(name, out var t)) return t.Table.LiveCount;
+            if (State.Globals.TryGetValue(name, out StateStore.GlobalSlot? g)) return StateJson.ToNode(g.Cell.Committed);
+            if (State.Tables.TryGetValue(name, out StateStore.TableSlot? t)) return t.Table.LiveCount;
             if (name == BuiltinNames.Screen) return ((DrawList)Screen.Committed!).Count;
             return VariableJson(name);
         }
@@ -185,11 +186,11 @@ public sealed partial class RippleRuntime
     {
         lock (Sync)
         {
-            if (State.Globals.TryGetValue(name, out var g)) return StateJson.ToNode(g.Cell.Committed);
-            if (State.Tables.TryGetValue(name, out var t))
+            if (State.Globals.TryGetValue(name, out StateStore.GlobalSlot? g)) return StateJson.ToNode(g.Cell.Committed);
+            if (State.Tables.TryGetValue(name, out StateStore.TableSlot? t))
             {
-                var obj = new System.Text.Json.Nodes.JsonObject();
-                foreach (var (id, value) in t.Table.SnapshotLive()) obj[id.ToString()] = StateJson.ToNode(value);
+                JsonObject obj = new System.Text.Json.Nodes.JsonObject();
+                foreach ((int id, object? value) in t.Table.SnapshotLive()) obj[id.ToString()] = StateJson.ToNode(value);
                 return obj;
             }
             if (name == BuiltinNames.Screen) return StateJson.ToNode(Screen.Committed);

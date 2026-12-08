@@ -10,6 +10,7 @@ using RKey = Ripple.Builtins.Key;
 using RInput = Ripple.Builtins.InputState;
 using V2 = System.Numerics.Vector2;
 using V3 = System.Numerics.Vector3;
+using System.Net.Http;
 
 namespace Battalion;
 
@@ -61,9 +62,9 @@ public partial class Main : Node3D
     public override void _Ready()
     {
         string host = "127.0.0.1";
-        var port = 7777;
-        var args = OS.GetCmdlineUserArgs();
-        for (var i = 0; i + 1 < args.Length; i++)
+        int port = 7777;
+        string[] args = OS.GetCmdlineUserArgs();
+        for (int i = 0; i + 1 < args.Length; i++)
         {
             if (args[i] == "--host") host = args[i + 1];
             if (args[i] == "--port") port = int.Parse(args[i + 1]);
@@ -78,7 +79,7 @@ public partial class Main : Node3D
         HarnessArgs(args);
         _net = new NetClient(host, port);
 
-        var env = _env = new Godot.Environment
+        Godot.Environment env = _env = new Godot.Environment
         {
             BackgroundMode = Godot.Environment.BGMode.Sky,
             Sky = new Sky { SkyMaterial = new ProceduralSkyMaterial() },
@@ -139,7 +140,7 @@ public partial class Main : Node3D
 
     private void BuildHud()
     {
-        var layer = new CanvasLayer();
+        CanvasLayer layer = new CanvasLayer();
         AddChild(layer);
         _flash = new ColorRect { Color = new Color(1, 0, 0, 0), AnchorRight = 1, AnchorBottom = 1, MouseFilter = Control.MouseFilterEnum.Ignore };
         layer.AddChild(_flash);
@@ -192,21 +193,21 @@ public partial class Main : Node3D
 
     private static (RKey, Key)[] BuildKeyMap()
     {
-        var map = new List<(RKey, Key)>
+        List<(RKey, Key)> map = new List<(RKey, Key)>
         {
             (RKey.Left, Key.Left), (RKey.Right, Key.Right), (RKey.Up, Key.Up), (RKey.Down, Key.Down), (RKey.Space, Key.Space),
             (RKey.Enter, Key.Enter), (RKey.Escape, Key.Escape), (RKey.Tab, Key.Tab), (RKey.Backspace, Key.Backspace),
             (RKey.LeftShift, Key.Shift), (RKey.LeftControl, Key.Ctrl),
         };
-        for (var c = 'A'; c <= 'Z'; c++) map.Add((Enum.Parse<RKey>(c.ToString()), Enum.Parse<Key>(c.ToString())));
+        for (char c = 'A'; c <= 'Z'; c++) map.Add((Enum.Parse<RKey>(c.ToString()), Enum.Parse<Key>(c.ToString())));
         string[] digits = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
-        for (var d = 0; d < 10; d++) map.Add((Enum.Parse<RKey>(digits[d]), Key.Key0 + d));
+        for (int d = 0; d < 10; d++) map.Add((Enum.Parse<RKey>(digits[d]), Key.Key0 + d));
         return [.. map];
     }
 
     private RInput ReadKeys()
     {
-        var focused = GetWindow().HasFocus() && _bot == "" && !_spectator.Active;
+        bool focused = GetWindow().HasFocus() && _bot == "" && !_spectator.Active;
         return RInput.Next(_keys, focused ? KeyMap.Where(k => Input.IsPhysicalKeyPressed(k.Godot)).Select(k => k.Ripple) : []);
     }
 
@@ -214,7 +215,7 @@ public partial class Main : Node3D
 
     public override void _Process(double delta)
     {
-        var dt = (float)delta;
+        float dt = (float)delta;
         _clock += dt;
         _net.Poll();
         if (_net.Map != null && _mapSeen != _net.MapVersion)
@@ -236,7 +237,7 @@ public partial class Main : Node3D
         }
         if (_terrain.Map == null) { _hud.Text = $"Battalion - {_net.Status}"; return; }
         if (_ownerSeen != _net.OwnerVersion) { _ownerSeen = _net.OwnerVersion; _terrain.UpdateOwners(_net.Owner); }
-        var veh = _net.Vehicles.Values.FirstOrDefault();
+        VehicleView veh = _net.Vehicles.Values.FirstOrDefault();
         if (veh != null) { _vehicle.UnitId = veh.Id; _vehicle.SetNet(veh); }
 
         _hud.Text = _hudView.Text + $"\nF3 hit boxes   F4 to the fight   F5/F6 battle slower/faster (now {_units.TimeScale:0.#}×)" + (_clock - _toastT < 3 ? "\n" + _toast : "");
@@ -255,18 +256,18 @@ public partial class Main : Node3D
     private void ToTheFight()
     {
         if (_player == null || !_player.Visible) return;
-        var blue = _net.Bodies.Values.Where(b => b.Alive && b.Side == 0).ToList();
-        var red = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1).ToList();
+        List<BodyView> blue = _net.Bodies.Values.Where(b => b.Alive && b.Side == 0).ToList();
+        List<BodyView> red = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1).ToList();
         if (blue.Count == 0 || red.Count == 0) return;
-        var best = float.MaxValue;
+        float best = float.MaxValue;
         Vector2 from = default, to = default;
-        foreach (var b in blue)
-            foreach (var r in red)
+        foreach (BodyView b in blue)
+            foreach (BodyView r in red)
             {
-                var d = (b.X - r.X) * (b.X - r.X) + (b.Z - r.Z) * (b.Z - r.Z);
+                float d = (b.X - r.X) * (b.X - r.X) + (b.Z - r.Z) * (b.Z - r.Z);
                 if (d < best) (best, from, to) = (d, new Vector2(b.X, b.Z), new Vector2(r.X, r.Z));
             }
-        var p = from - (to - from).Normalized() * 80;
+        Vector2 p = from - (to - from).Normalized() * 80;
         _player.GlobalPosition = new Vector3(p.X, _terrain.HeightAt(p.X, p.Y) + 1.5f, p.Y);
         _player.Velocity = Vector3.Zero;
         Toast($"to the fight: enemy {Mathf.Sqrt(best) + 80:0} m ahead, {Mathf.RadToDeg(Mathf.Atan2(to.X - from.X, -(to.Y - from.Y))):0}°");
@@ -275,11 +276,11 @@ public partial class Main : Node3D
     /// <summary>F5 / F6: asks the server's editor (--server-editor-port, default 5050) to run the battle slower / faster.</summary>
     private void StepServerSpeed(int step)
     {
-        var now = Array.IndexOf(ServerSpeeds, _net.Clock.Speed);
+        int now = Array.IndexOf(ServerSpeeds, _net.Clock.Speed);
         if (now < 0) now = 2;
         _askedSpeed = ServerSpeeds[Math.Clamp(now + step, 0, ServerSpeeds.Length - 1)];
-        var body = new System.Net.Http.StringContent($"{{\"action\":\"speed\",\"scale\":{_askedSpeed.ToString(System.Globalization.CultureInfo.InvariantCulture)}}}", System.Text.Encoding.UTF8, "application/json");
-        var url = $"http://{_host}:{_serverEditorPort}/api/control";
+        StringContent body = new System.Net.Http.StringContent($"{{\"action\":\"speed\",\"scale\":{_askedSpeed.ToString(System.Globalization.CultureInfo.InvariantCulture)}}}", System.Text.Encoding.UTF8, "application/json");
+        string url = $"http://{_host}:{_serverEditorPort}/api/control";
         _ = Http.PostAsync(url, body).ContinueWith(t => GD.Print(t.IsCompletedSuccessfully ? $"server speed {_askedSpeed}x: {(int)t.Result.StatusCode}" : $"server speed: {url} unreachable"));
         Toast($"battle speed {_askedSpeed:0.##}×");
     }
@@ -292,7 +293,7 @@ public partial class Main : Node3D
             _spectator.Exit();
             return;
         }
-        var cam = GetViewport().GetCamera3D();
+        Camera3D cam = GetViewport().GetCamera3D();
         _spectator.Enter(cam?.GlobalTransform ?? new Transform3D(Basis.Identity, new Vector3(_terrain.Width / 2, 300, _terrain.Depth)));
     }
 
@@ -305,20 +306,20 @@ public partial class Main : Node3D
         AddChild(_vehicle);
         _vehicle.Init(_terrain);
         _spawned = true;
-        var x = _net.Map.StartX;
-        var z = _net.Map.StartZ + 8;
+        float x = _net.Map.StartX;
+        float z = _net.Map.StartZ + 8;
         _player.GlobalPosition = new Vector3(x, _terrain.HeightAt(x, z) + 1, z);
     }
 
     private void UpdateCameras()
     {
         if (_spectator.Active) { _units.Overview = false; _env.FogEnabled = true; return; }
-        var mode = _forceOverview || _player == null ? "overview" : _camera.Mode;
+        string mode = _forceOverview || _player == null ? "overview" : _camera.Mode;
         if (mode == "overview")
         {
             // the whole battlefield, seen from above its south edge, without haze
-            var c = new Vector3(_terrain.Width / 2, 0, _terrain.Depth / 2);
-            var reach = Math.Max(_terrain.Width / 1.7f, _terrain.Depth);
+            Vector3 c = new Vector3(_terrain.Width / 2, 0, _terrain.Depth / 2);
+            float reach = Math.Max(_terrain.Width / 1.7f, _terrain.Depth);
             _overview.GlobalPosition = c + new Vector3(0, reach * 0.95f, reach * 0.55f);
             _overview.LookAt(c + new Vector3(0, 0, reach * 0.05f), Vector3.Up);
             _overview.Current = true;
@@ -340,12 +341,12 @@ public partial class Main : Node3D
     public override void _PhysicsProcess(double delta)
     {
         if (!_spawned) return;
-        var report = Report();
-        var ran = R.Advance(() =>
+        BodyReport report = Report();
+        FrameReport ran = R.Advance(() =>
         {
             _keys = ReadKeys();
             R.SetInput("Args", new HostArgs(_name, _bot));
-            var mouse = !_spectator.Active; // the debug camera's clicks are not the player's
+            bool mouse = !_spectator.Active; // the debug camera's clicks are not the player's
             R.SetInput("Mouse", new MouseState(new V2(_mouseDelta.X, _mouseDelta.Y), mouse && Input.IsMouseButtonPressed(MouseButton.Left),
                 mouse && Input.IsMouseButtonPressed(MouseButton.Right), mouse && Input.MouseMode == Input.MouseModeEnum.Captured));
             R.SetInput("Body", report);
@@ -365,7 +366,7 @@ public partial class Main : Node3D
     /// <summary>Where Godot's physics put the bodies.</summary>
     private BodyReport Report()
     {
-        var (muzzle, dir) = _vehicle.Muzzle();
+        (Vector3 muzzle, Vector3 dir) = _vehicle.Muzzle();
         return new BodyReport(N(_player.GlobalPosition), N(_player.Velocity), _player.IsOnFloor(), N(_player.Camera.GlobalPosition),
             N(_vehicle.GlobalPosition), N(_vehicle.Velocity), _vehicle.Rotation.Y, _vehicle.Hull.Rotation.X, _vehicle.Hull.Rotation.Z,
             N(_vehicle.Turret.GlobalPosition), N(muzzle), N(dir));
@@ -374,12 +375,12 @@ public partial class Main : Node3D
     /// <summary>What the server said, for the program.</summary>
     private ServerView ServerNow()
     {
-        var me = _net.Me();
-        var v = _net.Vehicles.Values.FirstOrDefault();
-        var sides = _net.Sides.Select((s, i) => new SideInfo(s.Supply, s.Kills, s.Losses, s.Caps, _net.Units.Values.Count(u => u.Side == i && u.Kind != "Log"))).ToImmutableArray();
-        var enemies = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1)
+        PlayerView me = _net.Me();
+        VehicleView v = _net.Vehicles.Values.FirstOrDefault();
+        ImmutableArray<SideInfo> sides = _net.Sides.Select((s, i) => new SideInfo(s.Supply, s.Kills, s.Losses, s.Caps, _net.Units.Values.Count(u => u.Side == i && u.Kind != "Log"))).ToImmutableArray();
+        ImmutableArray<EnemyBody> enemies = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1)
             .Select(b => new EnemyBody(b.Id, b.Kind, new V3(b.X, _terrain.HeightAt(b.X, b.Z) + (b.Kind == "Inf" ? 1.1f : 1.6f), b.Z))).ToImmutableArray();
-        var m = _net.Map;
+        MapView m = _net.Map;
         return new ServerView(_net.Connected, _net.MyId, m?.Seed ?? 0, m?.StartX ?? 0, m?.StartZ ?? 0, _terrain.Width, _terrain.Depth, _net.SimTime, _net.Winner,
             me == null ? new PlayerInfo(false, 0, 100, false) : new PlayerInfo(true, me.Seat, me.Health, me.Down),
             v == null ? new VehicleInfo(false, -1, V3.Zero, 0, 100, false, -1, -1) : new VehicleInfo(true, v.Id, new V3(v.X, v.Y, v.Z), v.Yaw, v.Health, v.Down, v.Driver, v.Gunner),
@@ -388,7 +389,7 @@ public partial class Main : Node3D
 
     private WaterMap WaterNow()
     {
-        var m = _net.Map;
+        MapView m = _net.Map;
         return new WaterMap(m.W, m.H, m.HexMeters, Enumerable.Range(0, m.W * m.H).Select(t => m.River[t] && !m.Bridge[t]).ToImmutableArray());
     }
 
@@ -396,21 +397,21 @@ public partial class Main : Node3D
 
     private void ApplyOutputs()
     {
-        var pc = Out<PlayerCmd>("Player");
-        var vc = Out<VehicleCmd>("VehicleOut");
-        var mounted = vc.Drive || vc.Gun;
+        PlayerCmd pc = Out<PlayerCmd>("Player");
+        VehicleCmd vc = Out<VehicleCmd>("VehicleOut");
+        bool mounted = vc.Drive || vc.Gun;
         _player.Visible = !mounted;
         _player.CollisionLayer = mounted ? 0u : 1u;
         _player.Command(pc);
         _camera = Out<CameraCmd>("Camera");
         _vehicle.Command(vc, _camera.ChaseYaw);
         // the local player and the vehicle as the AI's rounds see them (UnitsView draws those rounds stopping there)
-        var me = _net.Me();
+        PlayerView me = _net.Me();
         _units.LocalPlayer = mounted || me == null || me.Down ? null : _player.GlobalPosition;
         _units.LocalVehicle = _vehicle.Visible ? (_vehicle.GlobalPosition, -_vehicle.Rotation.Y) : null;
         _hudView = Out<HudView>("Hud");
 
-        var place = Out<Place>("Teleport");
+        Place place = Out<Place>("Teleport");
         if (place.At != _teleportAt && place.At >= 0)
         {
             _teleportAt = place.At;
@@ -419,19 +420,19 @@ public partial class Main : Node3D
         }
 
         // rays the program asked for this frame: the answers are next frame's input
-        var queries = Out<ImmutableArray<RayQuery>>("RayQueries");
+        ImmutableArray<RayQuery> queries = Out<ImmutableArray<RayQuery>>("RayQueries");
         _answers = queries.IsDefaultOrEmpty ? ImmutableArray<RayHit>.Empty : queries.Select(Cast).ToImmutableArray();
 
-        var volley = Out<Volley>("Tracers");
+        Volley volley = Out<Volley>("Tracers");
         if (volley.At != _tracersAt)
         {
             _tracersAt = volley.At;
-            foreach (var t in volley.Lines) _units.LocalTracer(G(t.From), G(t.To), t.Cannon, t.Impact);
+            foreach (Tracer t in volley.Lines) _units.LocalTracer(G(t.From), G(t.To), t.Cannon, t.Impact);
         }
-        var mount = Out<Sent>("MountSent");
-        if (mount.At != _mountAt) { _mountAt = mount.At; foreach (var a in mount.Actions) _net.SendAction(a); }
-        var hits = Out<Sent>("HitsSent");
-        if (hits.At != _hitsAt) { _hitsAt = hits.At; foreach (var a in hits.Actions) _net.SendAction(a); }
+        Sent mount = Out<Sent>("MountSent");
+        if (mount.At != _mountAt) { _mountAt = mount.At; foreach (ClientAction a in mount.Actions) _net.SendAction(a); }
+        Sent hits = Out<Sent>("HitsSent");
+        if (hits.At != _hitsAt) { _hitsAt = hits.At; foreach (ClientAction a in hits.Actions) _net.SendAction(a); }
         _sendT -= 1f / 60;
         if (_sendT <= 0)
         {
@@ -443,16 +444,16 @@ public partial class Main : Node3D
     /// <summary>Casts one of the program's rays against the terrain, buildings, trees and the drawn enemy bodies.</summary>
     private RayHit Cast(RayQuery q)
     {
-        var origin = G(q.From);
-        var dir = G(q.Dir).Normalized();
-        var ray = PhysicsRayQueryParameters3D.Create(origin, origin + dir * q.Range);
+        Vector3 origin = G(q.From);
+        Vector3 dir = G(q.Dir).Normalized();
+        PhysicsRayQueryParameters3D ray = PhysicsRayQueryParameters3D.Create(origin, origin + dir * q.Range);
         ray.Exclude = new Godot.Collections.Array<Rid> { _player.GetRid(), _vehicle.GetRid() };
-        var hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
-        var wall = hit.Count > 0 ? origin.DistanceTo((Vector3)hit["position"]) : q.Range;
-        var tree = _terrain.SegObstacle(origin, origin + dir * wall); // trees (buildings are in the physics world too)
+        Godot.Collections.Dictionary hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
+        float wall = hit.Count > 0 ? origin.DistanceTo((Vector3)hit["position"]) : q.Range;
+        float tree = _terrain.SegObstacle(origin, origin + dir * wall); // trees (buildings are in the physics world too)
         if (tree >= 0) wall *= tree;
-        var (body, dist) = _units.RayHit(origin, dir, wall, 0);
-        var kind = body >= 0 && _net.Bodies.TryGetValue(body, out var b) ? b.Kind : "";
+        (int body, float dist) = _units.RayHit(origin, dir, wall, 0);
+        string kind = body >= 0 && _net.Bodies.TryGetValue(body, out BodyView b) ? b.Kind : "";
         return new RayHit(q, body >= 0 ? dist : wall, body, kind);
     }
 }

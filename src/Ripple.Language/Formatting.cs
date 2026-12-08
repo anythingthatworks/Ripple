@@ -17,40 +17,40 @@ public sealed partial class LanguageService
     /// </summary>
     public async Task<IReadOnlyList<FragmentEdit>> FormatAsync(LangRequest request, CancellationToken ct = default)
     {
-        var formatted = await FormatTextAsync(request, ct);
+        string formatted = await FormatTextAsync(request, ct);
         if (formatted == request.Text) return [];
-        var text = SourceText.From(request.Text);
-        var end = text.Lines.Count == 0 ? new LinePosition(0, 0) : text.Lines.GetLinePosition(text.Length);
+        SourceText text = SourceText.From(request.Text);
+        LinePosition end = text.Lines.Count == 0 ? new LinePosition(0, 0) : text.Lines.GetLinePosition(text.Length);
         return [new FragmentEdit(request.Fragment, new LangRange(1, 1, end.Line + 1, end.Character + 1), formatted)];
     }
 
     internal async Task<string> FormatTextAsync(LangRequest request, CancellationToken ct = default)
     {
-        var snap = Take(request);
-        var document = await Formatter.FormatAsync(snap.Document, snap.FragmentSpan, cancellationToken: ct);
-        var root = (await document.GetSyntaxRootAsync(ct))!;
-        var text = await document.GetTextAsync(ct);
-        var whole = text.ToString();
+        Snapshot snap = Take(request);
+        Document document = await Formatter.FormatAsync(snap.Document, snap.FragmentSpan, cancellationToken: ct);
+        SyntaxNode root = (await document.GetSyntaxRootAsync(ct))!;
+        SourceText text = await document.GetTextAsync(ct);
+        string whole = text.ToString();
         if (!whole.StartsWith(Wrapper().Prefix, StringComparison.Ordinal) || !whole.EndsWith(Wrapper().Suffix, StringComparison.Ordinal))
             return request.Text; // the formatter touched the wrapper: leave the fragment as it is
 
-        var start = Prefix;
-        var end = whole.Length - Wrapper().Suffix.Length;
-        var sb = new StringBuilder();
-        foreach (var line in text.Lines)
+        int start = Prefix;
+        int end = whole.Length - Wrapper().Suffix.Length;
+        StringBuilder sb = new StringBuilder();
+        foreach (TextLine line in text.Lines)
         {
             if (line.End < start || line.Start > end) continue;
-            var lineStart = Math.Max(line.Start, start);
-            var lineEnd = Math.Min(line.EndIncludingLineBreak, end);
-            var content = whole[lineStart..lineEnd];
-            var insideString = root.FindToken(lineStart) is var token && token.Span.Start < lineStart && token.Span.End > lineStart
+            int lineStart = Math.Max(line.Start, start);
+            int lineEnd = Math.Min(line.EndIncludingLineBreak, end);
+            string content = whole[lineStart..lineEnd];
+            bool insideString = root.FindToken(lineStart) is var token && token.Span.Start < lineStart && token.Span.End > lineStart
                                && (token.IsKind(SyntaxKind.StringLiteralToken) || token.IsKind(SyntaxKind.MultiLineRawStringLiteralToken)
                                    || token.IsKind(SyntaxKind.InterpolatedStringTextToken));
             if (!insideString && content.StartsWith(Indent, StringComparison.Ordinal)) content = content[Indent.Length..];
             sb.Append(content);
         }
         // Roslyn writes Environment.NewLine where it changes lines; keep the fragment's own line endings.
-        var result = snap.Mangler.Unmangle(sb.ToString()).Replace("\r\n", "\n");
+        string result = snap.Mangler.Unmangle(sb.ToString()).Replace("\r\n", "\n");
         if (request.Text.Contains("\r\n", StringComparison.Ordinal)) result = result.Replace("\n", "\r\n");
         // Keep the fragment's own ending: a trailing newline only if it had one.
         if (!request.Text.EndsWith('\n') && result.EndsWith('\n')) result = result.TrimEnd('\r', '\n');

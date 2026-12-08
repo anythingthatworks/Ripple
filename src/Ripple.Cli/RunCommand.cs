@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using Ripple.Core;
+using Ripple.Editor;
 using Ripple.Runtime;
 
 namespace Ripple.Cli;
@@ -13,9 +15,9 @@ public static class RunCommand
             return 2;
         }
         // RunSeed is the program's only real entropy: random for each windowed run, 0 headless, --run-seed overrides both.
-        var runSeed = options.GetLong("run-seed") ??
+        long runSeed = options.GetLong("run-seed") ??
                       (options.Has("headless") ? 0 : BitConverter.ToInt64(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8)));
-        var runtimeOptions = new RuntimeOptions { RunSeed = runSeed, DeltaTime = 1f / options.GetInt("tick-rate", 60) };
+        RuntimeOptions runtimeOptions = new RuntimeOptions { RunSeed = runSeed, DeltaTime = 1f / options.GetInt("tick-rate", 60) };
         ProgramHost host;
         try
         {
@@ -23,33 +25,33 @@ public static class RunCommand
         }
         catch (ProgramLoadException ex)
         {
-            foreach (var d in ex.Diagnostics) (d.IsError ? stderr : stdout).WriteLine(d);
+            foreach (RippleDiagnostic d in ex.Diagnostics) (d.IsError ? stderr : stdout).WriteLine(d);
             stderr.WriteLine("The program has errors; not running.");
             return 1;
         }
 
         using (host)
         {
-            foreach (var d in host.CompileDiagnostics) stdout.WriteLine(d);
+            foreach (RippleDiagnostic d in host.CompileDiagnostics) stdout.WriteLine(d);
             if (!options.Has("headless")) stdout.WriteLine($"Run seed: {runSeed} (--run-seed {runSeed} repeats this run)");
             host.Reloaded += r =>
             {
-                var warnings = r.Diagnostics.Count(d => d.Severity == Severity.Warning);
+                int warnings = r.Diagnostics.Count(d => d.Severity == Severity.Warning);
                 stdout.WriteLine((r.Success ? $"[reload {r.Version}] ok" : $"[reload {r.Version}] failed; keeping the previous program") +
                                  (warnings > 0 ? $" ({warnings} warning(s))" : ""));
-                foreach (var d in r.Diagnostics.Where(d => d.IsError)) stdout.WriteLine("  " + d);
+                foreach (RippleDiagnostic? d in r.Diagnostics.Where(d => d.IsError)) stdout.WriteLine("  " + d);
             };
-            host.Runtime.Swapped += diags => { foreach (var d in diags) stdout.WriteLine("  " + d); };
+            host.Runtime.Swapped += diags => { foreach (RippleDiagnostic d in diags) stdout.WriteLine("  " + d); };
             host.StartWatching();
 
-            var input = options.Get("input") is { } inputPath ? InputScript.Load(inputPath) : null;
+            InputScript? input = options.Get("input") is { } inputPath ? InputScript.Load(inputPath) : null;
             int frames;
             Func<Task>? stopEditor = null;
             if (options.Has("editor"))
             {
                 // --port wins; otherwise PORT (set by tools that assign ports); otherwise 5050.
-                var port = options.GetInt("port", int.TryParse(Environment.GetEnvironmentVariable("PORT"), out var envPort) ? envPort : 5050);
-                var server = await Editor.EditorServer.StartAsync(host, port);
+                int port = options.GetInt("port", int.TryParse(Environment.GetEnvironmentVariable("PORT"), out int envPort) ? envPort : 5050);
+                EditorServer server = await Editor.EditorServer.StartAsync(host, port);
                 stdout.WriteLine($"Editor: {server.Url}");
                 stopEditor = server.StopAsync;
             }
@@ -59,7 +61,7 @@ public static class RunCommand
                 if (options.Has("serve"))
                 {
                     // A game server: headless, real time, clients over UDP (Ripple.Net).
-                    using var stop = new CancellationTokenSource();
+                    using CancellationTokenSource stop = new CancellationTokenSource();
                     ConsoleCancelEventHandler onCancel = (_, e) => { e.Cancel = true; stop.Cancel(); };
                     Console.CancelKeyPress += onCancel;
                     frames = Ripple.Net.NetHost.Run(host.Runtime, new Ripple.Net.NetHostOptions
@@ -74,15 +76,15 @@ public static class RunCommand
                 else if (options.Has("headless"))
                 {
                     // With the editor attached, run in real time until Ctrl+C (or --frames); otherwise as fast as possible.
-                    var paced = stopEditor is not null;
-                    var count = options.GetInt("frames", paced ? int.MaxValue : 600);
+                    bool paced = stopEditor is not null;
+                    int count = options.GetInt("frames", paced ? int.MaxValue : 600);
                     input ??= InputScript.Empty;
-                    using var stop = new CancellationTokenSource();
+                    using CancellationTokenSource stop = new CancellationTokenSource();
                     ConsoleCancelEventHandler onCancel = (_, e) => { e.Cancel = true; stop.Cancel(); };
                     Console.CancelKeyPress += onCancel;
-                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
                     frames = 0;
-                    var ticks = 0;
+                    int ticks = 0;
                     while (frames < count && !stop.IsCancellationRequested)
                     {
                         // Advance does nothing while the editor has paused the program (unless a step is pending).
@@ -90,7 +92,7 @@ public static class RunCommand
                         ticks++;
                         if (paced)
                         {
-                            var due = TimeSpan.FromSeconds(ticks * host.Runtime.Options.DeltaTime) - clock.Elapsed;
+                            TimeSpan due = TimeSpan.FromSeconds(ticks * host.Runtime.Options.DeltaTime) - clock.Elapsed;
                             if (due > TimeSpan.Zero) Thread.Sleep(due);
                         }
                     }
@@ -114,7 +116,7 @@ public static class RunCommand
             }
 
             stdout.WriteLine($"Ran {frames} frame(s).");
-            foreach (var d in host.Runtime.RuntimeDiagnostics) stderr.WriteLine(d);
+            foreach (RippleDiagnostic d in host.Runtime.RuntimeDiagnostics) stderr.WriteLine(d);
 
             if (options.Get("dump-state") is { } dumpPath)
             {

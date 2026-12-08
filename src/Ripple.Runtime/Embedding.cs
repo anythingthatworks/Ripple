@@ -17,28 +17,28 @@ public static class Embedding
     {
         if (_installed) return;
         _installed = true;
-        var core = Path.GetDirectoryName(typeof(object).Assembly.Location);
+        string? core = Path.GetDirectoryName(typeof(object).Assembly.Location);
         if (string.IsNullOrEmpty(core)) return;
-        var version = Path.GetFileName(core);
-        var shared = Path.GetDirectoryName(Path.GetDirectoryName(core));
+        string version = Path.GetFileName(core);
+        string? shared = Path.GetDirectoryName(Path.GetDirectoryName(core));
         if (shared is null) return;
-        var dirs = Directory.GetDirectories(shared)
+        string[] dirs = Directory.GetDirectories(shared)
             .Select(d => Path.Combine(d, version))
             .Where(d => Directory.Exists(d) && !string.Equals(d, core, StringComparison.OrdinalIgnoreCase))
             .ToArray();
 
         Assembly? Resolve(AssemblyLoadContext context, AssemblyName name)
         {
-            foreach (var dir in dirs)
+            foreach (string? dir in dirs)
             {
-                var path = Path.Combine(dir, name.Name + ".dll");
+                string path = Path.Combine(dir, name.Name + ".dll");
                 if (File.Exists(path)) return AssemblyLoadContext.Default.LoadFromAssemblyPath(path); // one copy, shared by every context
             }
             return null;
         }
 
         AssemblyLoadContext.Default.Resolving += Resolve;
-        var mine = AssemblyLoadContext.GetLoadContext(typeof(Embedding).Assembly);
+        AssemblyLoadContext? mine = AssemblyLoadContext.GetLoadContext(typeof(Embedding).Assembly);
         if (mine is not null && mine != AssemblyLoadContext.Default) mine.Resolving += Resolve;
     }
 }

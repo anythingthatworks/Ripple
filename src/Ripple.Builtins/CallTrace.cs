@@ -24,7 +24,7 @@ public static class CallTrace
     /// <summary>Starts recording on this thread; dispose to stop.</summary>
     public static CallRecorder Record(int budget = 60000)
     {
-        var r = new CallRecorder(budget);
+        CallRecorder r = new CallRecorder(budget);
         _recorder = r;
         return r;
     }
@@ -74,10 +74,10 @@ public sealed class CallRecorder : IDisposable
     internal int Enter(string function, object?[] args)
     {
         if (_calls.Count >= _budget) { Truncated = true; return -1; }
-        var index = _calls.Count;
-        var parent = _open.Count > 0 ? _open.Peek() : -1;
-        var text = new StringBuilder();
-        for (var i = 0; i < args.Length; i++)
+        int index = _calls.Count;
+        int parent = _open.Count > 0 ? _open.Peek() : -1;
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < args.Length; i++)
         {
             if (i > 0) text.Append(", ");
             // with several arguments, a big record (a whole world) is named only, so the ones that matter fit
@@ -126,21 +126,21 @@ public static class Summary
             case Entity e: return $"#{e.Id}";
             case IEnumerable items:
             {
-                var list = new List<object?>();
-                foreach (var x in items) { list.Add(x); if (list.Count > 5) break; }
-                var count = items is ICollection c2 ? c2.Count : CountOf(items);
+                    List<object?> list = new List<object?>();
+                foreach (object? x in items) { list.Add(x); if (list.Count > 5) break; }
+                    int count = items is ICollection c2 ? c2.Count : CountOf(items);
                 if (count == 0) return "[]";
                 if (depth > 0 || count > 4 || list.Any(x => x is not null && !IsSimple(x))) return $"[{count} items]";
                 return "[" + string.Join(", ", list.Select(x => Write(x, depth + 1))) + "]";
             }
         }
-        var type = v.GetType();
+        Type type = v.GetType();
         if (type.IsGenericType && type.FullName!.StartsWith("System.ValueTuple`", StringComparison.Ordinal))
             return "(" + string.Join(", ", type.GetFields().Select(f => Write(f.GetValue(v), depth + 1))) + ")";
         if (depth > 0) return Name(type);
-        var props = type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => p.GetIndexParameters().Length == 0 && p.Name != "EqualityContract").Take(8).ToList();
-        var fields = props.Count == 0 ? type.GetFields(BindingFlags.Public | BindingFlags.Instance).Take(8).Cast<MemberInfo>().ToList() : props.Cast<MemberInfo>().ToList();
-        var parts = fields.Select(m =>
+        List<PropertyInfo> props = type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => p.GetIndexParameters().Length == 0 && p.Name != "EqualityContract").Take(8).ToList();
+        List<MemberInfo> fields = props.Count == 0 ? type.GetFields(BindingFlags.Public | BindingFlags.Instance).Take(8).Cast<MemberInfo>().ToList() : props.Cast<MemberInfo>().ToList();
+        IEnumerable<string> parts = fields.Select(m =>
         {
             object? x;
             try { x = m is PropertyInfo p ? p.GetValue(v) : ((FieldInfo)m).GetValue(v); }
@@ -158,7 +158,7 @@ public static class Summary
     /// <summary>The type's name, with its Id when it has one ("UnitState #12"), so an entity stays findable.</summary>
     public static string TypeName(object v)
     {
-        var id = v.GetType().GetProperty("Id") ?? v.GetType().GetProperty("Entity");
+        PropertyInfo? id = v.GetType().GetProperty("Id") ?? v.GetType().GetProperty("Entity");
         object? value = null;
         try { value = id?.GetValue(v); } catch { // unreadable: just the name
         }
@@ -169,8 +169,8 @@ public static class Summary
 
     private static int CountOf(IEnumerable items)
     {
-        var n = 0;
-        foreach (var _ in items) if (++n > 10000) break;
+        int n = 0;
+        foreach (object? _ in items) if (++n > 10000) break;
         return n;
     }
 

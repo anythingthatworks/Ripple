@@ -40,22 +40,22 @@ internal sealed class MutableTypeFix : ICodeFix
     private static FixPlan? Plan(FixContext c)
     {
         if (RippleSymbols.TopMember(c.Root, LanguageService.Prefix) is not FieldDeclarationSyntax field) return null;
-        var declared = field.Declaration.Type;
+        TypeSyntax declared = field.Declaration.Type;
         // For Component<T> and Event<T> the state type is the type argument.
-        var stateType = declared is GenericNameSyntax { Identifier.Text: "Component" or "Event", TypeArgumentList.Arguments.Count: 1 } table
+        TypeSyntax stateType = declared is GenericNameSyntax { Identifier.Text: "Component" or "Event", TypeArgumentList.Arguments.Count: 1 } table
             ? table.TypeArgumentList.Arguments[0]
             : declared;
 
         string? replacement = stateType switch
         {
             ArrayTypeSyntax array when array.RankSpecifiers.Count == 1 => $"ImmutableArray<{array.ElementType}>",
-            GenericNameSyntax generic when Equivalents.TryGetValue(generic.Identifier.Text, out var immutable) => $"{immutable}{generic.TypeArgumentList}",
-            QualifiedNameSyntax { Right: GenericNameSyntax g } when Equivalents.TryGetValue(g.Identifier.Text, out var immutable2) => $"{immutable2}{g.TypeArgumentList}",
+            GenericNameSyntax generic when Equivalents.TryGetValue(generic.Identifier.Text, out string? immutable) => $"{immutable}{generic.TypeArgumentList}",
+            QualifiedNameSyntax { Right: GenericNameSyntax g } when Equivalents.TryGetValue(g.Identifier.Text, out string? immutable2) => $"{immutable2}{g.TypeArgumentList}",
             _ => null,
         };
         if (replacement is null) return null;
 
-        var edits = new List<(TextSpan, string)> { (Local(stateType.Span), replacement) };
+        List<(TextSpan, string)> edits = new List<(TextSpan, string)> { (Local(stateType.Span), replacement) };
         if (ReferenceEquals(stateType, declared) && field.Declaration.Variables[0].Initializer?.Value is { } value
             && Initializer(value, replacement) is { } converted)
             edits.Add((Local(value.Span), converted));
@@ -67,7 +67,7 @@ internal sealed class MutableTypeFix : ICodeFix
     /// <summary>The initializer for the immutable type, or null to leave it as it is.</summary>
     private static string? Initializer(ExpressionSyntax value, string newType)
     {
-        var isDictionary = newType.StartsWith("ImmutableDictionary", StringComparison.Ordinal) || newType.StartsWith("ImmutableSortedDictionary", StringComparison.Ordinal);
+        bool isDictionary = newType.StartsWith("ImmutableDictionary", StringComparison.Ordinal) || newType.StartsWith("ImmutableSortedDictionary", StringComparison.Ordinal);
         IReadOnlyList<ExpressionSyntax>? items = value switch
         {
             ImplicitObjectCreationExpressionSyntax creation => creation.Initializer?.Expressions.ToList() ?? [],

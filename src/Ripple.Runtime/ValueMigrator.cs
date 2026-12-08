@@ -34,10 +34,10 @@ public static class ValueMigrator
     private static object? Convert(object? value, Type target, bool shape)
     {
         if (value is null) return target.IsValueType && Nullable.GetUnderlyingType(target) is null ? Activator.CreateInstance(target) : null;
-        var source = value.GetType();
+        Type source = value.GetType();
         if (target.IsAssignableFrom(source)) return value;
 
-        var underlying = Nullable.GetUnderlyingType(target);
+        Type? underlying = Nullable.GetUnderlyingType(target);
         if (underlying is not null) return Convert(value, underlying, shape);
 
         if (target.IsEnum)
@@ -45,7 +45,7 @@ public static class ValueMigrator
 
         if (target.IsGenericType && source.IsGenericType)
         {
-            var def = target.GetGenericTypeDefinition();
+            Type def = target.GetGenericTypeDefinition();
             if (def.FullName!.StartsWith("System.ValueTuple`", StringComparison.Ordinal))
                 return ConvertFields(value, target, shape);
             if (target.Namespace == "System.Collections.Immutable")
@@ -62,13 +62,13 @@ public static class ValueMigrator
 
     private static object ConvertFields(object value, Type target, bool shape)
     {
-        var source = value.GetType();
-        var result = RuntimeHelpers.GetUninitializedObject(target);
-        var sourceFields = FieldsOf(source);
-        foreach (var field in FieldsOf(target).Values)
+        Type source = value.GetType();
+        object result = RuntimeHelpers.GetUninitializedObject(target);
+        Dictionary<string, FieldInfo> sourceFields = FieldsOf(source);
+        foreach (FieldInfo field in FieldsOf(target).Values)
         {
-            var sourceField = sourceFields.GetValueOrDefault(field.Name);
-            var fieldValue = sourceField is null
+            FieldInfo? sourceField = sourceFields.GetValueOrDefault(field.Name);
+            object? fieldValue = sourceField is null
                 ? (field.FieldType.IsValueType ? Activator.CreateInstance(field.FieldType) : null)
                 : Convert(sourceField.GetValue(value), field.FieldType, shape);
             field.SetValue(result, fieldValue);
@@ -82,34 +82,34 @@ public static class ValueMigrator
 
     private static IEnumerable<FieldInfo> AllInstanceFields(Type t)
     {
-        for (var cur = t; cur is not null && cur != typeof(object) && cur != typeof(ValueType); cur = cur.BaseType)
-            foreach (var f in cur.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+        for (Type? cur = t; cur is not null && cur != typeof(object) && cur != typeof(ValueType); cur = cur.BaseType)
+            foreach (FieldInfo f in cur.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
                 yield return f;
     }
 
     private static object ConvertImmutable(object value, Type target, Type def, bool shape)
     {
-        var args = target.GetGenericArguments();
+        Type[] args = target.GetGenericArguments();
         if (args.Length == 2 && value is IEnumerable pairs) // ImmutableDictionary / ImmutableSortedDictionary
         {
-            var builderType = typeof(KeyValuePair<,>).MakeGenericType(args);
-            var converted = new List<object>();
-            foreach (var pair in pairs)
+            Type builderType = typeof(KeyValuePair<,>).MakeGenericType(args);
+            List<object> converted = new List<object>();
+            foreach (object? pair in pairs)
             {
-                var pt = pair.GetType();
-                var k = Convert(pt.GetProperty("Key")!.GetValue(pair), args[0], shape);
-                var v = Convert(pt.GetProperty("Value")!.GetValue(pair), args[1], shape);
+                Type pt = pair.GetType();
+                object? k = Convert(pt.GetProperty("Key")!.GetValue(pair), args[0], shape);
+                object? v = Convert(pt.GetProperty("Value")!.GetValue(pair), args[1], shape);
                 converted.Add(Activator.CreateInstance(builderType, k, v)!);
             }
-            var factory = def.Name.StartsWith("ImmutableSortedDictionary") ? typeof(ImmutableSortedDictionary) : typeof(ImmutableDictionary);
+            Type factory = def.Name.StartsWith("ImmutableSortedDictionary") ? typeof(ImmutableSortedDictionary) : typeof(ImmutableDictionary);
             return CreateRange(factory, args, Cast(converted, builderType));
         }
 
         if (args.Length == 1 && value is IEnumerable items)
         {
-            var converted = new List<object?>();
-            foreach (var item in items) converted.Add(Convert(item, args[0], shape));
-            var factory = def.Name switch
+            List<object?> converted = new List<object?>();
+            foreach (object? item in items) converted.Add(Convert(item, args[0], shape));
+            Type factory = def.Name switch
             {
                 "ImmutableArray`1" => typeof(ImmutableArray),
                 "ImmutableList`1" => typeof(ImmutableList),
@@ -128,7 +128,7 @@ public static class ValueMigrator
 
     private static object CreateRange(Type factory, Type[] args, object enumerable)
     {
-        var method = factory.GetMethods(BindingFlags.Public | BindingFlags.Static)
+        MethodInfo method = factory.GetMethods(BindingFlags.Public | BindingFlags.Static)
             .Where(m => m.Name is "CreateRange" && m.IsGenericMethodDefinition && m.GetGenericArguments().Length == args.Length)
             .First(m => m.GetParameters() is [{ ParameterType.IsGenericType: true } p] && p.ParameterType.GetGenericTypeDefinition() == typeof(IEnumerable<>));
         return method.MakeGenericMethod(args).Invoke(null, [enumerable])!;

@@ -58,7 +58,7 @@ public partial class UnitsView : Node3D
     {
         _terrain = terrain;
         _net = net;
-        foreach (var k in Kinds)
+        foreach (string k in Kinds)
         {
             _alive[k] = AddMulti(MeshFor(k), false);
             _dead[k] = AddMulti(MeshFor(k), true);
@@ -72,9 +72,9 @@ public partial class UnitsView : Node3D
             MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, Transparency = BaseMaterial3D.TransparencyEnum.Alpha },
         });
         // the rounds themselves: bright, glowing, stretched along their flight, larger the further off they are
-        foreach (var (cls, col) in BoltColors)
+        foreach ((string cls, Color col) in BoltColors)
         {
-            var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new SphereMesh { Radius = 0.5f, Height = 1, RadialSegments = 8, Rings = 4 }, InstanceCount = 2048, VisibleInstanceCount = 0 };
+            MultiMesh mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new SphereMesh { Radius = 0.5f, Height = 1, RadialSegments = 8, Rings = 4 }, InstanceCount = 2048, VisibleInstanceCount = 0 };
             AddChild(new MultiMeshInstance3D
             {
                 Multimesh = mm,
@@ -93,7 +93,7 @@ public partial class UnitsView : Node3D
 
     private MultiMesh AddMulti(Mesh mesh, bool dead)
     {
-        var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = mesh, InstanceCount = 2048, VisibleInstanceCount = 0 };
+        MultiMesh mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = mesh, InstanceCount = 2048, VisibleInstanceCount = 0 };
         AddChild(new MultiMeshInstance3D
         {
             Multimesh = mm,
@@ -104,7 +104,7 @@ public partial class UnitsView : Node3D
 
     public static Mesh MeshFor(string kind)
     {
-        var st = new SurfaceTool();
+        SurfaceTool st = new SurfaceTool();
         st.Begin(Mesh.PrimitiveType.Triangles);
         st.SetColor(Colors.White);
         switch (kind)
@@ -144,13 +144,13 @@ public partial class UnitsView : Node3D
         _clock += (float)delta;
 
         // which server frame to draw: the one it sent, run on by its clock until the next arrives
-        var c = _net.Clock;
-        var before = ShownFrame;
+        ServerClock c = _net.Clock;
+        double before = ShownFrame;
         if (_seenClock != _net.ClockVersion) { _seenClock = _net.ClockVersion; _clockSeenAt = _clock; }
         if (c.Cursor >= 0)
         {
-            var est = c.Running ? c.Cursor + Math.Min((_clock - _clockSeenAt) / c.DeltaTime * c.Speed, 4) : c.Cursor;
-            var jumped = _seenJumps != c.Jumps;
+            float est = c.Running ? c.Cursor + Math.Min((_clock - _clockSeenAt) / c.DeltaTime * c.Speed, 4) : c.Cursor;
+            bool jumped = _seenJumps != c.Jumps;
             ShownFrame = jumped || ShownFrame < 0 || Math.Abs(est - ShownFrame) > 8 || !c.Running ? est : Math.Max(ShownFrame, est);
             if (jumped)
             {
@@ -166,49 +166,49 @@ public partial class UnitsView : Node3D
         if (_seenTables != _net.TablesVersion)
         {
             _seenTables = _net.TablesVersion;
-            foreach (var b in _net.Bodies.Values)
+            foreach (BodyView b in _net.Bodies.Values)
             {
-                if (!_tracks.TryGetValue(b.Id, out var tr)) _tracks[b.Id] = tr = new Track();
+                if (!_tracks.TryGetValue(b.Id, out Track tr)) _tracks[b.Id] = tr = new Track();
                 tr.From = new Vector3(b.FromX, 0, b.FromZ); tr.To = new Vector3(b.X, 0, b.Z); tr.YawFrom = b.FromYaw; tr.YawTo = b.Yaw;
                 tr.Alive = b.Alive; tr.Kind = b.Kind; tr.Side = b.Side; tr.Platoon = b.Platoon;
             }
-            foreach (var id in new List<int>(_tracks.Keys)) if (!_net.Bodies.ContainsKey(id)) _tracks.Remove(id);
+            foreach (int id in new List<int>(_tracks.Keys)) if (!_net.Bodies.ContainsKey(id)) _tracks.Remove(id);
         }
         // how far into the tick the bodies are, as the server has them: (phase + 1) / 10, from 0 right after a tick
-        var sinceTick = _net.Phase == 9 ? 0 : _net.Phase + 1;
-        var slide = Math.Clamp((float)(sinceTick + (ShownFrame - Math.Max(c.Cursor, 0))) / 10f, 0, 1);
+        int sinceTick = _net.Phase == 9 ? 0 : _net.Phase + 1;
+        float slide = Math.Clamp((float)(sinceTick + (ShownFrame - Math.Max(c.Cursor, 0))) / 10f, 0, 1);
 
-        var count = new Dictionary<string, int>();
-        var countDead = new Dictionary<string, int>();
-        foreach (var k in Kinds) { count[k] = 0; countDead[k] = 0; }
-        foreach (var tr in _tracks.Values)
+        Dictionary<string, int> count = new Dictionary<string, int>();
+        Dictionary<string, int> countDead = new Dictionary<string, int>();
+        foreach (string k in Kinds) { count[k] = 0; countDead[k] = 0; }
+        foreach (Track tr in _tracks.Values)
         {
-            var f = slide;
-            var p = tr.From.Lerp(tr.To, f);
+            float f = slide;
+            Vector3 p = tr.From.Lerp(tr.To, f);
             tr.Yaw = Mathf.LerpAngle(tr.YawFrom, tr.YawTo, f);
             p.Y = _terrain.HeightAt(p.X, p.Z);
             tr.Now = p;
             if (!_alive.ContainsKey(tr.Kind)) continue;
-            var basis = new Basis(Vector3.Up, -tr.Yaw);
+            Basis basis = new Basis(Vector3.Up, -tr.Yaw);
             if (tr.Alive)
             {
-                var mm = _alive[tr.Kind];
-                var i = count[tr.Kind]++;
+                MultiMesh mm = _alive[tr.Kind];
+                int i = count[tr.Kind]++;
                 if (i >= mm.InstanceCount) continue;
                 mm.SetInstanceTransform(i, new Transform3D(basis, p));
                 mm.SetInstanceColor(i, SideColor(tr.Side));
             }
             else
             {
-                var mm = _dead[tr.Kind];
-                var i = countDead[tr.Kind]++;
+                MultiMesh mm = _dead[tr.Kind];
+                int i = countDead[tr.Kind]++;
                 if (i >= mm.InstanceCount) continue;
                 if (tr.Kind == "Inf") basis = basis * new Basis(Vector3.Right, Mathf.Pi / 2);
                 mm.SetInstanceTransform(i, new Transform3D(basis, p + (tr.Kind == "Inf" ? new Vector3(0, 0.25f, 0) : Vector3.Zero)));
                 mm.SetInstanceColor(i, new Color(0.18f, 0.17f, 0.16f));
             }
         }
-        foreach (var k in Kinds)
+        foreach (string k in Kinds)
         {
             _alive[k].VisibleInstanceCount = Math.Min(count[k], _alive[k].InstanceCount);
             _dead[k].VisibleInstanceCount = Math.Min(countDead[k], _dead[k].InstanceCount);
@@ -225,17 +225,17 @@ public partial class UnitsView : Node3D
 
     private void UpdateMarkers()
     {
-        var seen = new HashSet<int>();
+        HashSet<int> seen = new HashSet<int>();
         if (Overview)
         {
-            var sum = new Dictionary<int, (Vector3 P, int N)>();
-            foreach (var tr in _tracks.Values)
-                if (tr.Alive) { sum.TryGetValue(tr.Platoon, out var s); sum[tr.Platoon] = (s.P + tr.Now, s.N + 1); }
-            foreach (var u in _net.Units.Values)
+            Dictionary<int, (Vector3 P, int N)> sum = new Dictionary<int, (Vector3 P, int N)>();
+            foreach (Track tr in _tracks.Values)
+                if (tr.Alive) { sum.TryGetValue(tr.Platoon, out (Vector3 P, int N) s); sum[tr.Platoon] = (s.P + tr.Now, s.N + 1); }
+            foreach (UnitView u in _net.Units.Values)
             {
                 if (u.Kind is "Player" or "Ifv") continue;
-                var p = sum.TryGetValue(u.Id, out var s) && s.N > 0 ? s.P / s.N : new Vector3(u.X, _terrain.HeightAt(u.X, u.Z), u.Z);
-                if (!_markers.TryGetValue(u.Id, out var l))
+                Vector3 p = sum.TryGetValue(u.Id, out (Vector3 P, int N) s) && s.N > 0 ? s.P / s.N : new Vector3(u.X, _terrain.HeightAt(u.X, u.Z), u.Z);
+                if (!_markers.TryGetValue(u.Id, out Label3D l))
                 {
                     l = new Label3D { Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FixedSize = true, PixelSize = 0.0012f, FontSize = 22,
                         NoDepthTest = true, OutlineSize = 8, OutlineModulate = new Color(0, 0, 0, 0.8f), RenderPriority = 10 };
@@ -247,48 +247,48 @@ public partial class UnitsView : Node3D
                 l.GlobalPosition = p + new Vector3(0, 25, 0);
                 seen.Add(u.Id);
             }
-            foreach (var pl in _net.Players.Values)
+            foreach (PlayerView pl in _net.Players.Values)
             {
-                var key = -1000 - pl.Id;
-                if (!_markers.TryGetValue(key, out var l))
+                int key = -1000 - pl.Id;
+                if (!_markers.TryGetValue(key, out Label3D l))
                 {
                     l = new Label3D { Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FixedSize = true, PixelSize = 0.0012f, FontSize = 24,
                         NoDepthTest = true, OutlineSize = 8, OutlineModulate = new Color(0, 0, 0, 0.8f), RenderPriority = 11 };
                     AddChild(l);
                     _markers[key] = l;
                 }
-                var mine = pl.Client == _net.MyId;
+                bool mine = pl.Client == _net.MyId;
                 l.Text = mine ? "▼ YOU" : $"▼ {pl.Name}";
                 l.Modulate = mine ? new Color(1f, 0.9f, 0.3f) : new Color(0.7f, 0.9f, 1f);
                 l.GlobalPosition = new Vector3(pl.X, _terrain.HeightAt(pl.X, pl.Z) + 25, pl.Z);
                 seen.Add(key);
             }
         }
-        foreach (var id in new List<int>(_markers.Keys))
+        foreach (int id in new List<int>(_markers.Keys))
             if (!seen.Contains(id)) { _markers[id].QueueFree(); _markers.Remove(id); }
     }
 
     private void UpdatePlayers()
     {
-        var seen = new HashSet<int>();
-        foreach (var p in _net.Players.Values)
+        HashSet<int> seen = new HashSet<int>();
+        foreach (PlayerView p in _net.Players.Values)
         {
             if (p.Client == _net.MyId || p.Seat != 0) continue;
             seen.Add(p.Id);
-            if (!_players.TryGetValue(p.Id, out var v))
+            if (!_players.TryGetValue(p.Id, out (Node3D Node, Label3D Label) v))
             {
-                var node = new MeshInstance3D { Mesh = MeshFor("Inf"), MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.4f, 0.75f, 1f) } };
-                var label = new Label3D { Text = p.Name, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, Position = new Vector3(0, 2.4f, 0), FontSize = 48, PixelSize = 0.01f };
+                MeshInstance3D node = new MeshInstance3D { Mesh = MeshFor("Inf"), MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.4f, 0.75f, 1f) } };
+                Label3D label = new Label3D { Text = p.Name, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, Position = new Vector3(0, 2.4f, 0), FontSize = 48, PixelSize = 0.01f };
                 node.AddChild(label);
                 AddChild(node);
                 _players[p.Id] = v = (node, label);
             }
-            var target = new Vector3(p.X, p.Y, p.Z);
+            Vector3 target = new Vector3(p.X, p.Y, p.Z);
             v.Node.Position = v.Node.Position.DistanceTo(target) > 20 ? target : v.Node.Position.Lerp(target, 0.3f);
             v.Node.Rotation = new Vector3(0, -p.Yaw, p.Down ? Mathf.Pi / 2 : 0);
             v.Label.Text = p.Down ? $"{p.Name} (down)" : p.Name;
         }
-        foreach (var id in new List<int>(_players.Keys))
+        foreach (int id in new List<int>(_players.Keys))
             if (!seen.Contains(id)) { _players[id].Node.QueueFree(); _players.Remove(id); }
     }
 
@@ -307,8 +307,8 @@ public partial class UnitsView : Node3D
     private void CollectBoxes()
     {
         _boxes.Clear();
-        foreach (var (id, tr) in _tracks) if (tr.Alive) _boxes.Add((id, tr.Side, tr.Kind, tr.Now, tr.Yaw));
-        foreach (var p in _net.Players.Values)
+        foreach ((int id, Track tr) in _tracks) if (tr.Alive) _boxes.Add((id, tr.Side, tr.Kind, tr.Now, tr.Yaw));
+        foreach (PlayerView p in _net.Players.Values)
             if (p.Client != _net.MyId && p.Seat == 0 && !p.Down) _boxes.Add((-1, 0, "Player", new Vector3(p.X, p.Y, p.Z), 0));
         if (LocalPlayer is { } me) _boxes.Add((-1, 0, "Player", me, 0));
         if (LocalVehicle is { } v) _boxes.Add((-1, 0, "Ifv", v.P, v.Yaw));
@@ -320,21 +320,21 @@ public partial class UnitsView : Node3D
     /// </summary>
     public (int Entity, Vector3 At)? Pick(Vector3 o, Vector3 dir, float range = 6000)
     {
-        var b = o + dir * range;
-        var best = 2f;
-        var id = -1;
+        Vector3 b = o + dir * range;
+        float best = 2f;
+        int id = -1;
         void Try(int entity, string kind, Vector3 p, float yaw)
         {
-            var t = SegHit(kind, p, yaw, o, b);
+            float t = SegHit(kind, p, yaw, o, b);
             if (t >= 0 && t < best) (best, id) = (t, entity);
         }
-        foreach (var (bid, tr) in _tracks) Try(bid, tr.Kind, tr.Now, tr.Yaw);
-        foreach (var p in _net.Players.Values)
+        foreach ((int bid, Track tr) in _tracks) Try(bid, tr.Kind, tr.Now, tr.Yaw);
+        foreach (PlayerView p in _net.Players.Values)
         {
             if (p.Seat != 0 || p.Down) continue;
             Try(p.Id, "Player", p.Client == _net.MyId && LocalPlayer is { } mine ? mine : new Vector3(p.X, p.Y, p.Z), 0);
         }
-        foreach (var veh in _net.Vehicles.Values)
+        foreach (VehicleView veh in _net.Vehicles.Values)
             Try(veh.Id, "Ifv", LocalVehicle?.P ?? new Vector3(veh.X, veh.Y, veh.Z), LocalVehicle?.Yaw ?? veh.Yaw);
         return id < 0 ? null : (id, o.Lerp(b, best));
     }
@@ -342,10 +342,10 @@ public partial class UnitsView : Node3D
     /// <summary>Where an entity Pick can return is drawn now (on the ground under it), or null when it is gone.</summary>
     public Vector3? Locate(int entity)
     {
-        if (_tracks.TryGetValue(entity, out var tr)) return tr.Now;
-        if (_net.Players.TryGetValue(entity, out var p))
+        if (_tracks.TryGetValue(entity, out Track tr)) return tr.Now;
+        if (_net.Players.TryGetValue(entity, out PlayerView p))
             return p.Client == _net.MyId && LocalPlayer is { } mine ? mine : new Vector3(p.X, p.Y, p.Z);
-        if (_net.Vehicles.TryGetValue(entity, out var veh)) return LocalVehicle?.P ?? new Vector3(veh.X, veh.Y, veh.Z);
+        if (_net.Vehicles.TryGetValue(entity, out VehicleView veh)) return LocalVehicle?.P ?? new Vector3(veh.X, veh.Y, veh.Z);
         return null;
     }
 
@@ -363,11 +363,11 @@ public partial class UnitsView : Node3D
     public static float SegHit(string kind, Vector3 p, float yaw, Vector3 a, Vector3 b)
     {
         if (IsSoldier(kind)) return SegCapsule(a, b, p + new Vector3(0, 0.25f, 0), p + new Vector3(0, 1.6f, 0), 0.4f);
-        var (h, up) = BoxOf(kind);
+        (Vector3 h, float up) = BoxOf(kind);
         float s = Mathf.Sin(yaw), c = Mathf.Cos(yaw);
         Vector3 L(Vector3 q)
         {
-            var r = q - p;
+            Vector3 r = q - p;
             return new Vector3(r.X * c + r.Z * s, r.Y - up, -r.X * s + r.Z * c);
         }
         return SegBox(L(a), L(b), h);
@@ -376,19 +376,19 @@ public partial class UnitsView : Node3D
     private static float SegBox(Vector3 a, Vector3 b, Vector3 h)
     {
         float t0 = 0, t1 = 1;
-        var d = b - a;
-        for (var k = 0; k < 3; k++)
+        Vector3 d = b - a;
+        for (int k = 0; k < 3; k++)
         {
-            var o = a[k];
-            var v = d[k];
-            var e = h[k];
+            float o = a[k];
+            float v = d[k];
+            float e = h[k];
             if (Math.Abs(v) < 1e-6f)
             {
                 if (o < -e || o > e) return -1;
                 continue;
             }
-            var ta = (-e - o) / v;
-            var tb = (e - o) / v;
+            float ta = (-e - o) / v;
+            float tb = (e - o) / v;
             if (ta > tb) (ta, tb) = (tb, ta);
             t0 = Math.Max(t0, ta);
             t1 = Math.Min(t1, tb);
@@ -399,21 +399,21 @@ public partial class UnitsView : Node3D
 
     private static float SegCapsule(Vector3 p1, Vector3 q1, Vector3 p2, Vector3 q2, float r)
     {
-        var d1 = q1 - p1;
-        var d2 = q2 - p2;
-        var rr = p1 - p2;
-        var a = d1.Dot(d1);
-        var e = d2.Dot(d2);
-        var f = d2.Dot(rr);
+        Vector3 d1 = q1 - p1;
+        Vector3 d2 = q2 - p2;
+        Vector3 rr = p1 - p2;
+        float a = d1.Dot(d1);
+        float e = d2.Dot(d2);
+        float f = d2.Dot(rr);
         if (a < 1e-9f) return p1.DistanceSquaredTo(p2 + d2 * Math.Clamp(f / e, 0, 1)) <= r * r ? 0 : -1;
-        var c = d1.Dot(rr);
-        var b = d1.Dot(d2);
-        var den = a * e - b * b;
-        var s = den > 1e-9f ? Math.Clamp((b * f - c * e) / den, 0, 1) : 0;
-        var t = (b * s + f) / e;
+        float c = d1.Dot(rr);
+        float b = d1.Dot(d2);
+        float den = a * e - b * b;
+        float s = den > 1e-9f ? Math.Clamp((b * f - c * e) / den, 0, 1) : 0;
+        float t = (b * s + f) / e;
         if (t < 0) { t = 0; s = Math.Clamp(-c / a, 0, 1); }
         else if (t > 1) { t = 1; s = Math.Clamp((b - c) / a, 0, 1); }
-        var dist2 = (p1 + d1 * s).DistanceSquaredTo(p2 + d2 * t);
+        float dist2 = (p1 + d1 * s).DistanceSquaredTo(p2 + d2 * t);
         if (dist2 > r * r) return -1;
         return Math.Max(0, s - Mathf.Sqrt(r * r - dist2) / Mathf.Sqrt(a));
     }
@@ -424,13 +424,13 @@ public partial class UnitsView : Node3D
     /// </summary>
     public (int Body, float Dist) RayHit(Vector3 o, Vector3 dir, float maxDist, int mySide)
     {
-        var best = -1;
-        var bt = 2f;
-        var b = o + dir * maxDist;
-        foreach (var (id, tr) in _tracks)
+        int best = -1;
+        float bt = 2f;
+        Vector3 b = o + dir * maxDist;
+        foreach ((int id, Track tr) in _tracks)
         {
             if (!tr.Alive || tr.Side == mySide) continue;
-            var t = SegHit(tr.Kind, tr.Now, tr.Yaw, o, b);
+            float t = SegHit(tr.Kind, tr.Now, tr.Yaw, o, b);
             if (t >= 0 && t < bt) { bt = t; best = id; }
         }
         return (best, best >= 0 ? bt * maxDist : maxDist);
@@ -456,46 +456,46 @@ public partial class UnitsView : Node3D
 
     private void UpdateFx()
     {
-        var dt = _serverStep; // server time: stands still while it is paused, moves by a frame per step
-        foreach (var fx in _net.NewFx)
+        float dt = _serverStep; // server time: stands still while it is paused, moves by a frame per step
+        foreach (FxView fx in _net.NewFx)
         {
             // it went off fx.Lead before the newest round of its message: it has flown that far already
-            var lead = Math.Clamp(fx.Lead, 0, 1);
+            float lead = Math.Clamp(fx.Lead, 0, 1);
             _shells.Add(new Shell { P = fx.P + fx.V * lead + Gravity * (0.5f * lead * lead), V = fx.V + Gravity * lead, Age = lead, Kind = fx.Kind, Side = fx.Side });
             if (fx.Kind != "art") LastLaunch = (fx.P, fx.P + fx.V * 0.4f);
         }
         _net.NewFx.Clear();
         CollectBoxes();
-        for (var i = _shells.Count - 1; i >= 0; i--)
+        for (int i = _shells.Count - 1; i >= 0; i--)
         {
-            var s = _shells[i];
-            var a = s.P;
-            var b = a + s.V * dt + Gravity * (0.5f * dt * dt);
-            var len = a.DistanceTo(b);
-            var best = 2f;
-            var n = Math.Max(1, (int)Math.Ceiling(len / 8));
-            for (var k = 1; k <= n; k++)
+            Shell s = _shells[i];
+            Vector3 a = s.P;
+            Vector3 b = a + s.V * dt + Gravity * (0.5f * dt * dt);
+            float len = a.DistanceTo(b);
+            float best = 2f;
+            int n = Math.Max(1, (int)Math.Ceiling(len / 8));
+            for (int k = 1; k <= n; k++)
             {
-                var q = a.Lerp(b, k / (float)n);
+                Vector3 q = a.Lerp(b, k / (float)n);
                 if (q.Y < _terrain.HeightAt(q.X, q.Z)) { best = (k - 0.5f) / n; break; }
             }
-            var mid = (a + b) * 0.5f;
-            var reach = len * 0.5f + 8;
-            foreach (var box in _boxes)
+            Vector3 mid = (a + b) * 0.5f;
+            float reach = len * 0.5f + 8;
+            foreach ((int Id, int Side, string Kind, Vector3 P, float Yaw) box in _boxes)
             {
                 if (box.Side == s.Side || box.P.DistanceSquaredTo(mid) > reach * reach) continue;
-                var t = SegHit(box.Kind, box.P, box.Yaw, a, b);
+                float t = SegHit(box.Kind, box.P, box.Yaw, a, b);
                 if (t >= 0 && t < best) best = t;
             }
-            var wall = _terrain.SegObstacle(a, b);
+            float wall = _terrain.SegObstacle(a, b);
             if (wall >= 0 && wall < best) best = wall;
             s.Age += dt;
-            var end = best <= 1 ? a.Lerp(b, best) : b;
-            var col = s.Kind == "art" ? new Color(1f, 0.75f, 0.35f) : s.Side == 0 ? new Color(0.6f, 0.8f, 1f) : new Color(1f, 0.55f, 0.4f);
+            Vector3 end = best <= 1 ? a.Lerp(b, best) : b;
+            Color col = s.Kind == "art" ? new Color(1f, 0.75f, 0.35f) : s.Side == 0 ? new Color(0.6f, 0.8f, 1f) : new Color(1f, 0.55f, 0.4f);
             _streaks.Add(new Streak { A = a, B = end, T0 = _clock, Life = s.Kind == "art" ? 0.5f : s.Kind == "tank" ? 0.25f : 0.15f, Width = s.Kind == "art" ? 0.3f : s.Kind == "tank" ? 0.12f : 0.05f, C = col });
             if (best > 1)
             {
-                var (w, l) = s.Kind == "art" ? (0.7f, 2.2f) : s.Kind == "tank" ? (0.35f, 3f) : (0.12f, 1.8f);
+                (float w, float l) = s.Kind == "art" ? (0.7f, 2.2f) : s.Kind == "tank" ? (0.35f, 3f) : (0.12f, 1.8f);
                 _bolts.Add((b, s.V, s.Kind == "art" ? "art" : s.Side == 0 ? "blue" : "red", w, l));
             }
             if (best <= 1)
@@ -511,36 +511,36 @@ public partial class UnitsView : Node3D
         }
 
         // trails: tubes that fade, and the rounds: glowing slugs; both grow with distance so they can be seen from far off
-        var cam = GetViewport().GetCamera3D();
-        var eye = cam?.GlobalPosition ?? Vector3.Zero;
+        Camera3D cam = GetViewport().GetCamera3D();
+        Vector3 eye = cam?.GlobalPosition ?? Vector3.Zero;
         float Far(Vector3 p) => Math.Max(1, eye.DistanceTo(p) / 60);
         _streaks.RemoveAll(t => _clock - t.T0 > t.Life);
-        var shown = 0;
-        foreach (var t in _streaks)
+        int shown = 0;
+        foreach (Streak t in _streaks)
         {
             if (shown >= _tracerMesh.InstanceCount) break;
-            var d = t.B - t.A;
-            var len = d.Length();
+            Vector3 d = t.B - t.A;
+            float len = d.Length();
             if (len < 0.01f) continue;
-            var mid = (t.A + t.B) * 0.5f;
-            var alpha = Math.Clamp(1 - (_clock - t.T0) / (t.Life + 0.001f), 0, 1);
+            Vector3 mid = (t.A + t.B) * 0.5f;
+            float alpha = Math.Clamp(1 - (_clock - t.T0) / (t.Life + 0.001f), 0, 1);
             _tracerMesh.SetInstanceTransform(shown, new Transform3D(Along(d / len, t.Width * Far(mid), len), mid));
             _tracerMesh.SetInstanceColor(shown++, new Color(t.C.R, t.C.G, t.C.B, 0.7f * alpha));
         }
         _tracerMesh.VisibleInstanceCount = shown;
-        var bolts = new Dictionary<string, int>();
-        foreach (var (cls, _) in BoltColors) bolts[cls] = 0;
-        foreach (var (p, v, cls, w, l) in _bolts)
+        Dictionary<string, int> bolts = new Dictionary<string, int>();
+        foreach ((string cls, Color _) in BoltColors) bolts[cls] = 0;
+        foreach ((Vector3 p, Vector3 v, string cls, float w, float l) in _bolts)
         {
-            var mm = _boltMesh[cls];
-            var i = bolts[cls];
+            MultiMesh mm = _boltMesh[cls];
+            int i = bolts[cls];
             if (i >= mm.InstanceCount || v.LengthSquared() < 1e-6f) continue;
-            var k = Far(p);
-            var dir = v.Normalized();
+            float k = Far(p);
+            Vector3 dir = v.Normalized();
             mm.SetInstanceTransform(i, new Transform3D(Along(dir, w * k, l * k), p - dir * (l * k * 0.5f)));
             bolts[cls] = i + 1;
         }
-        foreach (var (cls, n) in bolts) _boltMesh[cls].VisibleInstanceCount = n;
+        foreach ((string cls, int n) in bolts) _boltMesh[cls].VisibleInstanceCount = n;
         BoltsDrawn = _bolts.Count;
         _bolts.Clear();
 
@@ -548,18 +548,18 @@ public partial class UnitsView : Node3D
         if (ShowHitboxes)
         {
             _lines.SurfaceBegin(Mesh.PrimitiveType.Lines);
-            foreach (var box in _boxes) DrawBox(box.Kind, box.P, box.Yaw, box.Side == 0 ? new Color(0.4f, 0.7f, 1f) : new Color(1f, 0.45f, 0.35f));
+            foreach ((int Id, int Side, string Kind, Vector3 P, float Yaw) box in _boxes) DrawBox(box.Kind, box.P, box.Yaw, box.Side == 0 ? new Color(0.4f, 0.7f, 1f) : new Color(1f, 0.45f, 0.35f));
             _lines.SurfaceEnd();
         }
 
-        for (var i = _blasts.Count - 1; i >= 0; i--)
+        for (int i = _blasts.Count - 1; i >= 0; i--)
         {
-            var (m, t0) = _blasts[i];
-            var age = _clock - t0;
+            (MeshInstance3D m, float t0) = _blasts[i];
+            float age = _clock - t0;
             if (age < 0) { m.Visible = false; continue; }
             m.Visible = true;
             if (age > 1.2f) { m.QueueFree(); _blasts.RemoveAt(i); continue; }
-            var sc = 1 + age * 6;
+            float sc = 1 + age * 6;
             m.Scale = new Vector3(sc, sc, sc);
             ((StandardMaterial3D)m.MaterialOverride).AlbedoColor = new Color(1, 0.6f, 0.2f, Math.Clamp(1 - age / 1.2f, 0, 1) * 0.8f);
         }
@@ -568,13 +568,13 @@ public partial class UnitsView : Node3D
     /// <summary>A hit box as lines: the box of a vehicle, or a soldier's capsule as a box around it.</summary>
     private void DrawBox(string kind, Vector3 p, float yaw, Color col)
     {
-        var (h, up) = IsSoldier(kind) ? (new Vector3(0.4f, 0.875f, 0.4f), 0.925f) : BoxOf(kind);
+        (Vector3 h, float up) = IsSoldier(kind) ? (new Vector3(0.4f, 0.875f, 0.4f), 0.925f) : BoxOf(kind);
         float s = Mathf.Sin(yaw), c = Mathf.Cos(yaw);
         Vector3 W(float x, float y, float z) => p + new Vector3(x * c - z * s, y + up, x * s + z * c);
-        var corners = new Vector3[8];
-        for (var k = 0; k < 8; k++) corners[k] = W((k & 1) == 0 ? -h.X : h.X, (k & 2) == 0 ? -h.Y : h.Y, (k & 4) == 0 ? -h.Z : h.Z);
+        Vector3[] corners = new Vector3[8];
+        for (int k = 0; k < 8; k++) corners[k] = W((k & 1) == 0 ? -h.X : h.X, (k & 2) == 0 ? -h.Y : h.Y, (k & 4) == 0 ? -h.Z : h.Z);
         _lines.SurfaceSetColor(col);
-        foreach (var (i, j) in Edges)
+        foreach ((int i, int j) in Edges)
         {
             _lines.SurfaceSetColor(col);
             _lines.SurfaceAddVertex(corners[i]);
@@ -588,7 +588,7 @@ public partial class UnitsView : Node3D
     /// <summary>A flash and fireball at p, delay seconds from now.</summary>
     public void SpawnBlast(Vector3 p, float delay, float radius)
     {
-        var m = new MeshInstance3D
+        MeshInstance3D m = new MeshInstance3D
         {
             Mesh = new SphereMesh { Radius = radius / 4, Height = radius / 2 },
             Position = p,
@@ -610,8 +610,8 @@ public partial class UnitsView : Node3D
     /// <summary>A basis that lays a unit mesh standing on Y (a cylinder or sphere) along dir: width w, length l.</summary>
     private static Basis Along(Vector3 dir, float w, float l)
     {
-        var side = dir.Cross(Math.Abs(dir.Y) > 0.99f ? Vector3.Right : Vector3.Up).Normalized();
-        var up = side.Cross(dir);
+        Vector3 side = dir.Cross(Math.Abs(dir.Y) > 0.99f ? Vector3.Right : Vector3.Up).Normalized();
+        Vector3 up = side.Cross(dir);
         return new Basis(side * w, dir * l, up * w);
     }
 

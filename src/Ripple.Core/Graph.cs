@@ -155,15 +155,15 @@ public sealed class ProgramGraph
 
     public string ToText()
     {
-        var sb = new StringBuilder();
+        StringBuilder sb = new StringBuilder();
         sb.AppendLine("Variables:");
-        foreach (var v in Nodes.Where(n => n.Kind == NodeKinds.Variable).OrderBy(n => n.Id, StringComparer.Ordinal))
+        foreach (GraphNode? v in Nodes.Where(n => n.Kind == NodeKinds.Variable).OrderBy(n => n.Id, StringComparer.Ordinal))
         {
-            var badges = new[] { v.PerEntity == true ? "per entity" : null, v.Defined == true ? "defined" : null, v.World, v.Conflict == true ? "set conflict" : null }
+            List<string> badges = new[] { v.PerEntity == true ? "per entity" : null, v.Defined == true ? "defined" : null, v.World, v.Conflict == true ? "set conflict" : null }
                 .OfType<string>().ToList();
             sb.AppendLine($"  {v.Id} : {v.Type}{(badges.Count > 0 ? "  [" + string.Join(", ", badges) + "]" : "")}");
             if (v.Defined == true) sb.AppendLine($"    defined from: {List(Edges.Where(e => e.To == v.Id && e.Kind == EdgeKinds.Defines).Select(e => e.From))}");
-            var writers = Edges.Where(e => e.To == v.Id && e.Kind is EdgeKinds.Write or EdgeKinds.SpawnInit)
+            IEnumerable<string> writers = Edges.Where(e => e.To == v.Id && e.Kind is EdgeKinds.Write or EdgeKinds.SpawnInit)
                 .Select(e => e.Kind == EdgeKinds.SpawnInit ? $"{LabelOf(e.From)} (spawn-init)" : $"{LabelOf(e.From)} ({e.Mark})");
             sb.AppendLine($"    writers: {List(writers)}");
             sb.AppendLine($"    triggers: {List(Edges.Where(e => e.From == v.Id && EdgeKinds.IsTrigger(e.Kind)).Select(e => LabelOf(e.To)))}");
@@ -173,10 +173,10 @@ public sealed class ProgramGraph
 
         sb.AppendLine();
         sb.AppendLine("Schedule:");
-        var i = 1;
-        foreach (var id in Order)
+        int i = 1;
+        foreach (string id in Order)
         {
-            var n = Node(id);
+            GraphNode? n = Node(id);
             sb.AppendLine(n?.Kind == NodeKinds.Reaction
                 ? $"  {i++,2}. {n.Label} ({id})"
                 : $"  {i++,2}. {id} (definition)");
@@ -186,7 +186,7 @@ public sealed class ProgramGraph
         {
             sb.AppendLine();
             sb.AppendLine("Groups:");
-            foreach (var g in Groups) sb.AppendLine($"  {g.Component}: {string.Join(", ", g.Members.Select(LabelOf))}");
+            foreach (GraphGroup g in Groups) sb.AppendLine($"  {g.Component}: {string.Join(", ", g.Members.Select(LabelOf))}");
         }
 
         sb.AppendLine();
@@ -194,7 +194,7 @@ public sealed class ProgramGraph
         else
         {
             sb.AppendLine("Diagnostics:");
-            foreach (var d in Diagnostics) sb.AppendLine("  " + d);
+            foreach (RippleDiagnostic d in Diagnostics) sb.AppendLine("  " + d);
         }
         return sb.ToString();
 
@@ -202,7 +202,7 @@ public sealed class ProgramGraph
 
         static string List(IEnumerable<string> items)
         {
-            var list = items.Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
+            List<string> list = items.Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
             return list.Count == 0 ? "-" : string.Join(", ", list);
         }
     }
@@ -223,14 +223,14 @@ public static class Schedule
 
     public static IReadOnlyList<Item> Items(IEnumerable<ListenerDecl> reactions, IEnumerable<DefinitionDecl> definitions)
     {
-        var items = new List<Item>();
-        foreach (var r in reactions)
+        List<Item> items = new List<Item>();
+        foreach (ListenerDecl r in reactions)
         {
-            var inputs = r.Triggers.Where(t => !t.Next).Select(t => t.Variable).ToHashSet(StringComparer.Ordinal);
-            var outputs = r.Writes.Where(r.OrdersWrite).ToHashSet(StringComparer.Ordinal);
+            HashSet<string> inputs = r.Triggers.Where(t => !t.Next).Select(t => t.Variable).ToHashSet(StringComparer.Ordinal);
+            HashSet<string> outputs = r.Writes.Where(r.OrdersWrite).ToHashSet(StringComparer.Ordinal);
             items.Add(new Item(r.Name, false, inputs, outputs));
         }
-        foreach (var d in definitions)
+        foreach (DefinitionDecl d in definitions)
             items.Add(new Item(d.Variable, true, d.Reads.ToHashSet(StringComparer.Ordinal), new HashSet<string>([d.Variable], StringComparer.Ordinal)));
         return items;
     }
@@ -238,31 +238,31 @@ public static class Schedule
     public static Result Compute(IReadOnlyList<Item> items, IComparer<string>? tiebreak = null)
     {
         tiebreak ??= StringComparer.Ordinal;
-        var loops = FindLoops(items);
+        List<GraphLoop> loops = FindLoops(items);
         return new Result(Order(items, tiebreak), loops);
     }
 
     /// <summary>Kahn's algorithm with a stable tiebreak; whatever is left in loops (an error) follows by tiebreak.</summary>
     public static IReadOnlyList<string> Order(IReadOnlyList<Item> items, IComparer<string> tiebreak)
     {
-        var successors = Successors(items);
-        var indegree = items.ToDictionary(i => i.Id, _ => 0, StringComparer.Ordinal);
-        foreach (var (_, next) in successors) foreach (var n in next) indegree[n]++;
-        var ready = new SortedSet<string>(indegree.Where(k => k.Value == 0).Select(k => k.Key), tiebreak);
-        var order = new List<string>();
-        var done = new HashSet<string>(StringComparer.Ordinal);
+        Dictionary<string, List<string>> successors = Successors(items);
+        Dictionary<string, int> indegree = items.ToDictionary(i => i.Id, _ => 0, StringComparer.Ordinal);
+        foreach ((string _, List<string>? next) in successors) foreach (string n in next) indegree[n]++;
+        SortedSet<string> ready = new SortedSet<string>(indegree.Where(k => k.Value == 0).Select(k => k.Key), tiebreak);
+        List<string> order = new List<string>();
+        HashSet<string> done = new HashSet<string>(StringComparer.Ordinal);
         while (true)
         {
             while (ready.Count > 0)
             {
-                var id = ready.Min!;
+                string id = ready.Min!;
                 ready.Remove(id);
                 order.Add(id);
                 done.Add(id);
-                foreach (var n in successors[id])
+                foreach (string n in successors[id])
                     if (--indegree[n] == 0) ready.Add(n);
             }
-            var rest = items.Select(i => i.Id).Where(id => !done.Contains(id)).Order(tiebreak).FirstOrDefault();
+            string? rest = items.Select(i => i.Id).Where(id => !done.Contains(id)).Order(tiebreak).FirstOrDefault();
             if (rest is null) break;
             indegree[rest] = 0;
             ready.Add(rest);
@@ -272,15 +272,15 @@ public static class Schedule
 
     private static Dictionary<string, List<string>> Successors(IReadOnlyList<Item> items)
     {
-        var byInput = new Dictionary<string, List<Item>>(StringComparer.Ordinal);
-        foreach (var item in items)
-            foreach (var v in item.Inputs)
-                (byInput.TryGetValue(v, out var list) ? list : byInput[v] = []).Add(item);
-        var successors = items.ToDictionary(i => i.Id, _ => new List<string>(), StringComparer.Ordinal);
-        foreach (var item in items)
-            foreach (var v in item.Outputs)
-                if (byInput.TryGetValue(v, out var consumers))
-                    foreach (var c in consumers)
+        Dictionary<string, List<Item>> byInput = new Dictionary<string, List<Item>>(StringComparer.Ordinal);
+        foreach (Item item in items)
+            foreach (string v in item.Inputs)
+                (byInput.TryGetValue(v, out List<Item>? list) ? list : byInput[v] = []).Add(item);
+        Dictionary<string, List<string>> successors = items.ToDictionary(i => i.Id, _ => new List<string>(), StringComparer.Ordinal);
+        foreach (Item item in items)
+            foreach (string v in item.Outputs)
+                if (byInput.TryGetValue(v, out List<Item>? consumers))
+                    foreach (Item c in consumers)
                         if (!successors[item.Id].Contains(c.Id)) successors[item.Id].Add(c.Id);
         return successors;
     }
@@ -288,47 +288,47 @@ public static class Schedule
     /// <summary>One loop per strongly connected component of the cause graph (Tarjan), as its shortest cycle through the first item.</summary>
     private static List<GraphLoop> FindLoops(IReadOnlyList<Item> items)
     {
-        var byId = items.ToDictionary(i => i.Id, StringComparer.Ordinal);
-        var successors = Successors(items);
-        var index = new Dictionary<string, int>(StringComparer.Ordinal);
-        var low = new Dictionary<string, int>(StringComparer.Ordinal);
-        var stack = new Stack<string>();
-        var onStack = new HashSet<string>(StringComparer.Ordinal);
-        var components = new List<List<string>>();
-        var counter = 0;
+        Dictionary<string, Item> byId = items.ToDictionary(i => i.Id, StringComparer.Ordinal);
+        Dictionary<string, List<string>> successors = Successors(items);
+        Dictionary<string, int> index = new Dictionary<string, int>(StringComparer.Ordinal);
+        Dictionary<string, int> low = new Dictionary<string, int>(StringComparer.Ordinal);
+        Stack<string> stack = new Stack<string>();
+        HashSet<string> onStack = new HashSet<string>(StringComparer.Ordinal);
+        List<List<string>> components = new List<List<string>>();
+        int counter = 0;
 
         void Strong(string v)
         {
             index[v] = low[v] = counter++;
             stack.Push(v);
             onStack.Add(v);
-            foreach (var w in successors[v])
+            foreach (string w in successors[v])
             {
                 if (!index.ContainsKey(w)) { Strong(w); low[v] = Math.Min(low[v], low[w]); }
                 else if (onStack.Contains(w)) low[v] = Math.Min(low[v], index[w]);
             }
             if (low[v] != index[v]) return;
-            var component = new List<string>();
+            List<string> component = new List<string>();
             string x;
             do { x = stack.Pop(); onStack.Remove(x); component.Add(x); } while (x != v);
             components.Add(component);
         }
-        foreach (var item in items.OrderBy(i => i.Id, StringComparer.Ordinal)) if (!index.ContainsKey(item.Id)) Strong(item.Id);
+        foreach (Item? item in items.OrderBy(i => i.Id, StringComparer.Ordinal)) if (!index.ContainsKey(item.Id)) Strong(item.Id);
 
-        var loops = new List<GraphLoop>();
-        foreach (var component in components)
+        List<GraphLoop> loops = new List<GraphLoop>();
+        foreach (List<string> component in components)
         {
-            var members = component.ToHashSet(StringComparer.Ordinal);
-            var start = component.Order(StringComparer.Ordinal).First();
+            HashSet<string> members = component.ToHashSet(StringComparer.Ordinal);
+            string start = component.Order(StringComparer.Ordinal).First();
             if (component.Count == 1 && !successors[start].Contains(start)) continue;
             // Shortest path from start back to start inside the component (BFS).
-            var previous = new Dictionary<string, string>(StringComparer.Ordinal);
-            var queue = new Queue<string>([start]);
-            var found = false;
+            Dictionary<string, string> previous = new Dictionary<string, string>(StringComparer.Ordinal);
+            Queue<string> queue = new Queue<string>([start]);
+            bool found = false;
             while (queue.Count > 0 && !found)
             {
-                var v = queue.Dequeue();
-                foreach (var w in successors[v].Where(members.Contains).Order(StringComparer.Ordinal))
+                string v = queue.Dequeue();
+                foreach (string? w in successors[v].Where(members.Contains).Order(StringComparer.Ordinal))
                 {
                     if (w == start) { previous[start] = v; found = true; break; }
                     if (previous.ContainsKey(w)) continue;
@@ -336,16 +336,16 @@ public static class Schedule
                     queue.Enqueue(w);
                 }
             }
-            var cycle = new List<string> { start };
-            for (var v = previous[start]; v != start; v = previous[v]) cycle.Insert(1, v);
+            List<string> cycle = new List<string> { start };
+            for (string v = previous[start]; v != start; v = previous[v]) cycle.Insert(1, v);
             // Interleave the variables that carry each step.
-            var path = new List<string>();
-            var links = new List<(string, string)>();
-            for (var k = 0; k < cycle.Count; k++)
+            List<string> path = new List<string>();
+            List<(string, string)> links = new List<(string, string)>();
+            for (int k = 0; k < cycle.Count; k++)
             {
-                var from = byId[cycle[k]];
-                var to = byId[cycle[(k + 1) % cycle.Count]];
-                var via = from.Outputs.Where(to.Inputs.Contains).Order(StringComparer.Ordinal).First();
+                Item from = byId[cycle[k]];
+                Item to = byId[cycle[(k + 1) % cycle.Count]];
+                string via = from.Outputs.Where(to.Inputs.Contains).Order(StringComparer.Ordinal).First();
                 path.Add(from.Id);
                 path.Add(via);
                 if (!to.IsDefinition) links.Add((via, to.Id));
@@ -358,14 +358,14 @@ public static class Schedule
     /// <summary>"A writes X, which triggers B; B writes Y, which defines Z; …" for a loop path.</summary>
     public static string Describe(GraphLoop loop, Func<string, string> label, Func<string, bool> isDefinition)
     {
-        var steps = new List<string>();
-        for (var k = 0; k < loop.Path.Count; k += 2)
+        List<string> steps = new List<string>();
+        for (int k = 0; k < loop.Path.Count; k += 2)
         {
-            var item = loop.Path[k];
-            var via = loop.Path[k + 1];
-            var next = loop.Path[(k + 2) % loop.Path.Count];
-            var verb = isDefinition(item) ? "defines" : "writes";
-            var effect = isDefinition(next) ? $"which {next}'s definition reads" : $"which triggers {label(next)}";
+            string item = loop.Path[k];
+            string via = loop.Path[k + 1];
+            string next = loop.Path[(k + 2) % loop.Path.Count];
+            string verb = isDefinition(item) ? "defines" : "writes";
+            string effect = isDefinition(next) ? $"which {next}'s definition reads" : $"which triggers {label(next)}";
             steps.Add($"{(isDefinition(item) ? $"the definition of {item}" : label(item))} {verb} {via}, {effect}");
         }
         return string.Join("; ", steps);

@@ -1,5 +1,6 @@
 using System.Numerics;
 using Ripple.Builtins;
+using Ripple.Compiler;
 using Ripple.Core;
 using Ripple.Runtime;
 
@@ -12,7 +13,7 @@ public sealed class DemoCopy : IDisposable
 
     public DemoCopy()
     {
-        foreach (var file in System.IO.Directory.GetFiles(Demo.Directory, "*.cs"))
+        foreach (string file in System.IO.Directory.GetFiles(Demo.Directory, "*.cs"))
             File.Copy(file, System.IO.Path.Combine(Directory, System.IO.Path.GetFileName(file)));
     }
 
@@ -20,7 +21,7 @@ public sealed class DemoCopy : IDisposable
 
     public void Edit(string fragment, string from, string to)
     {
-        var text = File.ReadAllText(Path(fragment));
+        string text = File.ReadAllText(Path(fragment));
         Assert.Contains(from, text);
         File.WriteAllText(Path(fragment), text.Replace(from, to));
     }
@@ -48,7 +49,7 @@ public class HotReloadTests
     private static float ThrustGain(RippleRuntime rt)
     {
         rt.WithoutGravity();
-        var ship = rt.TheShip();
+        Entity ship = rt.TheShip();
         rt.SetComponentJson("Velocity", ship, """{"X":0,"Y":0}""");
         rt.Frame(Key.Up);
         return rt.GetComponent<Vector2>("Velocity", ship).Length();
@@ -57,23 +58,23 @@ public class HotReloadTests
     [Fact]
     public void ChangingThrustTakesEffectAndStateIsPreserved()
     {
-        using var demo = new DemoCopy();
-        using var host = Load(demo);
-        var rt = host.Runtime;
+        using DemoCopy demo = new DemoCopy();
+        using ProgramHost host = Load(demo);
+        RippleRuntime rt = host.Runtime;
         rt.Frames(30);
-        var before = ThrustGain(rt);
+        float before = ThrustGain(rt);
         Assert.Equal(Expected(250), before, 3);
 
         rt.SetGlobal("Score", 1234);
-        var ship = rt.TheShip();
+        Entity ship = rt.TheShip();
         rt.SetComponentJson("Velocity", ship, """{"X":0,"Y":0}"""); // at rest, so the position must survive the swap unchanged
-        var shipPosition = rt.PositionOf(ship);
-        var asteroids = rt.EntitiesWith("AsteroidSize").ToList();
-        var sizes = rt.AsteroidSizes();
-        var oldProgram = rt.Program;
+        Vector2 shipPosition = rt.PositionOf(ship);
+        List<Entity> asteroids = rt.EntitiesWith("AsteroidSize").ToList();
+        List<string> sizes = rt.AsteroidSizes();
+        CompiledProgram oldProgram = rt.Program;
 
         demo.Edit(Demo.ShipControl, "const float Thrust = 250f;", "const float Thrust = 1000f;");
-        var result = host.Reload();
+        ReloadResult result = host.Reload();
         Assert.True(result.Success, string.Join("\n", result.Diagnostics));
         Assert.True(rt.HasPendingSwap);
 
@@ -87,7 +88,7 @@ public class HotReloadTests
         Assert.Equal(sizes, rt.AsteroidSizes());               // enum values migrated to the new assembly's type
         Assert.Equal(3, rt.GetGlobal<int>("Lives"));
 
-        var after = ThrustGain(rt);
+        float after = ThrustGain(rt);
         Assert.Equal(Expected(1000), after, 3);
         Assert.Empty(rt.RuntimeDiagnostics);
     }
@@ -95,17 +96,17 @@ public class HotReloadTests
     [Fact]
     public void CompileErrorKeepsTheOldCodeRunning()
     {
-        using var demo = new DemoCopy();
-        using var host = Load(demo);
-        var rt = host.Runtime;
+        using DemoCopy demo = new DemoCopy();
+        using ProgramHost host = Load(demo);
+        RippleRuntime rt = host.Runtime;
         rt.Frames(10);
         rt.SetGlobal("Score", 77);
-        var oldProgram = rt.Program;
+        CompiledProgram oldProgram = rt.Program;
 
         demo.Edit(Demo.ShipControl, "const float Thrust = 250f;", "const float Thrust = 250f +;");
-        var result = host.Reload();
+        ReloadResult result = host.Reload();
         Assert.False(result.Success);
-        var error = Assert.Single(result.Diagnostics, d => d.IsError && d.Fragment == Demo.ShipControl);
+        RippleDiagnostic error = Assert.Single(result.Diagnostics, d => d.IsError && d.Fragment == Demo.ShipControl);
         Assert.True(error.Line > 0);
         Assert.Contains(host.AllDiagnostics, d => d.Fragment == Demo.ShipControl);
         Assert.False(rt.HasPendingSwap);
@@ -126,11 +127,11 @@ public class HotReloadTests
     [Fact]
     public void RuleViolationIsReportedLikeACompileError()
     {
-        using var demo = new DemoCopy();
-        using var host = Load(demo);
+        using DemoCopy demo = new DemoCopy();
+        using ProgramHost host = Load(demo);
         host.Runtime.Frames(3);
         demo.Edit("Wrap", "Vector2 Wrap(Vector2 p, int width, int height)\n{", "Vector2 Wrap(Vector2 p, int width, int height)\n{\n    _ = Score;");
-        var result = host.Reload();
+        ReloadResult result = host.Reload();
         Assert.False(result.Success);
         Assert.Contains(result.Diagnostics, d => d.Code == Codes.ImpureHelper && d.Fragment == "Wrap");
     }
@@ -138,21 +139,21 @@ public class HotReloadTests
     [Fact]
     public void ChangedRecordShapeIsMigrated()
     {
-        using var demo = new DemoCopy();
-        using var host = Load(demo);
-        var rt = host.Runtime;
+        using DemoCopy demo = new DemoCopy();
+        using ProgramHost host = Load(demo);
+        RippleRuntime rt = host.Runtime;
         demo.Write("Badge", "record struct Badge(float Glow);\n");
         demo.Write("Badges", "Component<Badge> Badges;\n");
         Assert.True(host.Reload().Success);
         rt.Frames(10);
-        var ship = rt.TheShip();
+        Entity ship = rt.TheShip();
         rt.SetComponentJson("Badges", ship, """{"Glow":2.5}""");
 
         demo.Write("Badge", "record struct Badge(float Glow, int Flashes = 0);\n");
         Assert.True(host.Reload().Success);
         rt.Frame();
 
-        var badge = rt.GetComponent("Badges", ship)!;
+        object badge = rt.GetComponent("Badges", ship)!;
         Assert.Equal(rt.Program.FindType("Badge"), badge.GetType());
         Assert.Equal(2.5f, (float)Prop(badge, "Glow")!, 3);
         Assert.Equal(0, (int)Prop(badge, "Flashes")!);
@@ -161,9 +162,9 @@ public class HotReloadTests
     [Fact]
     public void NewVariablesAreInitialized_RemovedDropped_RetypedReinitializedWithWarning()
     {
-        using var demo = new DemoCopy();
-        using var host = Load(demo);
-        var rt = host.Runtime;
+        using DemoCopy demo = new DemoCopy();
+        using ProgramHost host = Load(demo);
+        RippleRuntime rt = host.Runtime;
         rt.Frames(5);
         rt.SetGlobal("Score", 50);
         rt.SetGlobal("Wave", 9);
@@ -179,7 +180,7 @@ public class HotReloadTests
         Assert.Equal(7, rt.GetGlobal<int>("Bonus"));
         Assert.Equal(50, rt.GetGlobal<int>("Score"));
         Assert.IsType<long>(rt.GetGlobal("Wave"));
-        var warning = Assert.Single(rt.RuntimeDiagnostics, d => d.Code == Codes.TypeChangedOnReload);
+        RippleDiagnostic warning = Assert.Single(rt.RuntimeDiagnostics, d => d.Code == Codes.TypeChangedOnReload);
         Assert.Equal("Wave", warning.Fragment);
         Assert.Equal(Severity.Warning, warning.Severity);
         rt.Frame(Key.B);
@@ -195,12 +196,12 @@ public class HotReloadTests
     [Fact]
     public void FailingInitializerKeepsTheOldProgram()
     {
-        using var demo = new DemoCopy();
-        using var host = Load(demo);
-        var rt = host.Runtime;
+        using DemoCopy demo = new DemoCopy();
+        using ProgramHost host = Load(demo);
+        RippleRuntime rt = host.Runtime;
         rt.Frames(5);
         rt.SetGlobal("Score", 99);
-        var oldProgram = rt.Program;
+        CompiledProgram oldProgram = rt.Program;
 
         demo.Write("Boom", "int Boom = 1 / Zero();\n");
         demo.Write("Zero", "int Zero() => 0;\n");
@@ -216,16 +217,16 @@ public class HotReloadTests
     [Fact]
     public async Task FileWatcherReloadsAutomatically()
     {
-        using var demo = new DemoCopy();
-        using var host = Load(demo);
-        var rt = host.Runtime;
+        using DemoCopy demo = new DemoCopy();
+        using ProgramHost host = Load(demo);
+        RippleRuntime rt = host.Runtime;
         rt.Frames(5);
-        var reloaded = new TaskCompletionSource<ReloadResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<ReloadResult> reloaded = new TaskCompletionSource<ReloadResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         host.Reloaded += r => reloaded.TrySetResult(r);
         host.StartWatching(debounceMs: 50);
 
         demo.Edit(Demo.ShipControl, "const float Thrust = 250f;", "const float Thrust = 750f;");
-        var finished = await Task.WhenAny(reloaded.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+        Task finished = await Task.WhenAny(reloaded.Task, Task.Delay(TimeSpan.FromSeconds(10)));
         Assert.Same(reloaded.Task, finished);
         Assert.True((await reloaded.Task).Success);
         rt.Frame();

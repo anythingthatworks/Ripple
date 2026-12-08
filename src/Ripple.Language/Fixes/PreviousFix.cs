@@ -16,7 +16,7 @@ internal sealed class PreviousFix : ICodeFix
 
     public IEnumerable<CodeActionDto> Offer(FixContext c)
     {
-        foreach (var (diagnostic, node) in Sites(c))
+        foreach ((RippleDiagnostic? diagnostic, SyntaxNode? node) in Sites(c))
             yield return new CodeActionDto($"{Prefix}{diagnostic.Line}:{diagnostic.Column}",
                 node is AttributeListSyntax ? "Remove [Previous]" : "Remove Previous(…)", "quickfix", Codes.PreviousNotNeeded, true);
     }
@@ -24,10 +24,10 @@ internal sealed class PreviousFix : ICodeFix
     public Task<CodeActionResult?> ApplyAsync(FixContext c, string id, string? argument, CancellationToken ct)
     {
         if (!id.StartsWith(Prefix, StringComparison.Ordinal)) return Task.FromResult<CodeActionResult?>(null);
-        var parts = id[Prefix.Length..].Split(':');
-        if (parts.Length != 2 || !int.TryParse(parts[0], out var line) || !int.TryParse(parts[1], out var column))
+        string[] parts = id[Prefix.Length..].Split(':');
+        if (parts.Length != 2 || !int.TryParse(parts[0], out int line) || !int.TryParse(parts[1], out int column))
             return Task.FromResult<CodeActionResult?>(CodeActionResult.Fail("Malformed action."));
-        var node = Sites(c).FirstOrDefault(x => x.Diagnostic.Line == line && x.Diagnostic.Column == column).Node;
+        SyntaxNode? node = Sites(c).FirstOrDefault(x => x.Diagnostic.Line == line && x.Diagnostic.Column == column).Node;
         if (node is null) return Task.FromResult<CodeActionResult?>(CodeActionResult.Fail("That Previous is no longer there."));
         return Task.FromResult<CodeActionResult?>(c.Edit([Edit(node)]));
     }
@@ -37,15 +37,15 @@ internal sealed class PreviousFix : ICodeFix
         if (node is InvocationExpressionSyntax call)
             return (new TextSpan(call.SpanStart - LanguageService.Prefix, call.Span.Length), call.ArgumentList.Arguments[0].ToString());
         // The attribute list and the space after it.
-        var span = node.FullSpan;
+        TextSpan span = node.FullSpan;
         return (new TextSpan(node.SpanStart - LanguageService.Prefix, span.End - node.SpanStart), "");
     }
 
     private static IEnumerable<(RippleDiagnostic Diagnostic, SyntaxNode Node)> Sites(FixContext c)
     {
-        foreach (var d in c.Diagnostics.Where(d => d.Code == Codes.PreviousNotNeeded && d.Line > 0))
+        foreach (RippleDiagnostic? d in c.Diagnostics.Where(d => d.Code == Codes.PreviousNotNeeded && d.Line > 0))
         {
-            var token = c.Root.FindToken(c.OffsetOf(d.Line, d.Column) + LanguageService.Prefix);
+            SyntaxToken token = c.Root.FindToken(c.OffsetOf(d.Line, d.Column) + LanguageService.Prefix);
             SyntaxNode? node = token.Parent?.AncestorsAndSelf().OfType<InvocationExpressionSyntax>()
                 .FirstOrDefault(i => i.Expression is IdentifierNameSyntax { Identifier.Text: BuiltinNames.Previous } && i.ArgumentList.Arguments.Count == 1);
             if (node is null && token.Parent?.AncestorsAndSelf().OfType<ParameterSyntax>().FirstOrDefault() is { } parameter)

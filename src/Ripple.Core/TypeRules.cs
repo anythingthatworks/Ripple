@@ -54,7 +54,7 @@ public static class TypeRules
             if (type.TypeKind == TypeKind.Delegate) return "delegates can capture mutable state";
             if (type is not INamedTypeSymbol named) return $"'{type.ToDisplayString()}' is not a supported state type";
 
-            var ns = named.ContainingNamespace?.ToDisplayString() ?? "";
+            string ns = named.ContainingNamespace?.ToDisplayString() ?? "";
 
             if (ns == "Ripple.Builtins")
             {
@@ -68,7 +68,7 @@ public static class TypeRules
 
             if (ns == "System.Collections.Immutable")
             {
-                foreach (var arg in named.TypeArguments)
+                foreach (ITypeSymbol arg in named.TypeArguments)
                     if (WhyMutable(arg, visiting) is { } reason)
                         return $"element type '{arg.ToDisplayString()}' is mutable: {reason}";
                 return null;
@@ -76,7 +76,7 @@ public static class TypeRules
 
             if (named.IsTupleType)
             {
-                foreach (var element in named.TupleElements)
+                foreach (IFieldSymbol element in named.TupleElements)
                     if (WhyMutable(element.Type, visiting) is { } reason)
                         return $"tuple element '{element.Name}' is mutable: {reason}";
                 return null;
@@ -86,7 +86,7 @@ public static class TypeRules
             {
                 // Structs have copy semantics, so assigning a member is visible as a write to the
                 // variable. Their fields must still not point at shared mutable objects.
-                foreach (var field in named.GetMembers().OfType<IFieldSymbol>())
+                foreach (IFieldSymbol field in named.GetMembers().OfType<IFieldSymbol>())
                 {
                     if (field.IsStatic || field.IsConst) continue;
                     if (WhyMutable(field.Type, visiting) is { } reason)
@@ -97,7 +97,7 @@ public static class TypeRules
 
             if (named.TypeKind == TypeKind.Class && named.IsRecord)
             {
-                foreach (var member in named.GetMembers())
+                foreach (ISymbol member in named.GetMembers())
                 {
                     if (member.IsStatic) continue;
                     if (member is IPropertySymbol { SetMethod: { IsInitOnly: false } } prop)

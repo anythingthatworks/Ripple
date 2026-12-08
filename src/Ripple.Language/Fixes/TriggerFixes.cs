@@ -16,27 +16,27 @@ internal static class Triggers
     /// <summary>The edit that adds <paramref name="parameter"/> as the function's first parameter.</summary>
     public static (TextSpan, string) AddParameter(MethodDeclarationSyntax method, string parameter)
     {
-        var open = method.ParameterList.OpenParenToken.Span.End - LanguageService.Prefix;
+        int open = method.ParameterList.OpenParenToken.Span.End - LanguageService.Prefix;
         return (new TextSpan(open, 0), method.ParameterList.Parameters.Count == 0 ? parameter : parameter + ", ");
     }
 
     /// <summary>The program and input variables a function's body reads, in order of first use (not components).</summary>
     public static IEnumerable<Candidate> ReadVariables(FixContext c, MethodDeclarationSyntax method)
     {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var id in method.Body?.DescendantNodes().OfType<IdentifierNameSyntax>() ?? method.ExpressionBody?.DescendantNodes().OfType<IdentifierNameSyntax>() ?? [])
+        HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (IdentifierNameSyntax id in method.Body?.DescendantNodes().OfType<IdentifierNameSyntax>() ?? method.ExpressionBody?.DescendantNodes().OfType<IdentifierNameSyntax>() ?? [])
             if (VariableOf(c, id) is { } v && seen.Add(v.Name)) yield return v;
     }
 
     /// <summary>The global or input variable an identifier reads, if it is one.</summary>
     public static Candidate? VariableOf(FixContext c, IdentifierNameSyntax id)
     {
-        var symbol = c.Model.GetSymbolInfo(id).Symbol;
+        ISymbol? symbol = c.Model.GetSymbolInfo(id).Symbol;
         return symbol switch
         {
             IFieldSymbol { IsConst: false } f when RippleSymbols.IsProgramClass(f.ContainingType) && RippleSymbols.TableKind(f.Type) is null =>
                 new Candidate(f.Name, f.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)),
-            IPropertySymbol p when RippleSymbols.IsBuiltin(p) && BuiltinNames.Inputs.TryGetValue(p.Name, out var type) => new Candidate(p.Name, type),
+            IPropertySymbol p when RippleSymbols.IsBuiltin(p) && BuiltinNames.Inputs.TryGetValue(p.Name, out string? type) => new Candidate(p.Name, type),
             _ => null,
         };
     }
@@ -47,9 +47,9 @@ internal static class Triggers
     /// </summary>
     public static CodeActionResult Rekey(FixContext c, IEnumerable<(TextSpan Span, string Text)> edits)
     {
-        var list = edits.ToList();
-        var text = FixContext.Apply(c.Text, list);
-        var ops = Reactions.Store(c, c.Fragment, text);
+        List<(TextSpan Span, string Text)> list = edits.ToList();
+        string text = FixContext.Apply(c.Text, list);
+        List<FileOp> ops = Reactions.Store(c, c.Fragment, text);
         return ops.Count == 1 ? c.Edit(list) : FixContext.Files(ops);
     }
 
@@ -68,30 +68,30 @@ internal sealed class NoTriggerFix : ICodeFix
 
     public IEnumerable<CodeActionDto> Offer(FixContext c)
     {
-        foreach (var (_, method) in Functions(c))
-        foreach (var (parameter, title, preferred) in Choices(c, method))
+        foreach ((RippleDiagnostic _, MethodDeclarationSyntax? method) in Functions(c))
+        foreach ((string? parameter, string? title, bool preferred) in Choices(c, method))
             yield return new CodeActionDto($"{Prefix}{parameter}", title, "quickfix", Codes.NoTrigger, preferred);
     }
 
     public Task<CodeActionResult?> ApplyAsync(FixContext c, string id, string? argument, CancellationToken ct)
     {
         if (!id.StartsWith(Prefix, StringComparison.Ordinal)) return Task.FromResult<CodeActionResult?>(null);
-        var parameter = id[Prefix.Length..];
-        var method = Functions(c).Select(f => f.Method).FirstOrDefault(m => Choices(c, m).Any(x => x.Parameter == parameter));
+        string parameter = id[Prefix.Length..];
+        MethodDeclarationSyntax? method = Functions(c).Select(f => f.Method).FirstOrDefault(m => Choices(c, m).Any(x => x.Parameter == parameter));
         if (method is null) return Task.FromResult<CodeActionResult?>(CodeActionResult.Fail("That function has a trigger now."));
         return Task.FromResult<CodeActionResult?>(Triggers.Rekey(c, [Triggers.AddParameter(method, parameter)]));
     }
 
     private static IEnumerable<(RippleDiagnostic Diagnostic, MethodDeclarationSyntax Method)> Functions(FixContext c)
     {
-        foreach (var d in c.Diagnostics.Where(d => d.Code == Codes.NoTrigger && d.Line > 0))
+        foreach (RippleDiagnostic? d in c.Diagnostics.Where(d => d.Code == Codes.NoTrigger && d.Line > 0))
             if (Triggers.MethodAt(c, c.OffsetOf(d.Line, d.Column)) is { } method) yield return (d, method);
     }
 
     private static IEnumerable<(string Parameter, string Title, bool Preferred)> Choices(FixContext c, MethodDeclarationSyntax method)
     {
         yield return ("Written<float> DeltaTime", "Run every frame (on every write to DeltaTime)", true);
-        foreach (var v in Triggers.ReadVariables(c, method).Where(v => v.Name != "DeltaTime").Take(MaxVariables))
+        foreach (Triggers.Candidate? v in Triggers.ReadVariables(c, method).Where(v => v.Name != "DeltaTime").Take(MaxVariables))
         {
             yield return ($"{v.Type} {v.Name}", $"Run when {v.Name} changes", false);
             if (!c.Analysis.Definitions.ContainsKey(v.Name))
@@ -112,26 +112,26 @@ internal sealed class ReadToTriggerFix : ICodeFix
     public IEnumerable<CodeActionDto> Offer(FixContext c)
     {
         if (Target(c) is not var (_, variable, reaction, _)) yield break;
-        foreach (var (parameter, title) in Choices(c, variable, reaction))
+        foreach ((string? parameter, string? title) in Choices(c, variable, reaction))
             yield return new CodeActionDto($"{Prefix}{parameter}", title, "refactor", null, false);
     }
 
     public Task<CodeActionResult?> ApplyAsync(FixContext c, string id, string? argument, CancellationToken ct)
     {
         if (!id.StartsWith(Prefix, StringComparison.Ordinal)) return Task.FromResult<CodeActionResult?>(null);
-        var parameter = id[Prefix.Length..];
+        string parameter = id[Prefix.Length..];
         if (Target(c) is not var (method, variable, reaction, old) || Choices(c, variable, reaction).All(x => x.Parameter != parameter))
             return Task.FromResult<CodeActionResult?>(CodeActionResult.Fail("That read is no longer there."));
         if (old is null) return Task.FromResult<CodeActionResult?>(Triggers.Rekey(c, [Triggers.AddParameter(method, parameter)]));
-        var span = new TextSpan(old.SpanStart - LanguageService.Prefix, old.Span.Length);
+        TextSpan span = new TextSpan(old.SpanStart - LanguageService.Prefix, old.Span.Length);
         return Task.FromResult<CodeActionResult?>(Triggers.Rekey(c, [(span, parameter)]));
     }
 
     private static (MethodDeclarationSyntax Method, Triggers.Candidate Variable, ListenerDecl Reaction, ParameterSyntax? Replaced)? Target(FixContext c)
     {
-        var token = c.Root.FindToken(c.Span.Start + LanguageService.Prefix);
+        SyntaxToken token = c.Root.FindToken(c.Span.Start + LanguageService.Prefix);
         if (token.Parent is not IdentifierNameSyntax id || Triggers.VariableOf(c, id) is not { } variable) return null;
-        var method = id.AncestorsAndSelf().OfType<MethodDeclarationSyntax>().FirstOrDefault();
+        MethodDeclarationSyntax? method = id.AncestorsAndSelf().OfType<MethodDeclarationSyntax>().FirstOrDefault();
         if (method is null || c.Analysis.ReactionIn(c.Fragment) is not { } reaction) return null;
         if (reaction.Triggers.Any(t => t.Variable == variable.Name)) return null; // already the trigger
         if (id.Parent is AssignmentExpressionSyntax a && a.Left == id) return null; // a write, not a read
@@ -149,7 +149,7 @@ internal sealed class ReadToTriggerFix : ICodeFix
 
     private static IEnumerable<(string Parameter, string Title)> Choices(FixContext c, Triggers.Candidate v, ListenerDecl reaction)
     {
-        var instead = reaction.Triggers.Count == 1 ? $" instead of {reaction.Triggers[0].Variable}" : "";
+        string instead = reaction.Triggers.Count == 1 ? $" instead of {reaction.Triggers[0].Variable}" : "";
         yield return ($"{v.Type} {v.Name}", $"Trigger on {v.Name}{instead}: run when it changes ({v.Type} {v.Name})");
         yield return ($"Changed<{v.Type}> {v.Name}", $"Trigger on {v.Name}{instead}: run when it changes, with old and new (Changed<{v.Type}>)");
         // A defined variable is never written, so it has no writes to run on.

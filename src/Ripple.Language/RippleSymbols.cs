@@ -19,7 +19,7 @@ internal static class RippleSymbols
     public static bool IsBuiltin(ISymbol symbol)
     {
         if (symbol.ContainingType?.OriginalDefinition is { Name: nameof(ProgramBase) } t && t.ContainingNamespace.ToDisplayString() == "Ripple.Builtins") return true;
-        var ns = (symbol as INamespaceOrTypeSymbol ?? symbol.ContainingType as ISymbol)?.ContainingNamespace?.ToDisplayString();
+        string? ns = (symbol as INamespaceOrTypeSymbol ?? symbol.ContainingType as ISymbol)?.ContainingNamespace?.ToDisplayString();
         return ns == "Ripple.Builtins" || symbol is INamespaceSymbol { Name: "Builtins" } && symbol.ContainingNamespace?.Name == "Ripple";
     }
 
@@ -57,7 +57,7 @@ internal static class RippleSymbols
     /// <summary>The value type shown for a variable: the element type of a table or event, otherwise its own type.</summary>
     public static string ValueType(ISymbol symbol)
     {
-        var type = symbol switch { IFieldSymbol f => f.Type, IPropertySymbol p => p.Type, IParameterSymbol a => a.Type, _ => null };
+        ITypeSymbol? type = symbol switch { IFieldSymbol f => f.Type, IPropertySymbol p => p.Type, IParameterSymbol a => a.Type, _ => null };
         if (type is null) return "";
         if (TableKind(type) is not null) type = ((INamedTypeSymbol)type).TypeArguments[0];
         return type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
@@ -68,7 +68,7 @@ internal static class RippleSymbols
     {
         if (type is INamedTypeSymbol { IsGenericType: true } named && named.IsDefinition)
         {
-            var arg = compilation.GetSpecialType(SpecialType.System_Int32);
+            INamedTypeSymbol arg = compilation.GetSpecialType(SpecialType.System_Int32);
             type = named.Construct(named.TypeParameters.Select(_ => (ITypeSymbol)arg).ToArray());
         }
         return !TypeRules.IsImmutable(type);
@@ -77,7 +77,7 @@ internal static class RippleSymbols
     /// <summary>The fragment's top-level member (inside the analyzer's wrapper class) that contains a document position.</summary>
     public static MemberDeclarationSyntax? TopMember(SyntaxNode root, int position)
     {
-        var wrapper = root.ChildNodes().OfType<ClassDeclarationSyntax>().FirstOrDefault();
+        ClassDeclarationSyntax? wrapper = root.ChildNodes().OfType<ClassDeclarationSyntax>().FirstOrDefault();
         return wrapper?.Members.FirstOrDefault(m => m.FullSpan.Contains(position) || m.FullSpan.End == position) ?? wrapper?.Members.FirstOrDefault();
     }
 
@@ -87,9 +87,9 @@ internal static class RippleSymbols
     public static MethodRole RoleOf(MemberDeclarationSyntax? member)
     {
         if (member is not MethodDeclarationSyntax method) return MethodRole.None;
-        var returnsVoid = method.ReturnType is PredefinedTypeSyntax p && p.Keyword.IsKind(SyntaxKind.VoidKeyword);
+        bool returnsVoid = method.ReturnType is PredefinedTypeSyntax p && p.Keyword.IsKind(SyntaxKind.VoidKeyword);
         if (!returnsVoid || method.TypeParameterList is not null) return MethodRole.Helper;
-        var parameters = method.ParameterList.Parameters.ToList();
+        List<ParameterSyntax> parameters = method.ParameterList.Parameters.ToList();
         if (parameters.Count == 0) return MethodRole.Listener;
         // A function's parameters are an Entity, components (ref/in) and triggers: by-value parameters named after a
         // variable, which are PascalCase like every variable (a helper's parameters are camelCase), or Written<T>/Changed<T>.
@@ -104,11 +104,11 @@ internal static class RippleSymbols
     /// <summary>The symbol a token names, or declares.</summary>
     public static ISymbol? SymbolAt(SemanticModel model, SyntaxToken token, CancellationToken ct = default)
     {
-        var node = token.Parent;
+        SyntaxNode? node = token.Parent;
         while (node is not null)
         {
-            var info = model.GetSymbolInfo(node, ct);
-            var symbol = info.Symbol ?? info.CandidateSymbols.FirstOrDefault() ?? model.GetDeclaredSymbol(node, ct);
+            SymbolInfo info = model.GetSymbolInfo(node, ct);
+            ISymbol? symbol = info.Symbol ?? info.CandidateSymbols.FirstOrDefault() ?? model.GetDeclaredSymbol(node, ct);
             if (symbol is not null) return symbol;
             if (node is not (IdentifierNameSyntax or GenericNameSyntax or QualifiedNameSyntax)) break;
             node = node.Parent;
@@ -119,10 +119,10 @@ internal static class RippleSymbols
     /// <summary>The identifier token at (or just before) a position.</summary>
     public static SyntaxToken IdentifierAt(SyntaxNode root, int position)
     {
-        var token = root.FindToken(position);
+        SyntaxToken token = root.FindToken(position);
         if (!token.IsKind(SyntaxKind.IdentifierToken) && position > 0)
         {
-            var before = root.FindToken(position - 1);
+            SyntaxToken before = root.FindToken(position - 1);
             if (before.IsKind(SyntaxKind.IdentifierToken) && before.Span.End == position) token = before;
         }
         return token;

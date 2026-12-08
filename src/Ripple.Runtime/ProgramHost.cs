@@ -48,10 +48,10 @@ public sealed class ProgramHost : IDisposable
 
     public static ProgramHost Load(string directory, RuntimeOptions? options = null)
     {
-        var full = Path.GetFullPath(directory);
-        var result = ProgramCompiler.Compile(ProgramSource.FromDirectory(full));
+        string full = Path.GetFullPath(directory);
+        CompileResult result = ProgramCompiler.Compile(ProgramSource.FromDirectory(full));
         if (!result.Success) throw new ProgramLoadException(result.Diagnostics);
-        var host = new ProgramHost(full, new RippleRuntime(result.Program!, options), result.Analysis);
+        ProgramHost host = new ProgramHost(full, new RippleRuntime(result.Program!, options), result.Analysis);
         host._signature = Signature(result.Analysis.Source);
         return host;
     }
@@ -92,31 +92,31 @@ public sealed class ProgramHost : IDisposable
             CompileResult result;
             try
             {
-                var source = ProgramSource.FromDirectory(Directory);
-                var signature = Signature(source);
+                ProgramSource source = ProgramSource.FromDirectory(Directory);
+                string signature = Signature(source);
                 if (onlyIfChanged && signature == _signature) return null;
                 _signature = signature;
                 result = ProgramCompiler.Compile(source);
             }
             catch (Exception ex)
             {
-                var diag = new RippleDiagnostic(Severity.Error, Codes.ReloadFailed, $"Reload failed: {ex.Message}");
+                RippleDiagnostic diag = new RippleDiagnostic(Severity.Error, Codes.ReloadFailed, $"Reload failed: {ex.Message}");
                 CompileDiagnostics = [diag];
-                var failed = new ReloadResult(false, CompileDiagnostics, ++Version);
+                ReloadResult failed = new ReloadResult(false, CompileDiagnostics, ++Version);
                 Reloaded?.Invoke(failed);
                 return failed;
             }
 
             LatestAnalysis = result.Analysis;
             CompileDiagnostics = result.Diagnostics;
-            var version = Version + 1;
+            int version = Version + 1;
             if (result.Success)
             {
                 Runtime.ClearRuntimeDiagnostics();
                 Runtime.RequestSwap(result.Program!, renames, version); // the frames it computes are labeled with this version
             }
             Version = version;
-            var reload = new ReloadResult(result.Success, result.Diagnostics, version);
+            ReloadResult reload = new ReloadResult(result.Success, result.Diagnostics, version);
             Reloaded?.Invoke(reload);
             return reload;
         }

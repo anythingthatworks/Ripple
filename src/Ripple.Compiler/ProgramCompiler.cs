@@ -3,6 +3,8 @@ using System.Runtime.Loader;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Emit;
+using Microsoft.CodeAnalysis.Text;
 using Ripple.Builtins;
 using Ripple.Core;
 
@@ -28,37 +30,37 @@ public static class ProgramCompiler
     {
         if (analysis.HasErrors) return new CompileResult(null, analysis, analysis.Diagnostics);
 
-        var trees = new List<SyntaxTree> { analysis.PreludeTree };
-        var fragmentOfTree = new Dictionary<SyntaxTree, string>();
-        foreach (var (name, tree) in analysis.Trees)
+        List<SyntaxTree> trees = new List<SyntaxTree> { analysis.PreludeTree };
+        Dictionary<SyntaxTree, string> fragmentOfTree = new Dictionary<SyntaxTree, string>();
+        foreach ((string? name, SyntaxTree? tree) in analysis.Trees)
         {
-            var model = analysis.Compilation.GetSemanticModel(tree);
-            var root = new VariableRewriter(model, analysis).Visit(tree.GetRoot());
-            var helpers = analysis.Helpers.Values.Where(h => h.Fragment == name).Select(h => h.Symbol.Name).ToHashSet(StringComparer.Ordinal);
+            SemanticModel model = analysis.Compilation.GetSemanticModel(tree);
+            SyntaxNode root = new VariableRewriter(model, analysis).Visit(tree.GetRoot());
+            HashSet<string> helpers = analysis.Helpers.Values.Where(h => h.Fragment == name).Select(h => h.Symbol.Name).ToHashSet(StringComparer.Ordinal);
             if (helpers.Count > 0) root = new CallTraceRewriter(helpers).Visit(root);
-            var rewritten = tree.WithRootAndOptions(root, tree.Options);
+            SyntaxTree rewritten = tree.WithRootAndOptions(root, tree.Options);
             trees.Add(rewritten);
             fragmentOfTree[rewritten] = name;
         }
 
-        var glue = GlueGenerator.Generate(analysis);
-        var glueTree = CSharpSyntaxTree.ParseText(glue, RoslynSetup.ParseOptions, path: "<generated>", encoding: Encoding.UTF8);
+        string glue = GlueGenerator.Generate(analysis);
+        SyntaxTree glueTree = CSharpSyntaxTree.ParseText(glue, RoslynSetup.ParseOptions, path: "<generated>", encoding: Encoding.UTF8);
         trees.Add(glueTree);
 
-        var id = Interlocked.Increment(ref _counter);
-        var compilation = CSharpCompilation.Create($"RippleProgram{id}", trees, RoslynSetup.References, RoslynSetup.CompilationOptions);
+        int id = Interlocked.Increment(ref _counter);
+        CSharpCompilation compilation = CSharpCompilation.Create($"RippleProgram{id}", trees, RoslynSetup.References, RoslynSetup.CompilationOptions);
 
-        using var pe = new MemoryStream();
-        using var pdb = new MemoryStream();
-        var emit = compilation.Emit(pe, pdb);
+        using MemoryStream pe = new MemoryStream();
+        using MemoryStream pdb = new MemoryStream();
+        EmitResult emit = compilation.Emit(pe, pdb);
         if (!emit.Success)
         {
-            var diags = analysis.Diagnostics.ToList();
-            foreach (var d in emit.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error))
+            List<RippleDiagnostic> diags = analysis.Diagnostics.ToList();
+            foreach (Diagnostic? d in emit.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error))
             {
-                var fragment = d.Location.SourceTree is { } t && fragmentOfTree.TryGetValue(t, out var f) ? f : null;
-                var line = d.Location.GetMappedLineSpan().StartLinePosition;
-                var where = fragment is null ? $" (in generated code: {GeneratedLine(glue, line.Line)})" : "";
+                string? fragment = d.Location.SourceTree is { } t && fragmentOfTree.TryGetValue(t, out string? f) ? f : null;
+                LinePosition line = d.Location.GetMappedLineSpan().StartLinePosition;
+                string where = fragment is null ? $" (in generated code: {GeneratedLine(glue, line.Line)})" : "";
                 diags.Add(new RippleDiagnostic(Severity.Error, Codes.CompileError, $"{d.Id}: {d.GetMessage()}{where}", fragment,
                     fragment is null ? 0 : line.Line + 1, fragment is null ? 0 : line.Character + 1));
             }
@@ -67,15 +69,15 @@ public static class ProgramCompiler
 
         pe.Position = 0;
         pdb.Position = 0;
-        var context = new ProgramLoadContext($"ripple-{id}");
-        var assembly = context.LoadFromStream(pe, pdb);
-        var type = assembly.GetType("RippleProgram") ?? throw new InvalidOperationException("Compiled assembly has no RippleProgram type.");
+        ProgramLoadContext context = new ProgramLoadContext($"ripple-{id}");
+        Assembly assembly = context.LoadFromStream(pe, pdb);
+        Type type = assembly.GetType("RippleProgram") ?? throw new InvalidOperationException("Compiled assembly has no RippleProgram type.");
         return new CompileResult(new CompiledProgram(id, analysis, context, assembly, type, glue), analysis, analysis.Diagnostics);
     }
 
     private static string GeneratedLine(string source, int line)
     {
-        var lines = source.Split('\n');
+        string[] lines = source.Split('\n');
         return line >= 0 && line < lines.Length ? lines[line].Trim() : "?";
     }
 }
@@ -126,9 +128,9 @@ internal sealed class ProgramLoadContext(string name) : AssemblyLoadContext(name
 {
     protected override Assembly? Load(AssemblyName assemblyName)
     {
-        var builtins = typeof(ProgramBase).Assembly;
+        Assembly builtins = typeof(ProgramBase).Assembly;
         if (AssemblyName.ReferenceMatchesDefinition(assemblyName, builtins.GetName())) return builtins;
-        var host = GetLoadContext(builtins);
+        AssemblyLoadContext? host = GetLoadContext(builtins);
         if (host is null || host == Default) return null;
         try { return host.LoadFromAssemblyName(assemblyName); }
         catch (Exception e) when (e is FileNotFoundException or FileLoadException or BadImageFormatException) { return null; }

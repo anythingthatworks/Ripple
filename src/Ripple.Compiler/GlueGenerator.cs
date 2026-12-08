@@ -17,8 +17,8 @@ internal static class GlueGenerator
 
     public static string Generate(ProgramAnalysis analysis)
     {
-        var sb = new StringBuilder();
-        var variables = analysis.Variables.Values
+        StringBuilder sb = new StringBuilder();
+        List<VariableDecl> variables = analysis.Variables.Values
             .Where(v => v.Kind != VariableKind.Builtin)
             .OrderBy(v => v.Name, StringComparer.Ordinal)
             .ToList();
@@ -27,10 +27,10 @@ internal static class GlueGenerator
         sb.AppendLine("partial class RippleProgram");
         sb.AppendLine("{");
         sb.AppendLine($"    private {B}IProgramState __state;");
-        foreach (var v in variables.Where(v => v.Kind == VariableKind.Global))
+        foreach (VariableDecl? v in variables.Where(v => v.Kind == VariableKind.Global))
             sb.AppendLine($"    private {B}GlobalVar<{v.FullTypeName}> {GlobalCell(v.Name)};");
         // Defined variables: a global reads its cell; a per-entity one is a table like a component.
-        foreach (var v in variables.Where(v => v.IsDefined))
+        foreach (VariableDecl? v in variables.Where(v => v.IsDefined))
             sb.AppendLine(v.Kind == VariableKind.Global
                 ? $"    private {v.FullTypeName} {v.Name} => {GlobalCell(v.Name)}.Value;"
                 : $"    private {B}Component<{v.FullTypeName}> {v.Name};");
@@ -40,9 +40,9 @@ internal static class GlueGenerator
         sb.AppendLine($"    public override void __Bind({B}IProgramState state)");
         sb.AppendLine("    {");
         sb.AppendLine("        __state = state;");
-        foreach (var v in variables)
+        foreach (VariableDecl? v in variables)
         {
-            var t = v.FullTypeName;
+            string? t = v.FullTypeName;
             if (v.Kind == VariableKind.Global)
                 sb.AppendLine($"        {GlobalCell(v.Name)} = state.Global<{t}>({Lit(v.Name)}, {Lit(t!)}, () => {(v.IsDefined ? "default" : v.Initializer?.ToString())});");
             else
@@ -51,37 +51,37 @@ internal static class GlueGenerator
         sb.AppendLine("    }");
 
         // ---- reaction runners
-        foreach (var f in analysis.Listeners.Values.OrderBy(l => l.Name, StringComparer.Ordinal))
+        foreach (ListenerDecl? f in analysis.Listeners.Values.OrderBy(l => l.Name, StringComparer.Ordinal))
             GenerateRunner(sb, f);
 
         // ---- definition evaluators
-        foreach (var d in analysis.Definitions.Values.OrderBy(d => d.Variable, StringComparer.Ordinal))
+        foreach (DefinitionDecl? d in analysis.Definitions.Values.OrderBy(d => d.Variable, StringComparer.Ordinal))
             GenerateDefinition(sb, d);
 
         // ---- lookups
         sb.AppendLine();
         sb.AppendLine($"    public override global::System.Action<{B}Invocation> __GetFunction(string name) => name switch");
         sb.AppendLine("    {");
-        foreach (var f in analysis.Listeners.Values.OrderBy(l => l.Name, StringComparer.Ordinal))
+        foreach (ListenerDecl? f in analysis.Listeners.Values.OrderBy(l => l.Name, StringComparer.Ordinal))
             sb.AppendLine($"        {Lit(f.Name)} => {Runner(f)},");
         sb.AppendLine("        _ => null,");
         sb.AppendLine("    };");
 
         sb.AppendLine($"    public override global::System.Func<object> __GetDefinition(string name) => name switch");
         sb.AppendLine("    {");
-        foreach (var d in analysis.Definitions.Values.Where(d => !d.PerEntity).OrderBy(d => d.Variable, StringComparer.Ordinal))
+        foreach (DefinitionDecl? d in analysis.Definitions.Values.Where(d => !d.PerEntity).OrderBy(d => d.Variable, StringComparer.Ordinal))
             sb.AppendLine($"        {Lit(d.Variable)} => {Evaluator(d)},");
         sb.AppendLine("        _ => null,");
         sb.AppendLine("    };");
         sb.AppendLine($"    public override global::System.Func<{B}Entity, object> __GetPerEntityDefinition(string name) => name switch");
         sb.AppendLine("    {");
-        foreach (var d in analysis.Definitions.Values.Where(d => d.PerEntity).OrderBy(d => d.Variable, StringComparer.Ordinal))
+        foreach (DefinitionDecl? d in analysis.Definitions.Values.Where(d => d.PerEntity).OrderBy(d => d.Variable, StringComparer.Ordinal))
             sb.AppendLine($"        {Lit(d.Variable)} => {Evaluator(d)},");
         sb.AppendLine("        _ => null,");
         sb.AppendLine("    };");
         sb.AppendLine($"    public override global::System.Func<global::System.Collections.Generic.IReadOnlyList<{B}Entity>> __GetDefinitionDomain(string name) => name switch");
         sb.AppendLine("    {");
-        foreach (var d in analysis.Definitions.Values.Where(d => d.PerEntity).OrderBy(d => d.Variable, StringComparer.Ordinal))
+        foreach (DefinitionDecl? d in analysis.Definitions.Values.Where(d => d.PerEntity).OrderBy(d => d.Variable, StringComparer.Ordinal))
             sb.AppendLine($"        {Lit(d.Variable)} => {Domain(d)},");
         sb.AppendLine("        _ => null,");
         sb.AppendLine("    };");
@@ -99,11 +99,11 @@ internal static class GlueGenerator
     /// </summary>
     private static void GenerateDefinition(StringBuilder sb, DefinitionDecl d)
     {
-        var t = d.FullTypeName;
+        string t = d.FullTypeName;
         sb.AppendLine();
         if (d.PerEntity)
         {
-            var part = d.Parts[0];
+            DefinitionPart part = d.Parts[0];
             sb.AppendLine($"    private object {Evaluator(d)}({B}Entity __e) => {Call(part, "__e")};");
             sb.AppendLine($"    private global::System.Collections.Generic.IReadOnlyList<{B}Entity> {Domain(d)}() => __state.Query({string.Join(", ", part.Params.Select(p => p.Component + ".Table"))});");
             return;
@@ -116,7 +116,7 @@ internal static class GlueGenerator
         sb.AppendLine($"    private object {Evaluator(d)}()");
         sb.AppendLine("    {");
         sb.AppendLine($"        {t} __sum = default; var __any = false;");
-        foreach (var part in d.Parts)
+        foreach (DefinitionPart part in d.Parts)
         {
             if (part.Params.Count == 0)
             {
@@ -144,10 +144,10 @@ internal static class GlueGenerator
         sb.AppendLine();
         sb.AppendLine($"    private void {Runner(f)}({B}Invocation __inv)");
         sb.AppendLine("    {");
-        for (var i = 0; i < f.Triggers.Count; i++)
+        for (int i = 0; i < f.Triggers.Count; i++)
         {
-            var t = f.Triggers[i];
-            var (type, value) = t.Form switch
+            TriggerDecl t = f.Triggers[i];
+            (string? type, string? value) = t.Form switch
             {
                 TriggerForm.Written => ($"{B}Written<{t.FullTypeName}>", $"new {B}Written<{t.FullTypeName}>({B}Invocation.As<{t.FullTypeName}>(__inv.New[{i}]), {B}Invocation.As<{t.FullTypeName}>(__inv.Old[{i}]))"),
                 TriggerForm.Changed => ($"{B}Changed<{t.FullTypeName}>", $"new {B}Changed<{t.FullTypeName}>({B}Invocation.As<{t.FullTypeName}>(__inv.Old[{i}]), {B}Invocation.As<{t.FullTypeName}>(__inv.New[{i}]))"),
@@ -166,7 +166,7 @@ internal static class GlueGenerator
             return;
         }
 
-        var components = f.Params.Select(p => p.Component).ToList();
+        List<string> components = f.Params.Select(p => p.Component).ToList();
         sb.AppendLine("        __EntitiesProcessed = 0;");
         sb.AppendLine(f.HasComponentTrigger
             ? $"        var __entities = __inv.Entity is int __id ? new[] {{ new {B}Entity(__id) }} : global::System.Array.Empty<{B}Entity>();"
@@ -174,17 +174,17 @@ internal static class GlueGenerator
         sb.AppendLine("        foreach (var __e in __entities)");
         sb.AppendLine("        {");
         sb.AppendLine($"            if ({string.Join(" || ", components.Select(c => $"!{c}.Has(__e)"))}) continue;");
-        for (var i = 0; i < f.Params.Count; i++)
+        for (int i = 0; i < f.Params.Count; i++)
         {
-            var p = f.Params[i];
+            ListenerParam p = f.Params[i];
             sb.AppendLine($"            var __a{i} = {p.Component}[__e];");
             if (p.IsRef && f.KindOfWrite(p.Component) == WriteKind.Add) sb.AppendLine($"            var __b{i} = __a{i};");
         }
         sb.AppendLine("            __EntitiesProcessed++;");
         sb.AppendLine($"            {f.MethodName}({string.Join(", ", Arguments(f))});");
-        for (var i = 0; i < f.Params.Count; i++)
+        for (int i = 0; i < f.Params.Count; i++)
         {
-            var p = f.Params[i];
+            ListenerParam p = f.Params[i];
             if (!p.IsRef || !f.Writes.Contains(p.Component)) continue;
             sb.AppendLine(f.KindOfWrite(p.Component) == WriteKind.Add
                 ? $"            {p.Component}.Add(__e, ({p.FullTypeName})(__a{i} - __b{i}), (__v, __d) => ({p.FullTypeName})(__v + __d));"

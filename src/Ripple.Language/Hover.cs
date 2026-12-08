@@ -16,24 +16,24 @@ public sealed partial class LanguageService
     /// <summary>Roslyn's quick info (type, signature, documentation), then a Ripple section with live state for program declarations (C5).</summary>
     public async Task<HoverResult?> HoverAsync(LangRequest request, CancellationToken ct = default)
     {
-        var snap = Take(request);
-        var position = snap.ToDocument(request.Line, request.Column);
-        var root = (await snap.Document.GetSyntaxRootAsync(ct))!;
-        var model = (await snap.Document.GetSemanticModelAsync(ct))!;
-        var contents = new List<string>();
+        Snapshot snap = Take(request);
+        int position = snap.ToDocument(request.Line, request.Column);
+        SyntaxNode root = (await snap.Document.GetSyntaxRootAsync(ct))!;
+        SemanticModel model = (await snap.Document.GetSemanticModelAsync(ct))!;
+        List<string> contents = new List<string>();
         LangRange? range = null;
 
-        var service = QuickInfoService.GetService(snap.Document);
+        QuickInfoService? service = QuickInfoService.GetService(snap.Document);
         if (service is not null && await service.GetQuickInfoAsync(snap.Document, position, ct) is { } info)
         {
             range = snap.ToRange(info.Span);
-            var description = info.Sections.FirstOrDefault(s => s.Kind == QuickInfoSectionKinds.Description);
+            QuickInfoSection? description = info.Sections.FirstOrDefault(s => s.Kind == QuickInfoSectionKinds.Description);
             if (description is not null) contents.Add(Markdown.Code(snap.Mangler.Unmangle(description.Text)));
-            foreach (var section in info.Sections.Where(s => s.Kind != QuickInfoSectionKinds.Description && s.Text.Trim().Length > 0))
+            foreach (QuickInfoSection? section in info.Sections.Where(s => s.Kind != QuickInfoSectionKinds.Description && s.Text.Trim().Length > 0))
                 contents.Add(Markdown.Escape(snap.Mangler.Unmangle(section.Text.Trim())));
         }
 
-        var token = RippleSymbols.IdentifierAt(root, position);
+        SyntaxToken token = RippleSymbols.IdentifierAt(root, position);
         if (token.IsKind(SyntaxKind.IdentifierToken) && RippleSection(snap, model, token, ct) is { } ripple)
         {
             contents.Add(ripple);
@@ -44,13 +44,13 @@ public sealed partial class LanguageService
 
     private string? RippleSection(Snapshot snap, SemanticModel model, SyntaxToken token, CancellationToken ct)
     {
-        var analysis = snap.DiskAnalysis;
-        var graph = analysis.Graph;
-        var live = _context.Live;
-        var symbol = RippleSymbols.SymbolAt(model, token, ct);
+        ProgramAnalysis analysis = snap.DiskAnalysis;
+        ProgramGraph graph = analysis.Graph;
+        ILiveInfo? live = _context.Live;
+        ISymbol? symbol = RippleSymbols.SymbolAt(model, token, ct);
 
         // Previous(X) is X now (TRIGGERS_SPEC 3.4).
-        var invocation = token.Parent?.AncestorsAndSelf().OfType<InvocationExpressionSyntax>().FirstOrDefault(i =>
+        InvocationExpressionSyntax? invocation = token.Parent?.AncestorsAndSelf().OfType<InvocationExpressionSyntax>().FirstOrDefault(i =>
             i.Expression is IdentifierNameSyntax { Identifier.Text: BuiltinNames.Previous });
         if (invocation is not null && token.Parent == invocation.Expression)
             return "**Previous(…)** is no longer needed: every read already sees the value at the start of the instant (RP031).";
@@ -60,7 +60,7 @@ public sealed partial class LanguageService
         {
             if (symbol is IMethodSymbol { ReturnsVoid: true })
                 return ReactionIn(snap, analysis) is { } reaction ? ReactionSection(reaction, graph, live) : null;
-            var original = snap.Mangler.Unmangle(symbol.Name);
+            string original = snap.Mangler.Unmangle(symbol.Name);
             symbol = symbol.ContainingType?.GetMembers(original).OfType<IFieldSymbol>().FirstOrDefault() ?? (ISymbol?)null;
             if (symbol is null && original == BuiltinNames.Screen) return VariableSection(BuiltinNames.Screen, "builtin", "DrawList", analysis, live);
         }
@@ -70,11 +70,11 @@ public sealed partial class LanguageService
             && ReactionIn(snap, analysis) is { } triggered
             && triggered.Triggers.FirstOrDefault(t => t.Variable == parameter.Name) is { } trigger)
         {
-            var sb = new StringBuilder($"**trigger** · {TriggerText(trigger)}");
+            StringBuilder sb = new StringBuilder($"**trigger** · {TriggerText(trigger)}");
             if (trigger.IsComponent) sb.Append(", once per entity it happens to");
             if (live is not null)
             {
-                var rate = trigger.Mode == TriggerMode.OnSet ? live.WritesPerSecond(trigger.Variable) : live.ChangesPerSecond(trigger.Variable);
+                double? rate = trigger.Mode == TriggerMode.OnSet ? live.WritesPerSecond(trigger.Variable) : live.ChangesPerSecond(trigger.Variable);
                 if (rate is { } r) sb.Append($" · {Rate(r)} {(trigger.Mode == TriggerMode.OnSet ? "writes" : "changes")}/s");
                 AppendPaused(sb, live);
             }
@@ -83,7 +83,7 @@ public sealed partial class LanguageService
 
         // A named reaction (D101).
         if (symbol is IMethodSymbol { ReturnsVoid: true } named && RippleSymbols.IsProgramClass(named.ContainingType)
-            && analysis.Listeners.TryGetValue(named.Name, out var reactionByName))
+            && analysis.Listeners.TryGetValue(named.Name, out ListenerDecl? reactionByName))
             return ReactionSection(reactionByName, graph, live);
 
         if (RippleSymbols.VariableKind(symbol) is { } kind)
@@ -91,7 +91,7 @@ public sealed partial class LanguageService
 
         if (symbol is IMethodSymbol method && RippleSymbols.IsProgramClass(method.ContainingType) && analysis.Helpers.ContainsKey(method.Name))
         {
-            var callers = analysis.Listeners.Values.Where(l => l.Calls.Contains(method.Name)).Select(l => l.Name)
+            IEnumerable<string> callers = analysis.Listeners.Values.Where(l => l.Calls.Contains(method.Name)).Select(l => l.Name)
                 .Concat(analysis.Definitions.Values.Where(d => d.Parts.Any(p => p.Calls.Contains(method.Name))).Select(d => d.Variable))
                 .Concat(analysis.Helpers.Values.Where(h => h.Calls.Contains(method.Name)).Select(h => h.Name));
             return $"**helper** (pure) · called by: {Markdown.Links(callers, n => analysis.Graph.Node(n)?.Label)}";
@@ -107,14 +107,14 @@ public sealed partial class LanguageService
 
     private static string ReactionSection(ListenerDecl reaction, ProgramGraph graph, ILiveInfo? live)
     {
-        var order = graph.Order.ToList();
-        var title = reaction.Name.Contains(' ') ? Markdown.Escape(reaction.Label) : $"**{Markdown.Escape(reaction.Name)}** · {Markdown.Escape(reaction.Label)}";
-        var sb = new StringBuilder($"**reaction** · {title}");
-        var position = order.IndexOf(reaction.Name);
+        List<string> order = graph.Order.ToList();
+        string title = reaction.Name.Contains(' ') ? Markdown.Escape(reaction.Label) : $"**{Markdown.Escape(reaction.Name)}** · {Markdown.Escape(reaction.Label)}";
+        StringBuilder sb = new StringBuilder($"**reaction** · {title}");
+        int position = order.IndexOf(reaction.Name);
         if (position >= 0) sb.Append($" · runs {Ordinal(position + 1)} of {order.Count}");
         if (reaction.Triggers.Count > 0)
         {
-            var text = TriggerText(reaction.Triggers[0]);
+            string text = TriggerText(reaction.Triggers[0]);
             sb.Append("\n\n" + char.ToUpperInvariant(text[0]) + text[1..]);
             if (reaction.Kind == ListenerKind.PerEntity) sb.Append($", for every entity with {string.Join(", ", reaction.Params.Select(p => p.Component))}");
         }
@@ -130,18 +130,18 @@ public sealed partial class LanguageService
 
     private static string VariableSection(string name, string kind, string type, ProgramAnalysis analysis, ILiveInfo? live)
     {
-        var graph = analysis.Graph;
-        var node = graph.Node(name);
+        ProgramGraph graph = analysis.Graph;
+        GraphNode? node = graph.Node(name);
         // A named reaction shows its name; an unnamed one ("void On", named by its key) shows its label (D101).
         string? Label(string id) => id.Contains(' ') && graph.Node(id)?.Label is { Length: > 0 } label ? label : null;
-        var sb = new StringBuilder();
-        var writers = graph.Edges.Where(e => e.To == name && e.Kind is EdgeKinds.Write or EdgeKinds.SpawnInit).Select(e => $"{Markdown.Link(e.From, Label(e.From))} ({(e.Kind == EdgeKinds.SpawnInit ? "sets new entities" : e.Mark ?? "set")})").ToList();
-        var onSet = graph.Edges.Where(e => e.From == name && EdgeKinds.IsTrigger(e.Kind) && e.Mark == "write").Select(e => e.To).ToList();
-        var onChange = graph.Edges.Where(e => e.From == name && EdgeKinds.IsTrigger(e.Kind) && e.Mark == "change").Select(e => e.To).ToList();
-        var defines = graph.Edges.Where(e => e.From == name && e.Kind == EdgeKinds.Defines).Select(e => e.To).ToList();
-        var readers = graph.Readers(name).ToList();
-        var definition = analysis.Definitions.GetValueOrDefault(name);
-        var perEntity = kind == "component" || definition?.PerEntity == true;
+        StringBuilder sb = new StringBuilder();
+        List<string> writers = graph.Edges.Where(e => e.To == name && e.Kind is EdgeKinds.Write or EdgeKinds.SpawnInit).Select(e => $"{Markdown.Link(e.From, Label(e.From))} ({(e.Kind == EdgeKinds.SpawnInit ? "sets new entities" : e.Mark ?? "set")})").ToList();
+        List<string> onSet = graph.Edges.Where(e => e.From == name && EdgeKinds.IsTrigger(e.Kind) && e.Mark == "write").Select(e => e.To).ToList();
+        List<string> onChange = graph.Edges.Where(e => e.From == name && EdgeKinds.IsTrigger(e.Kind) && e.Mark == "change").Select(e => e.To).ToList();
+        List<string> defines = graph.Edges.Where(e => e.From == name && e.Kind == EdgeKinds.Defines).Select(e => e.To).ToList();
+        List<string> readers = graph.Readers(name).ToList();
+        DefinitionDecl? definition = analysis.Definitions.GetValueOrDefault(name);
+        bool perEntity = kind == "component" || definition?.PerEntity == true;
         if (definition is not null)
         {
             sb.Append(perEntity ? $"**defined per entity** · `{type}`" : $"**defined** `{type}`");
@@ -169,9 +169,9 @@ public sealed partial class LanguageService
         if (definition is not null)
         {
             // Additive parts are summed in key order; each is listed with the entities it is computed for.
-            var parts = definition.Parts.Select(p => p.Key.Length == 0 ? Markdown.Link(p.Fragment) : $"{Markdown.Link(p.Fragment)} (per {string.Join(", ", p.Key.Split(' '))})").ToList();
+            List<string> parts = definition.Parts.Select(p => p.Key.Length == 0 ? Markdown.Link(p.Fragment) : $"{Markdown.Link(p.Fragment)} (per {string.Join(", ", p.Key.Split(' '))})").ToList();
             sb.Append(definition.Additive ? $"\n\nthe sum of {parts.Count} part{(parts.Count == 1 ? "" : "s")}: {string.Join(", ", parts)}" : $"\n\ndefined in: {string.Join(", ", parts)}");
-            var from = definition.Reads.Where(r => r != name).ToList();
+            List<string> from = definition.Reads.Where(r => r != name).ToList();
             if (from.Count > 0) sb.Append($"\n\nfrom: {Markdown.Links(from)}");
         }
         if (writers.Count > 0) sb.Append($"\n\nwritten by: {string.Join(", ", writers)}");
@@ -188,7 +188,7 @@ public sealed partial class LanguageService
     /// <summary>When a trigger runs its reaction (REACTIONS_SPEC 4.4, 6).</summary>
     private static string TriggerText(TriggerDecl t)
     {
-        var when = t.Mode == TriggerMode.OnSet ? $"on every write to {t.Variable}" : $"when {t.Variable} changes";
+        string when = t.Mode == TriggerMode.OnSet ? $"on every write to {t.Variable}" : $"when {t.Variable} changes";
         return t.Next ? $"runs at the start of the next frame {when}" : $"runs {when}";
     }
 

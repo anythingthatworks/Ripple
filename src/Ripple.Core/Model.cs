@@ -148,7 +148,7 @@ public sealed record ReactionKey(string Variable, TriggerMode Mode, bool Next, I
     /// <summary>"each frame, per Position, Velocity", "when CanFire changes", "next frame, on every Blink write".</summary>
     public string Label(Func<string, bool>? isTag = null)
     {
-        var when = (Mode, Variable) switch
+        string when = (Mode, Variable) switch
         {
             (TriggerMode.OnSet, "DeltaTime") => "each frame",
             (TriggerMode.OnSet, _) => $"on every {Variable} write",
@@ -157,7 +157,7 @@ public sealed record ReactionKey(string Variable, TriggerMode Mode, bool Next, I
         };
         if (Next) when = "next frame, " + when;
         if (Iteration.Count == 0) return when;
-        var tag = isTag is null ? null : Iteration.FirstOrDefault(isTag);
+        string? tag = isTag is null ? null : Iteration.FirstOrDefault(isTag);
         return when + ", per " + (tag ?? string.Join(", ", Iteration));
     }
 

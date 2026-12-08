@@ -44,8 +44,8 @@ internal sealed class FixContext
     /// <summary>Applies non-overlapping edits (fragment offsets) to a text.</summary>
     public static string Apply(string text, IEnumerable<(TextSpan Span, string Text)> edits)
     {
-        var sb = new StringBuilder(text);
-        foreach (var (span, replacement) in edits.OrderByDescending(e => e.Span.Start))
+        StringBuilder sb = new StringBuilder(text);
+        foreach ((TextSpan span, string? replacement) in edits.OrderByDescending(e => e.Span.Start))
         {
             sb.Remove(span.Start, span.Length);
             sb.Insert(span.Start, replacement);
@@ -76,7 +76,7 @@ public sealed partial class LanguageService
     /// <summary>The quick fixes and refactorings available for a range of the open fragment (C10).</summary>
     public async Task<IReadOnlyList<CodeActionDto>> CodeActionsAsync(LangRequest request, LangRange range, CancellationToken ct = default)
     {
-        var context = await FixContextAsync(request, range, ct);
+        FixContext context = await FixContextAsync(request, range, ct);
         return CodeFixes.SelectMany(f =>
         {
             try { return f.Offer(context).ToList(); }
@@ -87,19 +87,19 @@ public sealed partial class LanguageService
     /// <summary>Applies one code action. <paramref name="argument"/> carries input such as a new helper's name.</summary>
     public async Task<CodeActionResult> ApplyCodeActionAsync(LangRequest request, LangRange range, string id, string? argument, CancellationToken ct = default)
     {
-        var context = await FixContextAsync(request, range, ct);
-        foreach (var fix in CodeFixes)
+        FixContext context = await FixContextAsync(request, range, ct);
+        foreach (ICodeFix fix in CodeFixes)
             if (await fix.ApplyAsync(context, id, argument, ct) is { } result) return result;
         return CodeActionResult.Fail($"No code action '{id}' here any more.");
     }
 
     private async Task<FixContext> FixContextAsync(LangRequest request, LangRange range, CancellationToken ct)
     {
-        var snap = Take(request);
-        var analysis = AnalyzeBuffer(request.Fragment, request.Text);
-        var start = ToFragmentOffset(snap.FragmentText, range.Line, range.Column);
-        var end = ToFragmentOffset(snap.FragmentText, range.EndLine, range.EndColumn);
-        var diagnostics = analysis.Diagnostics
+        Snapshot snap = Take(request);
+        ProgramAnalysis analysis = AnalyzeBuffer(request.Fragment, request.Text);
+        int start = ToFragmentOffset(snap.FragmentText, range.Line, range.Column);
+        int end = ToFragmentOffset(snap.FragmentText, range.EndLine, range.EndColumn);
+        List<RippleDiagnostic> diagnostics = analysis.Diagnostics
             .Where(d => d.Fragment == request.Fragment && (d.Line == 0 || (d.Line <= range.EndLine && Math.Max(d.EndLine, d.Line) >= range.Line)))
             .ToList();
         return new FixContext
@@ -121,8 +121,8 @@ public sealed partial class LanguageService
         if (!IdentifierPattern().IsMatch(name)) return $"'{name}' is not a C# identifier: use letters, digits and _, not starting with a digit.";
         if (Microsoft.CodeAnalysis.CSharp.SyntaxFacts.GetKeywordKind(name) != Microsoft.CodeAnalysis.CSharp.SyntaxKind.None) return $"'{name}' is a C# keyword.";
         if (Builtins.BuiltinNames.IsReserved(name)) return $"'{name}' is reserved by Ripple (RP017); choose another name.";
-        var a = snap.DiskAnalysis;
-        var taken = a.Variables.Keys.Concat(a.Listeners.Keys).Concat(a.Helpers.Keys).Concat(a.DataTypes.Select(d => d.Name)).Concat(snap.Documents.Keys);
+        ProgramAnalysis a = snap.DiskAnalysis;
+        IEnumerable<string> taken = a.Variables.Keys.Concat(a.Listeners.Keys).Concat(a.Helpers.Keys).Concat(a.DataTypes.Select(d => d.Name)).Concat(snap.Documents.Keys);
         if (taken.Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase) && n != allow))
             return $"'{name}' is already declared in the program (RP021); choose another name.";
         return null;

@@ -44,5 +44,5 @@ public sealed class InputScript
         frame < 0 ? InputState.Empty : InputState.Next(InputState.Empty, Down(frame), Pressed(frame));
 
     private static Key ParseKey(string name) =>
-        Enum.TryParse<Key>(name, ignoreCase: true, out var key) ? key : throw new FormatException($"Unknown key '{name}' in input script.");
+        Enum.TryParse<Key>(name, ignoreCase: true, out Key key) ? key : throw new FormatException($"Unknown key '{name}' in input script.");
 }

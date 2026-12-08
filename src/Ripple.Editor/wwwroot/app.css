@@ -220,6 +220,7 @@ main { display: flex; min-height: 0; }
 
 /* ------------------------------------------------------------------ side panel */
 #side {
+  position: relative;
   width: 44%; max-width: 760px; min-width: 340px;
   display: flex; flex-direction: column; min-height: 0;
   border-left: 1px solid var(--border); background: var(--panel);
@@ -235,6 +236,15 @@ main { display: flex; min-height: 0; }
   padding: 5px 10px; border-bottom: 1px solid var(--border);
 }
 .diag-head { border-top: 1px solid var(--border); font-weight: 600; }
+button.diag-head { width: 100%; background: none; border-width: 1px 0; border-radius: 0; text-align: left; cursor: pointer; }
+button.diag-head:hover { background: var(--panel-2); }
+.diag-chevron { display: inline-block; width: 10px; color: var(--muted); transition: transform .12s; }
+#tab-code.problems-folded .diag-chevron { transform: rotate(-90deg); }
+#tab-code.problems-folded #diagnostics, #tab-code.problems-folded #unsaved-diagnostics { display: none; }
+.side-resize { position: absolute; top: 0; bottom: 0; left: -3px; width: 6px; cursor: ew-resize; z-index: 6; }
+.side-resize:hover, .side-resize.dragging { background: var(--accent-soft); }
+body.resizing-side { cursor: ew-resize; user-select: none; }
+body.resizing-side iframe, body.resizing-side #graph { pointer-events: none; }
 .spacer { flex: 1; }
 #fragment-title { font-weight: 600; font-family: var(--mono); }
 #fragment-title .kind { font-weight: 400; color: var(--muted); margin-left: 6px; font-family: system-ui, sans-serif; }

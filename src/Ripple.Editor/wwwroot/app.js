@@ -2828,6 +2828,7 @@ function initControls() {
     S.columns = null;
     render();
   };
+  initSideLayout();
   $('save').onclick = save;
   $('delete').onclick = deleteFragment;
   // Flow navigation: arrows move the selection, +/- widen or narrow the window of columns (not while typing).
@@ -2889,6 +2890,8 @@ async function main() {
   connect();
   requestAnimationFrame(tick);
   ed = await createEditor();
+  // A variable selected before the editor was ready shows its code now.
+  if (S.selected && isVariable(S.selected) && !S.open && !SLICE.variable) openSlice(S.selected);
 }
 
 main().catch((err) => {
@@ -3007,4 +3010,56 @@ function followPick(pick) {
   if (seq === S.pickSeq) return;
   S.pickSeq = seq;
   inspect({ kind: 'entity', id: pick.entity });
+}
+
+/**
+ * The side panel's width (drag its left edge; double-click to reset) and the Code tab's Problems list (click its
+ * header to fold it). Both are remembered.
+ */
+function initSideLayout() {
+  const side = $('side');
+  const store = (key, value) => { try { value == null ? localStorage.removeItem(key) : localStorage.setItem(key, value); } catch { /* storage unavailable */ } };
+  const read = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+  const setWidth = (px) => {
+    if (px == null) { side.style.width = ''; side.style.maxWidth = ''; return; }
+    side.style.width = `${px}px`;
+    side.style.maxWidth = 'none';
+  };
+  const clamp = (px) => Math.max(340, Math.min(window.innerWidth - 240, px));
+  const saved = Number(read('ripple-side-w'));
+  if (saved > 0) setWidth(clamp(saved));
+
+  const handle = $('side-resize');
+  handle.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const startX = e.clientX, start = side.getBoundingClientRect().width;
+    handle.classList.add('dragging');
+    document.body.classList.add('resizing-side');
+    const move = (m) => setWidth(clamp(start + (startX - m.clientX)));
+    const up = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      handle.classList.remove('dragging');
+      document.body.classList.remove('resizing-side');
+      store('ripple-side-w', String(Math.round(side.getBoundingClientRect().width)));
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  });
+  handle.addEventListener('dblclick', () => { setWidth(null); store('ripple-side-w', null); });
+  window.addEventListener('resize', () => { if (side.style.width) setWidth(clamp(parseFloat(side.style.width))); });
+
+  const tab = $('tab-code');
+  const head = $('diag-head');
+  const fold = (folded) => {
+    tab.classList.toggle('problems-folded', folded);
+    head.setAttribute('aria-expanded', String(!folded));
+  };
+  fold(read('ripple-problems-folded') === '1');
+  head.addEventListener('click', () => {
+    const folded = !tab.classList.contains('problems-folded');
+    fold(folded);
+    store('ripple-problems-folded', folded ? '1' : null);
+  });
 }

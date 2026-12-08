@@ -70,6 +70,7 @@
     </section>
 
     <section id="side">
+      <div id="side-resize" class="side-resize" title="Drag to make the side panel wider or narrower · double-click to reset"></div>
       <!-- The side panel: the overview, the list of variables and reactions, the inspector (whatever is selected) and the
            code. Clicking a variable inspects it; clicking a reaction opens its code. -->
       <nav class="side-nav" role="tablist" aria-label="Side panel">
@@ -109,7 +110,7 @@
           </div>
         </div>
         <div id="slice" class="slice" hidden></div>
-        <div class="diag-head">Problems <span id="diag-count" class="muted"></span></div>
+        <button id="diag-head" class="diag-head" aria-expanded="true" title="Show or hide the problems"><span class="diag-chevron">▾</span> Problems <span id="diag-count" class="muted"></span></button>
         <ul id="unsaved-diagnostics" class="unsaved-diagnostics" hidden></ul>
         <ul id="diagnostics"></ul>
       </div>

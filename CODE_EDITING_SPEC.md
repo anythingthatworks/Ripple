@@ -411,3 +411,6 @@ The slice comes from `GET /api/slice/{variable}`: `{variable, sections: [{fragme
 shared}]}`, where `role` is declaration, definition or writes, `keep` is the shown line ranges, and `owners` the
 reactions whose writes these are (a helper's lines name the reaction that runs them). It is syntactic, from the
 analysis's trees: locals are matched by name.
+
+The side panel's left edge drags it wider or narrower (double-click resets it); clicking the Problems header folds the
+list away. Both are remembered.

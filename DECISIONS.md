@@ -1121,7 +1121,7 @@ reads `BlackHole.Count`) shows it once, on the right, like any variable it both 
   sub-columns, its blocks alternating between them in the column's order and staggered half a row, like rounds in a
   double-stack magazine. Lines into a right-hand block pass through the left sub-column between two of its blocks, and
   lines out of a left-hand block pass through the right one, so each block needs only its band of ports kept clear,
-  not its whole height: the column takes about half the height. Sub-columns sit 22 px apart; columns stay at least 40.
+  not its whole height: the column takes about half the height. Sub-columns sit 12 px apart; columns stay at least 24 (cables 5 apart, 10 from the blocks).
   The order (D106) is chosen on single columns, then split. A third sub-column was considered and left out: every
   block's band must stay clear of its neighbors in all the other sub-columns, so it adds width without saving height.
 - **Ribbon ports.** A block's lines enter and leave side by side, 5 px apart, in a band at its middle, and fan out once

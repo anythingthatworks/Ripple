@@ -579,9 +579,9 @@ const NODE_GAP = 26; // vertical space between blocks in a column
 // through the left one, and lines out of the left one pass through the right one, each in the gap between two blocks of
 // the other sub-column: a block only needs its band of ports kept clear, not its whole height, so the column takes
 // about half the height. A third sub-column would gain nothing: every block's band must still stay clear of its
-// neighbors in all the others. Sub-columns sit SUB_GAP apart, much closer than columns (channels are at least 40).
+// neighbors in all the others. Sub-columns sit SUB_GAP apart, much closer than columns (channels are at least MIN_CHANNEL).
 const LANE_AFTER = 5;
-const SUB_GAP = 22;
+const SUB_GAP = 12;
 const LANE_CLEAR = 6;
 
 /** Staggers every column with more than LANE_AFTER blocks into two sub-columns (sets n.lane and n.y), keeping its order. */
@@ -1036,8 +1036,9 @@ function planView(degree, { layout = true } = {}) {
 // Lines that run right to left return through a tray above or below the blocks (shortest runs innermost, so returns
 // nest instead of crossing). Channels widen to fit their cables.
 
-const TRACK = 8;          // spacing between parallel cables
-const CHANNEL_PAD = 20;   // room between a column of blocks and its nearest cable
+const TRACK = 5;          // spacing between parallel cables
+const CHANNEL_PAD = 10;   // room between a column of blocks and its nearest cable
+const MIN_CHANNEL = 24;   // the narrowest gap between two columns, twice SUB_GAP
 const TRAY_GAP = 22;      // distance from the blocks to the innermost return cable
 const CLEARANCE = 9;      // how close a cable may pass a block
 const PALETTE_SIZE = 16;  // --hue-0..15, evenly around the color wheel
@@ -1214,7 +1215,7 @@ function routeCables(nodes, links) {
     const wires = [...m.values()].filter((w) => w.hi - w.lo > 0.01);
     orderWires(wires).forEach((w, i) => { w.i = i; });
     m.tracks = wires.length;
-    width.set(k, Math.max(40, CHANNEL_PAD * 2 + (wires.length - 1) * TRACK));
+    width.set(k, Math.max(MIN_CHANNEL, CHANNEL_PAD * 2 + (wires.length - 1) * TRACK));
   }
 
   // Space the columns so every channel fits its cables.
@@ -1224,7 +1225,7 @@ function routeCables(nodes, links) {
   columns.forEach((c, k) => {
     c.x = x + c.w / 2;
     x += c.w;
-    if (k < columns.length - 1 || channels.has(k)) { left.set(k, x); x += width.get(k) ?? 40; }
+    if (k < columns.length - 1 || channels.has(k)) { left.set(k, x); x += width.get(k) ?? MIN_CHANNEL; }
   });
   for (const n of nodes.values()) {
     const c = columns[n.col];
@@ -1451,9 +1452,9 @@ function drawView(plan, options = {}) {
       if (!n) continue;
       const y = portY(n, side === 'out' ? n.outs : n.ins, MORE_PORT);
       const x = n.x + edgeX(n, y - n.y, side === 'out' ? 'right' : 'left');
-      const d = side === 'out' ? `M${x},${y} h14` : `M${x - 14},${y} H${x}`;
+      const d = side === 'out' ? `M${x},${y} h8` : `M${x - 8},${y} H${x}`;
       const stub = svgEl('path', { class: 'edge stub', d });
-      const label = svgEl('text', { class: 'stub-label', x: side === 'out' ? x + 17 : x - 17, y: y + 3, 'text-anchor': side === 'out' ? 'start' : 'end' });
+      const label = svgEl('text', { class: 'stub-label', x: side === 'out' ? x + 10 : x - 10, y: y + 3, 'text-anchor': side === 'out' ? 'start' : 'end' });
       label.textContent = `+${names.size}`;
       const hit = svgEl('path', { class: 'link-hit', d });
       hit.addEventListener('mouseenter', (e) => fillTooltip(side === 'out' ? 'Leads out of view' : 'Comes from out of view',

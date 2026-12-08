@@ -217,7 +217,8 @@ function showToast(text) {
 //
 // Navigation: one node is always selected (inspected). The view shows what is within N degrees of it along control
 // flow, one column per degree (N degrees = 2N + 1 columns: upstream left, downstream right); the wheel, +/- and the
-// zoom buttons step N, arrow keys move the selection, and the camera always frames the whole view.
+// zoom buttons step N, arrow keys move the selection, and the camera frames the whole view unless that would make
+// names too small to read (MIN_SCALE): then it centers the selection and the background drags to pan.
 
 const START = '$start';
 const TWEEN_MS = 320;
@@ -561,10 +562,50 @@ const WHOLE_GRAPH = 1000;
 /** The port that stands for a node's connections out of view: at the top of its side, under a reaction's trigger. */
 const MORE_PORT = '$more';
 
-/** Height of a port on one side of a node: ports are spread evenly down that side. */
-const portY = (n, list, port) => (list.includes(port) ? n.y - n.h / 2 + (n.h / (list.length + 1)) * (list.indexOf(port) + 1) : n.y);
+/**
+ * Height of a port on one side of a node. Ports sit PORT_GAP apart in a band centered on the node, so the lines on one
+ * side enter or leave side by side, like ribbon cable, and fan out once clear of it.
+ */
+const PORT_GAP = 5;
+const portY = (n, list, port) => (list.includes(port) ? n.y + (list.indexOf(port) - (list.length - 1) / 2) * PORT_GAP : n.y);
+/** How tall the band of ports on one side of a node is, with room for the lines' width. */
+const portBand = (n, side) => Math.max(0, (side === 'out' ? n.outs : n.ins).length - 1) * PORT_GAP + 4;
 
 const NODE_GAP = 26; // vertical space between blocks in a column
+
+// ---- sub-columns
+// A column of more than LANE_AFTER blocks is laid out as two sub-columns, its blocks alternating between them in
+// column order and staggered, like rounds in a double-stack magazine. Lines into a block in the right sub-column pass
+// through the left one, and lines out of the left one pass through the right one, each in the gap between two blocks of
+// the other sub-column: a block only needs its band of ports kept clear, not its whole height, so the column takes
+// about half the height. A third sub-column would gain nothing: every block's band must still stay clear of its
+// neighbors in all the others. Sub-columns sit SUB_GAP apart, much closer than columns (channels are at least 40).
+const LANE_AFTER = 5;
+const SUB_GAP = 22;
+const LANE_CLEAR = 6;
+
+/** Staggers every column with more than LANE_AFTER blocks into two sub-columns (sets n.lane and n.y), keeping its order. */
+function staggerColumns(nodes) {
+  const columns = [];
+  for (const n of nodes.values()) { n.lane = 0; (columns[n.col] ??= []).push(n); }
+  for (const col of columns) {
+    if (!col || col.length <= LANE_AFTER) continue;
+    col.sort((a, b) => a.y - b.y);
+    const middle = col.reduce((s, n) => s + n.y, 0) / col.length;
+    col.forEach((n, i) => { n.lane = i % 2; });
+    col[0].y = 0;
+    for (let i = 1; i < col.length; i++) {
+      const a = col[i - 1], b = col[i];
+      const [left, right] = a.lane === 0 ? [a, b] : [b, a];
+      // The left block's outgoing lines pass the right block, and the right block's incoming lines pass the left one.
+      let y = a.y + Math.max(right.h / 2 + portBand(left, 'out') / 2, left.h / 2 + portBand(right, 'in') / 2) + LANE_CLEAR;
+      if (i >= 2) y = Math.max(y, col[i - 2].y + (col[i - 2].h + b.h) / 2 + LANE_CLEAR); // the block above in its own sub-column
+      b.y = y;
+    }
+    const shift = middle - col.reduce((s, n) => s + n.y, 0) / col.length;
+    for (const n of col) n.y += shift;
+  }
+}
 
 // ---- column order (D106)
 //
@@ -873,6 +914,7 @@ function arrangeColumns(nodes, links) {
     }
   }
   restore(bestYs);
+  staggerColumns(nodes); // the order is chosen on single columns; crowded ones then split into two
   const final = evaluate();
   S.layoutScore = { crossings: final.crossings, triggerViolations: final.triggers, rankInversions: final.rank, ms: Math.round(performance.now() - started) };
   return final.extents;
@@ -970,9 +1012,11 @@ function planView(degree, { layout = true } = {}) {
   }
   for (const n of nodes.values()) {
     const most = Math.max(n.ins.length, n.outs.length);
-    // A junction is a bar with ports 12 apart; blocks keep 18 between ports, ellipses a little more for the curve.
-    if (n.type === 'junction') n.h = Math.max(n.h, (most + 1) * 12);
-    else n.h = Math.max(n.h, 14 + most * (isEllipse(n) ? 22 : 18));
+    // Ports are a tight band (PORT_GAP apart); a block grows only when its band outgrows it, ellipses a little more for
+    // the curve.
+    const band = Math.max(0, most - 1) * PORT_GAP;
+    if (n.type === 'junction') n.h = Math.max(n.h, band + 12);
+    else n.h = Math.max(n.h, band + (isEllipse(n) ? 26 : 18));
   }
 
   // Layout: one column per degree, upstream left of the selection and downstream right; the order within each column
@@ -981,21 +1025,8 @@ function planView(degree, { layout = true } = {}) {
   for (const n of nodes.values()) Object.assign(n, { col: columnOf.get(n.key) + shift, y: columns.y.get(n.key) });
   if (!layout) return { degree, nodes, links, canGrow, missingPins, unshownPins, center };
   const extents = arrangeColumns(nodes, links);
-  const view = fitView([...nodes.values(), ...extents]); // no lower limit: the camera always frames everything
+  const view = readableView([...nodes.values(), ...extents], nodes.get(center));
   return { degree, columns: new Set(columnOf.values()).size, mode: model.mode, center, adj, nodes, links, hiddenOut, hiddenIn, view, canGrow, missingPins, unshownPins };
-}
-
-/** A write'"'"'s merge mark: = for a set, + for an add, next to the writer'"'"'s end of the line that carries it. */
-function writeMark(l, focus) {
-  const write = l.keys.map((k) => S.edgesByKey.get(k)).find((e) => e?.kind === 'write' || e?.kind === 'spawnInit');
-  if (!write || !l.points?.length) return;
-  // Both kinds shown: the write edge itself, marked at its arrowhead on the variable. Functions only: at the writer.
-  const atEnd = l.kind === 'write';
-  const [x, y] = atEnd ? l.points[l.points.length - 1] : l.points[0];
-  const text = svgEl('text', { class: `write-mark ${focus ? 'focus' : 'context'}`, x: atEnd ? x - 15 : x + 6, y: y - 4, 'text-anchor': 'middle' });
-  text.style.setProperty('--c', `var(--${l.tone})`);
-  text.textContent = write.mark === 'add' ? '+' : '=';
-  $('marks').append(text); // above the nodes, so an inspect ring never covers it
 }
 
 // ---- cable routing
@@ -1050,12 +1081,14 @@ function routeCables(nodes, links) {
   // Columns: dagre puts every node of a rank at one x.
   const colXs = [...new Set([...nodes.values()].map((n) => Math.round(n.x)))].sort((a, b) => a - b);
   const colOf = new Map(colXs.map((x, i) => [x, i]));
-  const columns = colXs.map(() => ({ nodes: [], w: 0 }));
+  const columns = colXs.map(() => ({ nodes: [], w: 0, lanes: [0, 0] }));
   for (const n of nodes.values()) {
     n.col = colOf.get(Math.round(n.x));
-    columns[n.col].nodes.push(n);
-    columns[n.col].w = Math.max(columns[n.col].w, n.w);
+    const c = columns[n.col];
+    c.nodes.push(n);
+    c.lanes[n.lane ?? 0] = Math.max(c.lanes[n.lane ?? 0], n.w);
   }
+  for (const c of columns) c.w = c.lanes[1] ? c.lanes[0] + SUB_GAP + c.lanes[1] : c.lanes[0];
   for (const c of columns) c.nodes.sort((a, b) => a.y - b.y);
 
   // Cables: one per port and direction (a port carries one line, or in the functions view one variable to all its
@@ -1193,7 +1226,11 @@ function routeCables(nodes, links) {
     x += c.w;
     if (k < columns.length - 1 || channels.has(k)) { left.set(k, x); x += width.get(k) ?? 40; }
   });
-  for (const n of nodes.values()) n.x = columns[n.col].x;
+  for (const n of nodes.values()) {
+    const c = columns[n.col];
+    const left = c.x - c.w / 2;
+    n.x = !c.lanes[1] ? c.x : n.lane === 1 ? left + c.lanes[0] + SUB_GAP + c.lanes[1] / 2 : left + c.lanes[0] / 2;
+  }
   const trackX = (k, net) => {
     const m = channels.get(k);
     return left.get(k) + width.get(k) / 2 + ((m.get(net.key).i ?? (m.tracks - 1) / 2) - (m.tracks - 1) / 2) * TRACK;
@@ -1388,10 +1425,11 @@ function drawView(plan, options = {}) {
     path.dataset.tone = l.tone;
     path.style.setProperty('--c', `var(--${l.tone})`);
     if (l.keys.some((k) => S.edgesByKey.get(k)?.kind === 'next')) path.classList.add('deferred'); // next frame: dashed
+    // A write that adds (+=, merging with other writers) is dotted; a write that sets is solid.
+    if (l.keys.some((k) => { const e = S.edgesByKey.get(k); return (e?.kind === 'write' || e?.kind === 'spawnInit') && e.mark === 'add'; })) path.classList.add('adds');
     if (a.type === 'start') path.classList.add('from-start');
     if (S.refSelection?.type === 'edge' && l.keys.includes(S.refSelection.key)) path.classList.add('selected');
     $('edges').append(path);
-    writeMark(l, focused(l));
     if (!groups.has(l.group)) groups.set(l.group, []);
     groups.get(l.group).push(path);
     for (const key of l.keys) {
@@ -1866,7 +1904,31 @@ function fitView(items) {
   }
   const top = 44, side = 24, bottom = 34; // toolbar row above; hint and legend button below
   const k = Math.min(1.4, (svg.width - side * 2) / (maxX - minX || 1), (svg.height - top - bottom) / (maxY - minY || 1));
-  return { k, x: (svg.width - (maxX + minX) * k) / 2, y: top + (svg.height - top - bottom - (maxY - minY) * k) / 2 - minY * k };
+  return { k, x: (svg.width - (maxX + minX) * k) / 2, y: top + (svg.height - top - bottom - (maxY - minY) * k) / 2 - minY * k,
+    box: { minX, maxX, minY, maxY } };
+}
+
+/** The smallest scale the camera goes to: names stay about 10 px tall. A view larger than that is panned, not shrunk. */
+const MIN_SCALE = 0.9;
+
+/**
+ * The camera for a view: it frames everything when that keeps names readable (MIN_SCALE). Otherwise it stays at that
+ * scale, centered on `focus` (the selection) along whichever direction does not fit, as far as that leaves no empty
+ * margin past the view's edge; drag the background to pan.
+ */
+function readableView(items, focus) {
+  const fit = fitView(items);
+  if (fit.unknown || fit.k >= MIN_SCALE) return fit;
+  const svg = $('graph').getBoundingClientRect();
+  const k = MIN_SCALE;
+  const { minX, maxX, minY, maxY } = fit.box;
+  const axis = (lo, hi, from, to, at) => {
+    if ((hi - lo) * k <= to - from) return from + (to - from - (hi - lo) * k) / 2 - lo * k;
+    return Math.min(from - lo * k, Math.max(to - hi * k, (from + to) / 2 - at * k));
+  };
+  const top = 44, side = 24, bottom = 34;
+  return { k, x: axis(minX, maxX, side, svg.width - side, focus?.x ?? (minX + maxX) / 2),
+    y: axis(minY, maxY, top, svg.height - bottom, focus?.y ?? (minY + maxY) / 2), box: fit.box };
 }
 
 /** The camera frames itself: the wheel widens or narrows the window of columns, and a resize re-plans the view. */
@@ -1892,6 +1954,29 @@ function initPanZoom() {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => render({ instant: true }), 120); // the widest window that fits may change
   }).observe(svg);
+  // Dragging (left or middle button) pans: a view too large to frame at a readable size is shown at MIN_SCALE around
+  // the selection, and the rest is a drag away. A drag may start anywhere, on a block or a line too (in a dense view
+  // there is little bare background); a press that does not move is still a click.
+  let drag = null, panned = false;
+  svg.addEventListener('click', (e) => { if (panned) e.stopPropagation(); }, true); // a drag is not a click
+  svg.addEventListener('pointerdown', (e) => {
+    if ((e.button !== 0 && e.button !== 1) || S.tween) return;
+    if (e.button === 1) e.preventDefault(); // no autoscroll
+    drag = { x: e.clientX, y: e.clientY, vx: S.view.x, vy: S.view.y, moved: false };
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+    if (!drag.moved) { drag.moved = true; svg.classList.add('panning'); hideTooltip(); }
+    S.view = { ...S.view, x: drag.vx + dx, y: drag.vy + dy };
+    applyView();
+  });
+  window.addEventListener('pointerup', () => {
+    if (drag?.moved) { panned = true; setTimeout(() => { panned = false; }, 0); }
+    drag = null;
+    svg.classList.remove('panning');
+  });
   // A plain click on the background drops an edge selection.
   svg.addEventListener('click', (e) => {
     if (e.target.closest('.node') || e.target.classList.contains('link-hit')) return;

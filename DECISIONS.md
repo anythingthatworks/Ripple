@@ -1111,3 +1111,19 @@ reads `BlackHole.Count`) shows it once, on the right, like any variable it both 
   `Size _`); `ref var` and `out var` are covered. A `var` pattern (`x is var y`) is left alone, since a type there adds
   a null check. The code the fixes generate is typed too. The C# around Ripple (engine, client, tests) follows the
   same rule through `.editorconfig` (IDE0008 as an error, enforced on build).
+
+**D112. Readable graph: staggered sub-columns, ribbon ports, a minimum scale.** Requested: selecting a busy variable
+(Supply) framed so much that no name could be read without hovering. Three changes:
+- **A minimum scale.** The camera frames the whole view only while names stay about 10 px tall (`MIN_SCALE` 0.9). A
+  larger view stays at that scale, centered on the selection, and is panned by dragging (anywhere, blocks and lines
+  included; a press that does not move is still a click). The wheel still steps degrees.
+- **Staggered sub-columns.** Each degree is still one column. A column of more than five blocks splits into two
+  sub-columns, its blocks alternating between them in the column's order and staggered half a row, like rounds in a
+  double-stack magazine. Lines into a right-hand block pass through the left sub-column between two of its blocks, and
+  lines out of a left-hand block pass through the right one, so each block needs only its band of ports kept clear,
+  not its whole height: the column takes about half the height. Sub-columns sit 22 px apart; columns stay at least 40.
+  The order (D106) is chosen on single columns, then split. A third sub-column was considered and left out: every
+  block's band must stay clear of its neighbors in all the other sub-columns, so it adds width without saving height.
+- **Ribbon ports.** A block's lines enter and leave side by side, 5 px apart, in a band at its middle, and fan out once
+  clear of it; a block grows only when that band outgrows it. The `=` / `+` merge marks are gone: a write that adds
+  (`+=`) is a dotted line, a write that sets is solid (dashes already mean "next frame").

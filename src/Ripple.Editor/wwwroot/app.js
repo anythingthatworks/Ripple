@@ -558,6 +558,8 @@ function isDegreeStep(flow, l, n) {
 
 /** Zoom level past the widest degree view: the whole program, every node and every connection. */
 const WHOLE_GRAPH = 1000;
+/** One more step out: the whole program fitted on screen, however small its names get (MIN_SCALE does not apply). */
+const FIT_ALL = WHOLE_GRAPH + 1;
 
 /** The port that stands for a node's connections out of view: at the top of its side, under a reaction's trigger. */
 const MORE_PORT = '$more';
@@ -1015,10 +1017,26 @@ function planView(degree, { layout = true } = {}) {
   // Reads are shown between nodes already in view, never followed, and only on one side of the selection: a line from
   // something upstream straight to something downstream does not run through the selection, so it is not drawn.
   const bypasses = (l) => degrees.get(l.from) < 0 && degrees.get(l.to) > 0;
-  const links = model.links.filter((l) => whole || visible.has(l.from) && visible.has(l.to)
+  let links = model.links.filter((l) => whole || visible.has(l.from) && visible.has(l.to)
     && ((center && columnOf.get(l.to) === columnOf.get(l.from) + 1 && isDegreeStep(degrees, l, degree))
       || pinFlows.some((f) => isDegreeStep(f, l, degree))
       || (l.kind === 'read' && columnOf.get(l.to) > columnOf.get(l.from) && !bypasses(l))));
+  // A node within the degree that no drawn line joins to the selection (or a pin) is left out: it would float
+  // unconnected. This happens far out, where a node reached both ways sits on its nearer side and the steps that led to
+  // it run on the other.
+  if (!whole && center) {
+    const joined = new Set([center, ...pinKeys.filter((k) => visible.has(k))]);
+    const next = new Map();
+    const add = (a, b) => { if (!next.has(a)) next.set(a, []); next.get(a).push(b); };
+    for (const l of links) { add(l.from, l.to); add(l.to, l.from); }
+    for (let frontier = [...joined]; frontier.length;) {
+      const step = [];
+      for (const k of frontier) for (const m of next.get(k) ?? []) if (!joined.has(m)) { joined.add(m); step.push(m); }
+      frontier = step;
+    }
+    for (const k of [...visible]) if (!joined.has(k)) { visible.delete(k); columnOf.delete(k); }
+    links = links.filter((l) => visible.has(l.from) && visible.has(l.to));
+  }
   // Connections leading out of view: counted per node and side, drawn as short stubs.
   const hiddenOut = new Map();
   const hiddenIn = new Map();
@@ -1063,7 +1081,8 @@ function planView(degree, { layout = true } = {}) {
   for (const n of nodes.values()) Object.assign(n, { col: columnOf.get(n.key) + shift, y: columns.y.get(n.key) });
   if (!layout) return { degree, nodes, links, canGrow, missingPins, unshownPins, center };
   const extents = arrangeColumns(nodes, links, center);
-  const view = readableView([...nodes.values(), ...extents], nodes.get(center));
+  const items = [...nodes.values(), ...extents];
+  const view = degree >= FIT_ALL ? fitView(items) : readableView(items, nodes.get(center)); // Fit: names may get small
   return { degree, columns: new Set(columnOf.values()).size, mode: model.mode, center, adj, nodes, links, hiddenOut, hiddenIn, view, canGrow, missingPins, unshownPins };
 }
 
@@ -1521,6 +1540,7 @@ function drawView(plan, options = {}) {
       else item.g.classList.add('entering');
     }
   }
+  $('graph').classList.toggle('pannable', !!plan.view.pannable); // the grab cursor only when there is somewhere to pan
   if (from && glide.length) {
     $('edges').classList.add('hidden-during-glide');
     const tween = { t0: performance.now(), fromView: { ...S.view }, toView: plan.view, glide };
@@ -1598,8 +1618,9 @@ function updateDegreeLabel() {
   if (!label) return;
   const n = S.degree;
   const whole = n >= WHOLE_GRAPH;
-  label.textContent = whole ? 'All' : `${n}°`;
-  label.title = whole ? 'Showing the whole program: every node and every connection' : `Showing what is within ${n} degree${n === 1 ? '' : 's'} of ${S.selected ?? 'the selection'} along control flow, one column `
+  const fitted = n >= FIT_ALL;
+  label.textContent = fitted ? 'Fit' : whole ? 'All' : `${n}°`;
+  label.title = fitted ? 'The whole program fitted on screen, names as small as that takes' : whole ? 'Showing the whole program: every node and every connection, names kept readable (drag to pan)' : `Showing what is within ${n} degree${n === 1 ? '' : 's'} of ${S.selected ?? 'the selection'} along control flow, one column `
     + 'per degree: what feeds it to the left, what it affects to the right';
   $('inspecting').textContent = S.selected ? `Inspecting ${displayName(S.selected)}` : '';
 }
@@ -1610,8 +1631,10 @@ function updateDegreeLabel() {
  */
 function changeDegree(delta) {
   if (!S.graph) return;
-  // Past the widest degree view is the whole graph; zooming in from it returns to that widest view.
-  if (delta > 0 && S.degree >= WHOLE_GRAPH) { showToast('The whole program is already in view'); return; }
+  // Past the widest degree view is the whole graph, then the whole graph fitted on screen; zooming in steps back.
+  if (delta > 0 && S.degree >= FIT_ALL) { showToast('The whole program is already fitted on screen'); return; }
+  if (delta > 0 && S.degree >= WHOLE_GRAPH) { showDegree(planView(FIT_ALL)); return; }
+  if (delta < 0 && S.degree >= FIT_ALL) { showDegree(planView(WHOLE_GRAPH)); return; }
   if (delta > 0 && !S.plan?.canGrow) { showDegree(planView(WHOLE_GRAPH)); return; }
   if (delta < 0 && S.degree >= WHOLE_GRAPH) { showDegree(widestView()); return; }
   const shown = (plan) => [...plan.nodes.keys()].sort().join('|');
@@ -1644,9 +1667,9 @@ function widestView() {
   return planView(plan.degree);
 }
 
-/** Clear: zoom all the way out, to the whole graph. */
+/** Clear: zoom all the way out, to the whole graph fitted on screen. */
 function overview() {
-  showDegree(planView(WHOLE_GRAPH));
+  showDegree(planView(FIT_ALL));
   showToast('The whole program, every connection');
 }
 
@@ -1967,7 +1990,17 @@ function readableView(items, focus) {
   };
   const top = 44, side = 24, bottom = 34;
   return { k, x: axis(minX, maxX, side, svg.width - side, focus?.x ?? (minX + maxX) / 2),
-    y: axis(minY, maxY, top, svg.height - bottom, focus?.y ?? (minY + maxY) / 2), box: fit.box };
+    y: axis(minY, maxY, top, svg.height - bottom, focus?.y ?? (minY + maxY) / 2), box: fit.box, pannable: true };
+}
+
+/** A panned camera kept from leaving the view: an edge of what is drawn can come to the pane's edge, no further. */
+function clampPan(v) {
+  const box = S.plan?.view?.box;
+  if (!box) return v;
+  const svg = $('graph').getBoundingClientRect();
+  const top = 44, side = 24, bottom = 34;
+  const axis = (pos, lo, hi, from, to) => ((hi - lo) * v.k <= to - from ? pos : Math.min(from - lo * v.k, Math.max(to - hi * v.k, pos)));
+  return { ...v, x: axis(v.x, box.minX, box.maxX, side, svg.width - side), y: axis(v.y, box.minY, box.maxY, top, svg.height - bottom) };
 }
 
 /** The camera frames itself: the wheel widens or narrows the window of columns, and a resize re-plans the view. */
@@ -1999,7 +2032,7 @@ function initPanZoom() {
   let drag = null, panned = false;
   svg.addEventListener('click', (e) => { if (panned) e.stopPropagation(); }, true); // a drag is not a click
   svg.addEventListener('pointerdown', (e) => {
-    if ((e.button !== 0 && e.button !== 1) || S.tween) return;
+    if ((e.button !== 0 && e.button !== 1) || S.tween || !S.plan?.view?.pannable) return; // all on screen: nothing to pan to
     if (e.button === 1) e.preventDefault(); // no autoscroll
     drag = { x: e.clientX, y: e.clientY, vx: S.view.x, vy: S.view.y, moved: false };
   });
@@ -2008,7 +2041,7 @@ function initPanZoom() {
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
     if (!drag.moved) { drag.moved = true; svg.classList.add('panning'); hideTooltip(); }
-    S.view = { ...S.view, x: drag.vx + dx, y: drag.vy + dy };
+    S.view = clampPan({ ...S.view, x: drag.vx + dx, y: drag.vy + dy });
     applyView();
   });
   window.addEventListener('pointerup', () => {

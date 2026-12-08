@@ -1141,3 +1141,9 @@ reads `BlackHole.Count`) shows it once, on the right, like any variable it both 
   touch wherever they run together, not only at ports: vertical runs in the channels, lanes passing a column and the
   return trays are all one line-width apart (`TRACK = LINE_W`). Casings are gone, since one would paint over its
   touching neighbors; highlights change color, never width.
+- **No floating blocks; pan only when needed; Fit.** Far out (Supply at 6 degrees), a block reached both ways sits on
+  its nearer side while the steps that led to it run on the other, so it showed with no lines (NetVehicle and 16
+  others). A block no drawn line joins to the selection or a pin is now left out. Panning (and the grab cursor) is on
+  only when part of the view is off screen, and stops when an edge of the view reaches the pane's edge. Past All
+  (the whole program, names kept readable) the wheel goes one step further, **Fit**: the whole program on screen,
+  however small that makes the names. Clear goes straight to Fit.

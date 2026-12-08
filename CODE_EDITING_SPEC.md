@@ -387,3 +387,27 @@ PROGRESS updates. Verify in a browser against the running demo, with screenshots
 - typing a second write to `Lives` shows RP010 and the strip within half a second, without the game reloading;
 - renaming `Score` while playing keeps the score;
 - the RP014 quick fix on a fixture breaks the cycle.
+
+## C15. A variable's code
+
+Selecting a variable puts its code in the Code tab: one section per fragment that declares it, defines it, or writes it,
+each headed by the fragment's name (click it to open the whole file), its kind, and what runs it. Each section is an
+editor on the fragment's own model, so completion, hover and go-to-definition work as usual.
+
+A section shows only what bears on the variable; the rest is folded (`⋯ 12 lines folded`; *Show all* unfolds). For each
+write it keeps:
+- the statement that writes, marked in the gutter;
+- the member's signature (the trigger) and its braces;
+- the headers of the ifs, loops and switches around the write;
+- the guards before it in the same blocks (`if (…) return;`, `continue`, `break`);
+- every earlier statement that declares or assigns a local the kept lines read, repeated until nothing new is kept.
+
+A kept line that also writes another variable is flagged (`⇢ also writes X`): editing it changes that too.
+
+Saving (Ctrl+S or Save) writes every edited section to its own fragment, wherever the code lives, then rereads the
+view. Selecting a reaction or opening a fragment goes back to the single-file editor, asking first about unsaved edits.
+
+The slice comes from `GET /api/slice/{variable}`: `{variable, sections: [{fragment, role, owners, keep, writes,
+shared}]}`, where `role` is declaration, definition or writes, `keep` is the shown line ranges, and `owners` the
+reactions whose writes these are (a helper's lines name the reaction that runs them). It is syntactic, from the
+analysis's trees: locals are matched by name.

@@ -107,7 +107,7 @@ async function fragmentModel(name) {
   const existing = monaco.editor.getModel(uri);
   try {
     const text = (await api(`/api/fragments/${encodeURIComponent(name)}`)).text;
-    if (existing) { if (existing.getValue() !== text) existing.setValue(text); return existing; }
+    if (existing) { if (existing.getValue() !== text && !sliceHolds(name)) existing.setValue(text); return existing; }
     return monaco.editor.createModel(text, 'csharp', uri);
   } catch {
     return existing;

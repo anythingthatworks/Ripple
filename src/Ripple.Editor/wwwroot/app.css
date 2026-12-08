@@ -627,7 +627,7 @@ kbd { font: 10px var(--mono); color: var(--muted); border: 1px solid var(--borde
 table.fields { border-collapse: collapse; width: 100%; }
 table.fields td { padding: 2px 8px 2px 0; vertical-align: top; border-bottom: 1px solid var(--panel-2); }
 table.fields td.field-name { color: var(--muted); font: 11px var(--mono); white-space: nowrap; width: 1%; padding-right: 14px; }
-table.fields tr.changed td { background: var(--changed); }
+table.fields tr.changed td { background: var(--read); }
 table.fields details > summary { cursor: pointer; color: var(--muted); }
 table.fields details[open] > summary { margin-bottom: 3px; }
 .was { color: var(--muted); font: 10px var(--mono); margin-left: 8px; }
@@ -635,9 +635,9 @@ table.fields details[open] > summary { margin-bottom: 3px; }
 table.rows { border-collapse: collapse; font: 11px var(--mono); }
 table.rows th { text-align: left; font-weight: 600; color: var(--muted); padding: 2px 10px 2px 0; position: sticky; top: 0; background: var(--panel); }
 table.rows td { padding: 1px 10px 1px 0; white-space: nowrap; }
-table.rows tr.changed td { background: var(--changed); }
+table.rows tr.changed td { background: var(--read); }
 .items { display: flex; flex-wrap: wrap; gap: 3px 6px; font-family: var(--mono); }
-.item.changed { background: var(--changed); border-radius: 3px; }
+.item.changed { background: var(--read); border-radius: 3px; }
 
 /* ---- charts */
 .chart { margin: 6px 0 4px; }
@@ -747,3 +747,26 @@ table.rows tr.changed td { background: var(--changed); }
 .call-args { color: var(--muted); }
 .call-arrow { color: var(--muted); }
 .call-result { color: var(--read); }
+
+/* The variable code view (CODE_EDITING_SPEC C15): one section per fragment that declares, defines or writes the variable. */
+.slice { flex: 1; min-height: 160px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 8px 0; }
+.slice[hidden] { display: none; }
+.slice-empty { padding: 12px; }
+.slice-section { border: 1px solid var(--border); border-left: 3px solid var(--write); border-radius: 4px; flex: none; }
+.slice-section.role-declaration { border-left-color: var(--muted); }
+.slice-section.role-definition { border-left-color: var(--warn); }
+.slice-head { display: flex; align-items: baseline; gap: 8px; padding: 4px 8px; background: var(--panel-2); border-bottom: 1px solid var(--border); font-size: 12px; flex-wrap: wrap; }
+.slice-head .spacer { flex: 1; }
+.slice-head .kind { color: var(--muted); font-size: 11px; }
+.slice-name { color: var(--text); font-weight: 600; text-decoration: none; }
+.slice-name:hover { text-decoration: underline; }
+.slice-role { color: var(--write); font-size: 11px; }
+.slice-shared-count { color: var(--read); font-size: 11px; }
+.slice-status { color: var(--warn); font-size: 11px; }
+.slice-head button { font-size: 11px; padding: 0 6px; }
+.slice-editor { width: 100%; }
+.slice-fold-note { color: var(--muted) !important; font-style: italic; opacity: .8; }
+.slice-shared-note { color: var(--read) !important; font-style: italic; opacity: .85; }
+.slice-write-line { background: var(--accent-soft); }
+.slice-write-gutter { background: var(--write); width: 3px !important; margin-left: 3px; }
+.slice-shared-gutter { background: var(--read); width: 3px !important; margin-left: 3px; }

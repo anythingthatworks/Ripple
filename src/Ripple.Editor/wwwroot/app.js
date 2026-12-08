@@ -1632,7 +1632,10 @@ function select(id, { openCode = true, fromHistory = false, fromInspector = fals
   // A variable opens in the inspector; a reaction opens its code (and is what the inspector shows when asked).
   if (isVariable(id)) {
     selectVariable(id);
-    if (!fromInspector) inspect({ kind: 'variable', id }, { show: S.panel !== 'variables' || openCode });
+    // The Code tab shows the variable's code (every fragment that writes it), unless that would throw away edits.
+    const clean = !sliceDirtyNames().length && (!S.open || ed?.getValue() === S.open.loaded);
+    if (openCode || clean) openSlice(id, { show: false });
+    if (!fromInspector) inspect({ kind: 'variable', id }, { show: S.panel !== 'code' && (S.panel !== 'variables' || openCode) });
     return;
   }
   if (!fromInspector && !id.startsWith('group:')) inspect({ kind: 'reaction', id }, { show: S.panel === 'inspect' });
@@ -2393,6 +2396,7 @@ function setSaveStatus(text, cls) {
 
 async function openFragment(name, line, { show = true } = {}) {
   if (!ed) return;
+  if (!closeSlice()) return;
   if (S.open && S.open.name !== name && ed.getValue() !== S.open.loaded && !confirm(`Discard unsaved changes to ${S.open.name}?`)) return;
   if (!S.open || S.open.name !== name) {
     const data = await api(`/api/fragments/${encodeURIComponent(name)}`);
@@ -2422,6 +2426,10 @@ async function openFragment(name, line, { show = true } = {}) {
 
 /** After a reload, picks up edits made outside the editor; unsaved edits are never overwritten. */
 async function refreshOpenFragment() {
+  if (SLICE.variable) {
+    if (S.nodes.has(SLICE.variable)) await openSlice(SLICE.variable, { refresh: true });
+    return;
+  }
   if (!S.open || !ed) return;
   let text;
   try {
@@ -2441,6 +2449,7 @@ async function refreshOpenFragment() {
 }
 
 function applyMarkers() {
+  if (SLICE.variable) applySliceMarkers();
   if (!ed || !S.open) return;
   // While the buffer differs from disk, the live check's markers (owner ripple-live) stand in for the saved ones.
   const unsaved = typeof LANG !== 'undefined' && LANG.check && ed.getValue() !== S.open.loaded;
@@ -2448,6 +2457,7 @@ function applyMarkers() {
 }
 
 async function save() {
+  if (SLICE.variable) return saveSlice();
   if (!S.open) return;
   if (typeof formatBeforeSave === 'function') await formatBeforeSave(); // format on save, when it is on (C11)
   const text = ed.getValue();

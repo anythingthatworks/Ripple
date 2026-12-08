@@ -87,6 +87,8 @@ public sealed partial class EditorServer : IAsyncDisposable
             return Results.Json(new { seq, entity = id });
         });
         app.MapGet("/api/graph", () => Results.Json(GraphDto(host)));
+        app.MapGet("/api/slice/{variable}", (string variable) =>
+            VariableSlice.Build(host.LatestAnalysis, variable) is { } slice ? Results.Json(slice) : Results.NotFound());
 
         // Which program this editor shows. Other editors on this machine (a game server's, each client's) probe nearby ports
         // for it, so they can link to each other; it is the one route readable from another origin, and it says nothing else.

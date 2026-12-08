@@ -440,8 +440,8 @@ public partial class Terrain : Node3D
             Vector3 p1 = new Vector3(Mathf.Cos(a1) * r0, y0, Mathf.Sin(a1) * r0);
             Vector3 q0 = new Vector3(Mathf.Cos(a0) * r1, y1, Mathf.Sin(a0) * r1);
             Vector3 q1 = new Vector3(Mathf.Cos(a1) * r1, y1, Mathf.Sin(a1) * r1);
-            st.AddVertex(p0); st.AddVertex(q0); st.AddVertex(p1);
-            st.AddVertex(p1); st.AddVertex(q0); st.AddVertex(q1);
+            st.AddVertex(p0); st.AddVertex(p1); st.AddVertex(q0);
+            st.AddVertex(p1); st.AddVertex(q1); st.AddVertex(q0);
         }
     }
 
@@ -457,8 +457,8 @@ public partial class Terrain : Node3D
         int[][] faces = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 4, 7, 3], [1, 2, 6, 5], [3, 7, 6, 2], [0, 1, 5, 4]];
         foreach (int[] f in faces)
         {
-            st.AddVertex(p[f[0]]); st.AddVertex(p[f[1]]); st.AddVertex(p[f[2]]);
-            st.AddVertex(p[f[0]]); st.AddVertex(p[f[2]]); st.AddVertex(p[f[3]]);
+            st.AddVertex(p[f[0]]); st.AddVertex(p[f[2]]); st.AddVertex(p[f[1]]);
+            st.AddVertex(p[f[0]]); st.AddVertex(p[f[3]]); st.AddVertex(p[f[2]]);
         }
     }
 

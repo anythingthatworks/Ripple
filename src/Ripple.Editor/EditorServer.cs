@@ -74,6 +74,18 @@ public sealed partial class EditorServer : IAsyncDisposable
 
     private static void Map(WebApplication app, ProgramHost host, LanguageService language)
     {
+        var selection = new EditorSelection();
+        // A host (e.g. a game's debug camera) picks an entity; every open editor page inspects it.
+        app.MapPost("/api/select", async (HttpRequest request) =>
+        {
+            JsonNode? body;
+            try { body = await JsonNode.ParseAsync(request.Body); }
+            catch (JsonException) { body = null; }
+            if (body?["entity"] is not JsonValue v || !v.TryGetValue<int>(out var id))
+                return Results.BadRequest(new { error = "Expected { \"entity\": N }." });
+            var seq = selection.Select(id);
+            return Results.Json(new { seq, entity = id });
+        });
         app.MapGet("/api/graph", () => Results.Json(GraphDto(host)));
 
         // Which program this editor shows. Other editors on this machine (a game server's, each client's) probe nearby ports
@@ -158,7 +170,7 @@ public sealed partial class EditorServer : IAsyncDisposable
                 return;
             }
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
-            await new LiveSession(host, socket).RunAsync(context.RequestAborted);
+            await new LiveSession(host, socket, selection).RunAsync(context.RequestAborted);
         });
 
         HistoryRoutes.Map(app, host);
@@ -258,5 +270,26 @@ public sealed partial class EditorServer : IAsyncDisposable
             _ => "application/octet-stream",
         };
         return Results.Stream(stream, type);
+    }
+}
+
+/// <summary>The entity a host last asked the editor to show (POST /api/select); each pick has a new Seq.</summary>
+internal sealed class EditorSelection
+{
+    private long _seq;
+    private int _entity;
+
+    public long Select(int entity)
+    {
+        lock (this)
+        {
+            _entity = entity;
+            return ++_seq;
+        }
+    }
+
+    public (long Seq, int Entity) Current
+    {
+        get { lock (this) return (_seq, _entity); }
     }
 }

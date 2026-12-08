@@ -13,10 +13,26 @@ public sealed class BodyView
     public int Id;
     public string Kind = "";
     public int Side;
-    public float X, Z, Yaw;
+    /// <summary>It slides from (FromX, FromZ, FromYaw) to (X, Z, Yaw) over the server's tick.</summary>
+    public float X, Z, Yaw, FromX, FromZ, FromYaw;
     public bool Alive;
     public int Platoon;
     public int Pose;
+}
+
+/// <summary>
+/// The server's clock (Ripple.Net's "$clock"): the frame it shows (its editor's cursor: live, paused, played back or
+/// sought), its mode and its time scale.
+/// </summary>
+public sealed class ServerClock
+{
+    public long Cursor = -1, Head = -1;
+    public string Mode = "live";
+    public float Speed = 1, DeltaTime = 0.05f;
+    /// <summary>Time runs on the server (live or playback); otherwise it stands still or moves by steps and seeks.</summary>
+    public bool Running => Mode is "live" or "playback" or "loop";
+    /// <summary>Counts the jumps: the frame on screen went back, or forward by more than a few frames at once.</summary>
+    public int Jumps;
 }
 
 public sealed class UnitView
@@ -87,6 +103,10 @@ public sealed class NetClient : INetEventListener
     public string[] Events = Array.Empty<string>();
     public (float Supply, int Kills, int Losses, int Caps)[] Sides = Array.Empty<(float, int, int, int)>();
     public readonly List<FxView> NewFx = new();
+    public readonly ServerClock Clock = new();
+    public int ClockVersion;
+    /// <summary>The frame of the server's AI tick (0..9) at Clock.Cursor: bodies are (Phase + 1) / 10 of the way, 0 at 9.</summary>
+    public int Phase;
     private long _lastFxSeq = -1;
 
     public Dictionary<int, BodyView> Bodies = new();
@@ -184,6 +204,19 @@ public sealed class NetClient : INetEventListener
 
     private void ReadGlobals(JsonElement g)
     {
+        if (g.TryGetProperty("$clock", out var c) && c.ValueKind == JsonValueKind.Object)
+        {
+            var cursor = c.TryGetProperty("cursor", out var cv) ? cv.GetInt64() : -1;
+            // back in time, or far ahead: what was flying is gone, and the rounds of that moment arrive again below
+            if (Clock.Cursor >= 0 && (cursor < Clock.Cursor || cursor > Clock.Cursor + 40)) { Clock.Jumps++; _lastFxSeq = -1; }
+            Clock.Cursor = cursor;
+            Clock.Head = c.TryGetProperty("head", out var hv) ? hv.GetInt64() : -1;
+            Clock.Mode = S(c, "mode");
+            Clock.Speed = F(c, "speed");
+            Clock.DeltaTime = F(c, "deltaTime");
+            ClockVersion++;
+        }
+        if (g.TryGetProperty("Phase", out var ph) && ph.ValueKind == JsonValueKind.Number) Phase = ph.GetInt32();
         if (g.TryGetProperty("NetMap", out var m) && m.ValueKind == JsonValueKind.Object)
         {
             Map = new MapView
@@ -239,6 +272,7 @@ public sealed class NetClient : INetEventListener
                 var v = p.Value;
                 b.Kind = S(v, "Kind"); b.Side = I(v, "Side"); b.X = F(v, "X"); b.Z = F(v, "Z"); b.Yaw = F(v, "Yaw");
                 b.Alive = B(v, "Alive"); b.Platoon = I(v, "Platoon"); b.Pose = I(v, "Pose");
+                b.FromX = v.TryGetProperty("FromX", out _) ? F(v, "FromX") : b.X; b.FromZ = v.TryGetProperty("FromZ", out _) ? F(v, "FromZ") : b.Z; b.FromYaw = v.TryGetProperty("FromYaw", out _) ? F(v, "FromYaw") : b.Yaw;
             }
             foreach (var id in new List<int>(Bodies.Keys)) if (!seen.Contains(id)) Bodies.Remove(id);
         }

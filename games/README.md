@@ -29,6 +29,12 @@ Controls:
 - Rifles do nothing to armour (tanks, SPGs, the IFV); use the IFV's cannon. Players inside the IFV can only be hurt through it.
 - Every shot is a round that flies (rifle 800 m/s, cannon 1100 m/s) and drops under gravity: aim a little high far off.
 - **F3** draws every hit box: soldiers are upright capsules, vehicles boxes the size of their models.
+- **F1** toggles the debug camera (`RippleSpectator.cs`, which knows nothing about Battalion). WASD fly, E/Q up and down,
+  Shift fast, hold the right mouse button to look. Left click selects a soldier, vehicle or player: it is ringed here, and
+  the server's editor (http://localhost:5050) inspects that entity, with the code that changes and reads it. Space
+  pauses, Left / Right step a frame back / forward while paused, [ ] run slower / faster. Pausing, stepping and seeking
+  in the editor show that frame in 3D too (every connected client follows the editor's frame; inputs are ignored while it
+  is not live). Your soldier stays where you left it, exposed.
 - **F4** puts you (on foot) 80 m behind the blue soldier or vehicle nearest the enemy, where the fighting is.
 - **F5 / F6** run the battle slower / faster (0.25× to 8×) through the server's editor (`--server-editor-port`, default 5050);
   the HUD shows the speed the battle is actually running at, and rounds and bodies are drawn at that speed.
@@ -36,7 +42,8 @@ Controls:
 
 Playtesting with bots: add `--bot driver|gunner|rifle` after `--` on a client's command line (plus `--log file.txt`,
 `--shot-every 30 --shot-prefix path/name`, `--quit-after 420`; `--watch-fight 1` points the camera along the nearest firefight,
-`--hitboxes 1` starts with F3 on). The driver takes the IFV toward the nearest enemy and holds at
+`--hitboxes 1` starts with F3 on, `--spectate s` enters the debug camera at s seconds near the fight, `--pick s` clicks the
+nearest red body). The driver takes the IFV toward the nearest enemy and holds at
 gun range, the gunner shoots, and the rifleman walks to the front; they use the same controls a person does.
 
 ## How the server works

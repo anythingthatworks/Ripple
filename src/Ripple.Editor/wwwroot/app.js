@@ -2851,6 +2851,7 @@ function connect() {
       S.values = msg.aggregates ?? {};
       onLiveActivity(msg);
       onHistoryLive(msg);
+      followPick(msg.selection);
       setDiagnostics(msg.diagnostics);
       updateLabels();
       refreshLatestDetail(msg.frame);
@@ -2987,4 +2988,13 @@ async function defineThis(id) {
   ed.setValue(text);
   updateDirty();
   setSaveStatus('Write its definition, then save', '');
+}
+
+/** A host picked an entity (POST /api/select, e.g. clicked in the game): inspect it. Picks made before this page opened are skipped. */
+function followPick(pick) {
+  const seq = pick?.seq ?? 0;
+  if (S.pickSeq === undefined) { S.pickSeq = seq; return; }
+  if (seq === S.pickSeq) return;
+  S.pickSeq = seq;
+  inspect({ kind: 'entity', id: pick.entity });
 }

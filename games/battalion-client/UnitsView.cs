@@ -14,7 +14,6 @@ public partial class UnitsView : Node3D
     {
         public Vector3 From, To, Now;
         public float YawFrom, YawTo, Yaw;
-        public float T0;
         public bool Alive;
         public string Kind;
         public int Side, Platoon;
@@ -41,9 +40,18 @@ public partial class UnitsView : Node3D
     /// <summary>The rounds to draw this frame: where, which way, which colour, how thick and long (metres, before distance scaling).</summary>
     private readonly List<(Vector3 P, Vector3 Dir, string Cls, float W, float L)> _bolts = new();
 
-    /// <summary>How fast the server's battle runs against the wall clock (1 normally; above 1 when sped up in its editor).</summary>
-    public float TimeScale { get; private set; } = 1;
-    private float _scaleWall0 = -1, _scaleSim0;
+    /// <summary>How fast the server's battle runs against the wall clock: its time scale, or 0 while it stands still.</summary>
+    public float TimeScale => _net == null ? 1 : _net.Clock.Running ? _net.Clock.Speed : 0;
+
+    /// <summary>
+    /// The server frame drawn now, with a fraction: the last frame the server sent, plus how far its clock has run since (at
+    /// most a few frames). It never runs backwards except when the server's time jumps (its editor sought or stepped back).
+    /// </summary>
+    public double ShownFrame { get; private set; } = -1;
+    private int _seenClock = -1, _seenJumps;
+    private float _clockSeenAt;
+    /// <summary>Server seconds that passed this frame (what rounds fly).</summary>
+    private float _serverStep;
     private readonly List<(MeshInstance3D Mesh, float T0)> _blasts = new();
 
     public void Init(Terrain terrain, NetClient net)
@@ -130,44 +138,52 @@ public partial class UnitsView : Node3D
 
     private static Color SideColor(int side) => side == 0 ? new Color(0.3f, 0.5f, 0.95f) : new Color(0.9f, 0.28f, 0.22f);
 
-    private const float Interp = 0.5f;
-
     public override void _Process(double delta)
     {
         if (_net == null || _terrain?.Map == null) return;
         _clock += (float)delta;
-        // the server's speed, from how fast its battle time runs (it may be sped up or slowed in its editor)
-        if (_scaleWall0 < 0 || _net.SimTime < _scaleSim0) (_scaleWall0, _scaleSim0) = (_clock, _net.SimTime);
-        else if (_clock - _scaleWall0 >= 1)
+
+        // which server frame to draw: the one it sent, run on by its clock until the next arrives
+        var c = _net.Clock;
+        var before = ShownFrame;
+        if (_seenClock != _net.ClockVersion) { _seenClock = _net.ClockVersion; _clockSeenAt = _clock; }
+        if (c.Cursor >= 0)
         {
-            TimeScale = Math.Clamp((_net.SimTime - _scaleSim0) / (_clock - _scaleWall0), 0, 16);
-            (_scaleWall0, _scaleSim0) = (_clock, _net.SimTime);
+            var est = c.Running ? c.Cursor + Math.Min((_clock - _clockSeenAt) / c.DeltaTime * c.Speed, 4) : c.Cursor;
+            var jumped = _seenJumps != c.Jumps;
+            ShownFrame = jumped || ShownFrame < 0 || Math.Abs(est - ShownFrame) > 8 || !c.Running ? est : Math.Max(ShownFrame, est);
+            if (jumped)
+            {
+                // the server's time jumped (its editor sought or stepped back): what was flying is gone
+                _seenJumps = c.Jumps;
+                _shells.Clear();
+                _streaks.Clear();
+                before = ShownFrame;
+            }
         }
+        _serverStep = before < 0 || ShownFrame < before ? 0 : (float)(ShownFrame - before) * c.DeltaTime;
+
         if (_seenTables != _net.TablesVersion)
         {
             _seenTables = _net.TablesVersion;
             foreach (var b in _net.Bodies.Values)
             {
-                var to = new Vector3(b.X, 0, b.Z);
-                if (!_tracks.TryGetValue(b.Id, out var tr))
-                {
-                    _tracks[b.Id] = tr = new Track { From = to, To = to, Now = to, YawFrom = b.Yaw, YawTo = b.Yaw, Yaw = b.Yaw, T0 = _clock };
-                }
-                else if (tr.To != to || tr.YawTo != b.Yaw)
-                {
-                    tr.From = tr.Now; tr.YawFrom = tr.Yaw; tr.To = to; tr.YawTo = b.Yaw; tr.T0 = _clock;
-                }
+                if (!_tracks.TryGetValue(b.Id, out var tr)) _tracks[b.Id] = tr = new Track();
+                tr.From = new Vector3(b.FromX, 0, b.FromZ); tr.To = new Vector3(b.X, 0, b.Z); tr.YawFrom = b.FromYaw; tr.YawTo = b.Yaw;
                 tr.Alive = b.Alive; tr.Kind = b.Kind; tr.Side = b.Side; tr.Platoon = b.Platoon;
             }
             foreach (var id in new List<int>(_tracks.Keys)) if (!_net.Bodies.ContainsKey(id)) _tracks.Remove(id);
         }
+        // how far into the tick the bodies are, as the server has them: (phase + 1) / 10, from 0 right after a tick
+        var sinceTick = _net.Phase == 9 ? 0 : _net.Phase + 1;
+        var slide = Math.Clamp((float)(sinceTick + (ShownFrame - Math.Max(c.Cursor, 0))) / 10f, 0, 1);
 
         var count = new Dictionary<string, int>();
         var countDead = new Dictionary<string, int>();
         foreach (var k in Kinds) { count[k] = 0; countDead[k] = 0; }
         foreach (var tr in _tracks.Values)
         {
-            var f = Math.Clamp((_clock - tr.T0) / (Interp / Math.Max(TimeScale, 0.1f)), 0, 1);
+            var f = slide;
             var p = tr.From.Lerp(tr.To, f);
             tr.Yaw = Mathf.LerpAngle(tr.YawFrom, tr.YawTo, f);
             p.Y = _terrain.HeightAt(p.X, p.Z);
@@ -298,6 +314,41 @@ public partial class UnitsView : Node3D
         if (LocalVehicle is { } v) _boxes.Add((-1, 0, "Ifv", v.P, v.Yaw));
     }
 
+    /// <summary>
+    /// What a ray from o along dir first meets, for picking (the debug camera): any body, alive or fallen, any player on
+    /// foot, or the vehicle, by its server entity id, and where. Null when it meets nothing within range.
+    /// </summary>
+    public (int Entity, Vector3 At)? Pick(Vector3 o, Vector3 dir, float range = 6000)
+    {
+        var b = o + dir * range;
+        var best = 2f;
+        var id = -1;
+        void Try(int entity, string kind, Vector3 p, float yaw)
+        {
+            var t = SegHit(kind, p, yaw, o, b);
+            if (t >= 0 && t < best) (best, id) = (t, entity);
+        }
+        foreach (var (bid, tr) in _tracks) Try(bid, tr.Kind, tr.Now, tr.Yaw);
+        foreach (var p in _net.Players.Values)
+        {
+            if (p.Seat != 0 || p.Down) continue;
+            Try(p.Id, "Player", p.Client == _net.MyId && LocalPlayer is { } mine ? mine : new Vector3(p.X, p.Y, p.Z), 0);
+        }
+        foreach (var veh in _net.Vehicles.Values)
+            Try(veh.Id, "Ifv", LocalVehicle?.P ?? new Vector3(veh.X, veh.Y, veh.Z), LocalVehicle?.Yaw ?? veh.Yaw);
+        return id < 0 ? null : (id, o.Lerp(b, best));
+    }
+
+    /// <summary>Where an entity Pick can return is drawn now (on the ground under it), or null when it is gone.</summary>
+    public Vector3? Locate(int entity)
+    {
+        if (_tracks.TryGetValue(entity, out var tr)) return tr.Now;
+        if (_net.Players.TryGetValue(entity, out var p))
+            return p.Client == _net.MyId && LocalPlayer is { } mine ? mine : new Vector3(p.X, p.Y, p.Z);
+        if (_net.Vehicles.TryGetValue(entity, out var veh)) return LocalVehicle?.P ?? new Vector3(veh.X, veh.Y, veh.Z);
+        return null;
+    }
+
     private static (Vector3 Half, float Up) BoxOf(string kind) => kind switch
     {
         "Tank" => (new Vector3(1.7f, 1.2f, 3.3f), 1.2f),
@@ -405,7 +456,7 @@ public partial class UnitsView : Node3D
 
     private void UpdateFx()
     {
-        var dt = (float)GetProcessDeltaTime() * TimeScale;
+        var dt = _serverStep; // server time: stands still while it is paused, moves by a frame per step
         foreach (var fx in _net.NewFx)
         {
             // it went off fx.Lead before the newest round of its message: it has flown that far already

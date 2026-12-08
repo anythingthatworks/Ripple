@@ -283,6 +283,11 @@ async function entityParts(id) {
   const label = el('span', 'inspect-type', d.live ? '' : 'destroyed');
   const parts = [header('entity', `#${id}`, label)];
   if (!d.components.length) { parts.push(el('div', 'muted', 'It has no values at this frame.')); return parts; }
+  // its code: the reactions that change or read any of its per-entity variables
+  const names = new Set(d.components.map((c) => c.name));
+  const writers = [...new Set(S.edges.filter((e) => names.has(e.to) && (e.kind === 'write' || e.kind === 'spawnInit')).map((e) => e.from))];
+  const readers = [...new Set(S.edges.filter((e) => names.has(e.from) && isInto(e) && !isVariable(e.to)).map((e) => e.to))];
+  parts.push(section('Code that changes it', chips(writers, 'nothing')), section('Code that reads it', chips(readers, 'nothing')));
   for (const c of d.components) {
     const key = `${id}:${c.name}`;
     const box = el('section', 'inspect-section component');

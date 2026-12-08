@@ -428,6 +428,16 @@ New routes:
 
 `WS /api/live` adds `mode`, `cursor`, `head`, `speed`, `loop` and `divergence` to each message.
 
+Picking from outside, and game servers that follow the history:
+
+- `POST /api/select { entity }`: a host (for example a game's debug camera) picks an entity. `WS /api/live` carries
+  the latest pick as `selection: { seq, entity }`, and every open page inspects the entity when `seq` is new. The entity
+  inspector lists the code that changes and reads its per-entity variables.
+- A Ripple.Net game server sends clients the frame on screen, not only live frames: when the editor pauses, steps,
+  seeks or plays back, every frame the cursor moves to goes out. Each globals message starts with
+  `$clock: { cursor, head, mode, speed, deltaTime }`, so clients can tell time ran, stood still or jumped. Client
+  actions sent while the program is not live are dropped (the past replays its own inputs).
+
 ---
 
 ## H8. Out of scope

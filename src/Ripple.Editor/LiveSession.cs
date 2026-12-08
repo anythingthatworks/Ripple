@@ -21,7 +21,7 @@ namespace Ripple.Editor;
 internal sealed record FrameActivity(long Frame, string[] Ran, string[] Writes, Dictionary<string, int> Happenings, string[] Changed,
     Dictionary<string, long> WriteCounts);
 
-internal sealed class LiveSession(ProgramHost host, WebSocket socket)
+internal sealed class LiveSession(ProgramHost host, WebSocket socket, EditorSelection selection)
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
@@ -197,6 +197,9 @@ internal sealed class LiveSession(ProgramHost host, WebSocket socket)
             ["changed"] = new JsonArray(w.VariableChanges.Keys.Order(StringComparer.Ordinal).Select(c => (JsonNode)c).ToArray()),
             ["diagnostics"] = ToNode(host.AllDiagnostics.Select(DiagnosticDto.From)),
         };
+        // What a host last picked (POST /api/select): pages inspect it when the seq is new.
+        var (selSeq, selEntity) = selection.Current;
+        if (selSeq > 0) message["selection"] = new JsonObject { ["seq"] = selSeq, ["entity"] = selEntity };
         // The transport (HISTORY_SPEC H7): mode, cursor, head, speed, loop and divergence.
         foreach (var (key, value) in HistoryRoutes.Status(runtime))
             if (key is not ("paused" or "frame")) message[key] = value?.DeepClone();

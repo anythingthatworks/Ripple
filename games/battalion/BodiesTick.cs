@@ -50,7 +50,7 @@ void BodiesTick(Rising BodiesNow)
             else (p, face) = BodyStep(u.Type, new Vector2(was.To.X, was.To.Z), was.Yaw, slot, yaw, vmax, dt);
             var to = new Vector3(p.X, GroundY(Map, hm, p.X, p.Y), p.Y);
             Placed[b] = new BodyAt(was?.To ?? to, to, face, !isDead, u.Id, u.Type, u.Side);
-            NetBody[b] = new NetBodyView(u.Type, u.Side, p.X, p.Y, face, !isDead, u.Id, pose);
+            NetBody[b] = new NetBodyView(u.Type, u.Side, p.X, p.Y, face, !isDead, u.Id, pose, was?.To.X ?? p.X, was?.To.Z ?? p.Y, was?.Yaw ?? face);
         }
     }
 }

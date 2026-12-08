@@ -34,7 +34,9 @@ public sealed record NetHostOptions
 /// their state (a JSON object the program defines) and actions (JSON objects too). Every frame the host writes the list of
 /// clients into the program's [Input] named by <see cref="NetHostOptions.ClientsInput"/>, one element per client:
 /// <c>{ "Id": connection id, "Actions": [actions since the last frame], ...the client's last state }</c>, converted to the
-/// program's own element type. It streams every [Output] variable back to all clients. The protocol knows nothing about
+/// program's own element type. It streams every [Output] variable back to all clients, from the frame on screen (the
+/// editor's cursor: live, paused, stepped, sought or played back), with "$clock" first in each globals message. Actions
+/// arriving while the program is not live are dropped. The protocol knows nothing about
 /// what the program simulates.
 /// </summary>
 public sealed class NetHost : INetEventListener
@@ -48,6 +50,7 @@ public sealed class NetHost : INetEventListener
     private readonly HashSet<string> _outputs;
     private readonly Dictionary<string, object?> _sentGlobals = [];
     private readonly HashSet<int> _needsAllGlobals = [];
+    private (long Cursor, PlaybackMode Mode, float Speed) _sentClock = (-1, PlaybackMode.Live, 1);
 
     private NetHost(RippleRuntime runtime, NetHostOptions options)
     {
@@ -78,10 +81,19 @@ public sealed class NetHost : INetEventListener
         {
             _options.BeforeFrame?.Invoke();
             _net.PollEvents();
-            if (_runtime.Advance(NextInput, scaled: false) is not null)
+            if (_runtime.Advance(NextInput, scaled: false) is not null) frames++;
+            // Clients see the frame on screen: live frames every SendEvery, and in the editor's playback, pause, step or
+            // seek, every frame the cursor moves to (and when the mode or speed changes). Actions sent while the
+            // program is not live are dropped: the past replays its own.
+            var now = (_runtime.Cursor, _runtime.Mode, _runtime.Speed);
+            var live = now.Mode == PlaybackMode.Live;
+            if (!live) foreach (var acts in _pendingActions.Values) acts.Clear();
+            var moved = now.Cursor != _sentClock.Cursor;
+            if (_needsAllGlobals.Count > 0 || now.Mode != _sentClock.Mode || now.Speed != _sentClock.Speed
+                || (moved && (!live || frames % _options.SendEvery == 0)))
             {
-                frames++;
-                if (frames % _options.SendEvery == 0 || _needsAllGlobals.Count > 0) Broadcast();
+                _sentClock = now;
+                Broadcast();
             }
             ticks++;
             var due = TimeSpan.FromSeconds(ticks * _runtime.Options.DeltaTime) - clock.Elapsed;
@@ -116,7 +128,17 @@ public sealed class NetHost : INetEventListener
         var all = new JsonObject();
         lock (_runtime.Sync)
         {
-            var t = new JsonObject { ["frame"] = _runtime.FrameCount, ["time"] = _runtime.Time };
+            // "$clock", first in every globals message: the frame on screen (the editor's cursor), the newest frame, the
+            // mode (live, paused, playback, loop) and the time scale, so clients can tell time ran, stood still or jumped
+            // before they read the values of that frame
+            var clock = new JsonObject
+            {
+                ["cursor"] = _runtime.Cursor, ["head"] = _runtime.Head, ["mode"] = _runtime.Mode.ToString().ToLowerInvariant(),
+                ["speed"] = _runtime.Speed, ["deltaTime"] = _runtime.Options.DeltaTime,
+            };
+            globals["$clock"] = clock;
+            all["$clock"] = clock.DeepClone();
+            var t = new JsonObject { ["frame"] = _runtime.FrameCount, ["time"] = _runtime.Time, ["clock"] = clock.DeepClone() };
             var tablesNode = new JsonObject();
             foreach (var (name, slot) in _runtime.State.Tables)
             {
@@ -142,7 +164,7 @@ public sealed class NetHost : INetEventListener
             }
         }
 
-        var changedMsg = globals.Count > 0 ? Encode(NetProtocol.Globals, globals) : null;
+        var changedMsg = Encode(NetProtocol.Globals, globals);
         var allMsg = _needsAllGlobals.Count > 0 ? Encode(NetProtocol.Globals, all) : null;
         foreach (var peer in _net.ConnectedPeerList)
         {

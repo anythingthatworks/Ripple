@@ -30,6 +30,7 @@ public partial class Main : Node3D
     private PlayerController _player;
     private VehicleController _vehicle;
     private Camera3D _overview;
+    private RippleTools.RippleSpectator _spectator;
     private Godot.Environment _env;
     private Label _hud, _center, _events, _cross;
     private ColorRect _flash;
@@ -102,6 +103,15 @@ public partial class Main : Node3D
         AddChild(_units);
         _units.Init(_terrain, _net);
         _units.ShowHitboxes = _showHitboxesAtStart;
+        // F1: the debug camera (fly, pick entities for the server's editor, run its clock)
+        _spectator = new RippleTools.RippleSpectator
+        {
+            EditorUrl = $"http://{_host}:{_serverEditorPort}",
+            Pick = (o, dir) => _units.Pick(o, dir),
+            Locate = id => _units.Locate(id),
+            Clock = () => (_net.Clock.Cursor, _net.Clock.Running, _net.Clock.Speed),
+        };
+        AddChild(_spectator);
         _overview = new Camera3D { Far = 9000, Fov = 60 };
         AddChild(_overview);
         _overview.Current = true;
@@ -164,6 +174,8 @@ public partial class Main : Node3D
 
     public override void _UnhandledInput(InputEvent e)
     {
+        if (e is InputEventKey f1 && f1.Pressed && !f1.Echo && f1.Keycode == Key.F1) { ToggleSpectator(); return; }
+        if (_spectator.Active) return; // the debug camera has the mouse and keys
         if (e is InputEventMouseButton mb && mb.Pressed && Input.MouseMode != Input.MouseModeEnum.Captured && _bot == "")
         {
             Input.MouseMode = Input.MouseModeEnum.Captured;
@@ -194,7 +206,7 @@ public partial class Main : Node3D
 
     private RInput ReadKeys()
     {
-        var focused = GetWindow().HasFocus() && _bot == "";
+        var focused = GetWindow().HasFocus() && _bot == "" && !_spectator.Active;
         return RInput.Next(_keys, focused ? KeyMap.Where(k => Input.IsPhysicalKeyPressed(k.Godot)).Select(k => k.Ripple) : []);
     }
 
@@ -229,7 +241,7 @@ public partial class Main : Node3D
 
         _hud.Text = _hudView.Text + $"\nF3 hit boxes   F4 to the fight   F5/F6 battle slower/faster (now {_units.TimeScale:0.#}×)" + (_clock - _toastT < 3 ? "\n" + _toast : "");
         _center.Text = _hudView.Center;
-        _events.Text = _hudView.Events;
+        _events.Text = _spectator.Active ? "" : _hudView.Events; // the debug camera has the bottom of the screen
         _cross.Text = _hudView.HitMark ? "x" : "+";
         _cross.Modulate = _hudView.HitMark ? new Color(1, 0.3f, 0.3f) : Colors.White;
         _flash.Color = _flash.Color with { A = _hudView.Flash };
@@ -263,13 +275,25 @@ public partial class Main : Node3D
     /// <summary>F5 / F6: asks the server's editor (--server-editor-port, default 5050) to run the battle slower / faster.</summary>
     private void StepServerSpeed(int step)
     {
-        var now = Array.IndexOf(ServerSpeeds, _askedSpeed);
+        var now = Array.IndexOf(ServerSpeeds, _net.Clock.Speed);
         if (now < 0) now = 2;
         _askedSpeed = ServerSpeeds[Math.Clamp(now + step, 0, ServerSpeeds.Length - 1)];
         var body = new System.Net.Http.StringContent($"{{\"action\":\"speed\",\"scale\":{_askedSpeed.ToString(System.Globalization.CultureInfo.InvariantCulture)}}}", System.Text.Encoding.UTF8, "application/json");
         var url = $"http://{_host}:{_serverEditorPort}/api/control";
         _ = Http.PostAsync(url, body).ContinueWith(t => GD.Print(t.IsCompletedSuccessfully ? $"server speed {_askedSpeed}x: {(int)t.Result.StatusCode}" : $"server speed: {url} unreachable"));
         Toast($"battle speed {_askedSpeed:0.##}×");
+    }
+
+    /// <summary>F1: into the debug camera, from wherever the view is now; and back to playing (your soldier stayed put).</summary>
+    private void ToggleSpectator()
+    {
+        if (_spectator.Active)
+        {
+            _spectator.Exit();
+            return;
+        }
+        var cam = GetViewport().GetCamera3D();
+        _spectator.Enter(cam?.GlobalTransform ?? new Transform3D(Basis.Identity, new Vector3(_terrain.Width / 2, 300, _terrain.Depth)));
     }
 
     private void SpawnLocal()
@@ -288,6 +312,7 @@ public partial class Main : Node3D
 
     private void UpdateCameras()
     {
+        if (_spectator.Active) { _units.Overview = false; _env.FogEnabled = true; return; }
         var mode = _forceOverview || _player == null ? "overview" : _camera.Mode;
         if (mode == "overview")
         {
@@ -320,8 +345,9 @@ public partial class Main : Node3D
         {
             _keys = ReadKeys();
             R.SetInput("Args", new HostArgs(_name, _bot));
-            R.SetInput("Mouse", new MouseState(new V2(_mouseDelta.X, _mouseDelta.Y), Input.IsMouseButtonPressed(MouseButton.Left),
-                Input.IsMouseButtonPressed(MouseButton.Right), Input.MouseMode == Input.MouseModeEnum.Captured));
+            var mouse = !_spectator.Active; // the debug camera's clicks are not the player's
+            R.SetInput("Mouse", new MouseState(new V2(_mouseDelta.X, _mouseDelta.Y), mouse && Input.IsMouseButtonPressed(MouseButton.Left),
+                mouse && Input.IsMouseButtonPressed(MouseButton.Right), mouse && Input.MouseMode == Input.MouseModeEnum.Captured));
             R.SetInput("Body", report);
             if (_serverSeen != _net.Version) { _serverSeen = _net.Version; R.SetInput("Server", ServerNow()); }
             if (!_waterSent && _net.Map != null) { _waterSent = true; R.SetInput("Water", WaterNow()); }

@@ -43,6 +43,21 @@ public sealed class UnitView
     public float X, Z, Strength, Supply;
 }
 
+/// <summary>An objective as an inspected battalion weighed it (the server's NetGoalMark).</summary>
+public sealed record GoalMarkView(float X, float Z, string Kind, string Mode, float Score, bool Chosen, string Terms);
+
+/// <summary>An inspected battalion's last decision (the server's NetDecision), for the debug overlay.</summary>
+public sealed class DecisionView
+{
+    public int Unit, Lead, Side;
+    public string Kind = "", GoalMode = "", GoalKind = "", Plan = "", Node = "", Why = "", Trigger = "";
+    public float Strength, X, Z, GoalX, GoalZ, DestX, DestZ;
+    public bool HasGoal, HasDest;
+    public int[] Squads = [];
+    public string[] Chain = [];
+    public GoalMarkView[] Goals = [];
+}
+
 public sealed class PlayerView
 {
     public int Id, Client, Seat, Vehicle;
@@ -124,6 +139,7 @@ public sealed class NetClient : INetEventListener
     private long _lastFxSeq = -1;
 
     public Dictionary<int, BodyView> Bodies = new();
+    public DecisionView[] Decisions = [];
     public Dictionary<int, UnitView> Units = new();
     public Dictionary<int, PlayerView> Players = new();
     public Dictionary<int, VehicleView> Vehicles = new();
@@ -250,6 +266,17 @@ public sealed class NetClient : INetEventListener
             Owner = Arr(g, "NetOwner", x => x.GetInt32());
             OwnerVersion++;
         }
+        if (g.TryGetProperty("NetDecisions", out JsonElement nd) && nd.ValueKind == JsonValueKind.Array)
+            Decisions = Arr(g, "NetDecisions", x => new DecisionView
+            {
+                Unit = I(x, "Unit"), Lead = I(x, "Lead"), Side = I(x, "Side"), Kind = S(x, "Kind"), Strength = F(x, "Strength"),
+                Squads = Arr(x, "Squads", q => q.GetInt32()), X = F(x, "X"), Z = F(x, "Z"),
+                GoalMode = S(x, "GoalMode"), GoalKind = S(x, "GoalKind"), GoalX = F(x, "GoalX"), GoalZ = F(x, "GoalZ"), HasGoal = B(x, "HasGoal"),
+                Plan = S(x, "Plan"), Node = S(x, "Node"), Why = S(x, "Why"), Trigger = S(x, "Trigger"),
+                DestX = F(x, "DestX"), DestZ = F(x, "DestZ"), HasDest = B(x, "HasDest"),
+                Chain = Arr(x, "Chain", q => q.GetString()),
+                Goals = Arr(x, "Goals", q => new GoalMarkView(F(q, "X"), F(q, "Z"), S(q, "Kind"), S(q, "Mode"), F(q, "Score"), B(q, "Chosen"), S(q, "Terms"))),
+            });
         if (g.TryGetProperty("NetStatus", out JsonElement s) && s.ValueKind == JsonValueKind.Object)
         {
             SimTime = F(s, "SimTime");

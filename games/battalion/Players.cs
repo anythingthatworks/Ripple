@@ -1,6 +1,6 @@
 // Every frame: connected clients become player soldiers at the start (and leave when they disconnect); their positions
 // come from their clients; they mount the vehicle (first in drives, the next takes the turret) and dismount; the hits they
-// report wait in Shots for the next fire phase; their rangefinder marks go out to every client. They board the dropship (E
+// report wait in Shots for the next fire phase; their rangefinder marks go out to every client; what their debug cameras select is noted (Inspecting). They board the dropship (E
 // near it, or climbing in at a door), take its cockpit, door guns or benches, and leave it by stepping out of a door; its pilot
 // flies it, and with nobody at the controls it settles to the ground.
 void Players(ImmutableArray<NetClient> Clients)
@@ -11,6 +11,7 @@ void Players(ImmutableArray<NetClient> Clients)
     long seq = ShotSeq;
     ImmutableArray<PlayerShot>.Builder shots = Shots.Where(s => s.Seq > ShotsDone).ToImmutableArray().ToBuilder();
     ImmutableSortedDictionary<int, Entity>.Builder byClient = ImmutableSortedDictionary.CreateBuilder<int, Entity>();
+    ImmutableSortedDictionary<int, int>.Builder inspect = Inspecting.ToBuilder();
     foreach ((Entity e, int cid) in Client) byClient[cid] = e;
     Entity veh = new Entity(-1);
     foreach ((Entity e, UnitType ty) in Unit) if (ty == UnitType.Ifv) { veh = e; break; }
@@ -81,6 +82,9 @@ void Players(ImmutableArray<NetClient> Clients)
         {
             switch (a.Kind)
             {
+                case "inspect":
+                    if (a.Target < 0) inspect.Remove(ci.Id); else inspect[ci.Id] = (int)a.Target;
+                    break;
                 case "laser":
                     if (down || (seat != 0 && seat != 6)) break;
                     mark =new LaserMark(mark.Seq + 1, a.Point - a.Direction * a.Value, a.Point, a.Value);
@@ -167,6 +171,9 @@ void Players(ImmutableArray<NetClient> Clients)
         NetCraft[craft] = new NetCraftView(cs.Position.X, cs.Position.Y, cs.Position.Z, cs.Velocity.X, cs.Velocity.Y, cs.Velocity.Z, cs.Yaw, cs.Pitch, cs.Roll,
             cs.GunLYaw, cs.GunLPitch, cs.GunRYaw, cs.GunRPitch, st.Pilot, st.GunL, st.GunR);
     }
+    foreach (int cid in inspect.Keys.ToArray()) if (!Clients.Any(k => k.Id == cid)) inspect.Remove(cid);
+    ImmutableSortedDictionary<int, int> insp = inspect.ToImmutable();
+    if (!insp.SequenceEqual(Inspecting)) Inspecting = insp;
     if (shots.Count != Shots.Length || seq != ShotSeq)
     {
         Shots = shots.ToImmutable();

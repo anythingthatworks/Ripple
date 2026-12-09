@@ -35,6 +35,8 @@ public partial class Main : Node3D
     private int _craftSeat;
     private Camera3D _overview;
     private RippleTools.RippleSpectator _spectator;
+    private DecisionOverlay _decisions;
+    private int _inspectSent = -1;
     private Godot.Environment _env;
     private Label _hud, _center, _events, _cross;
     private ColorRect _flash;
@@ -119,6 +121,8 @@ public partial class Main : Node3D
             Clock = () => (_net.Clock.Cursor, _net.Clock.Running, _net.Clock.Speed),
         };
         AddChild(_spectator);
+        _decisions = new DecisionOverlay();
+        AddChild(_decisions);
         _overview = new Camera3D { Far = 9000, Fov = 60 };
         AddChild(_overview);
         _overview.Current = true;
@@ -254,6 +258,7 @@ public partial class Main : Node3D
         _cross.Modulate = _hudView.HitMark ? new Color(1, 0.3f, 0.3f) : Colors.White;
         _flash.Color = _flash.Color with { A = _hudView.Flash };
         UpdateCameras();
+        UpdateInspect();
         HarnessFrame(dt);
     }
 
@@ -290,6 +295,22 @@ public partial class Main : Node3D
         string url = $"http://{_host}:{_serverEditorPort}/api/control";
         _ = Http.PostAsync(url, body).ContinueWith(t => GD.Print(t.IsCompletedSuccessfully ? $"server speed {_askedSpeed}x: {(int)t.Result.StatusCode}" : $"server speed: {url} unreachable"));
         Toast($"battle speed {_askedSpeed:0.##}×");
+    }
+
+    /// <summary>In the debug camera, the selected body's platoon is explained: the server is told which unit (it answers
+    /// in NetDecisions twice a second) and the overlay draws its battalion's decision. Out of it, the server is told to stop.</summary>
+    private void UpdateInspect()
+    {
+        int sel = _spectator.Active ? _spectator.Selected : -1;
+        int unit = sel < 0 ? -1 : _net.Bodies.TryGetValue(sel, out BodyView b) ? b.Platoon : _net.Units.ContainsKey(sel) ? sel : -1;
+        if (unit != _inspectSent)
+        {
+            _inspectSent = unit;
+            _net.SendAction(new ClientAction("inspect", unit, default, default, 0));
+        }
+        if (!_spectator.Active || sel < 0) { _decisions.Hide3D(); return; }
+        DecisionView d = unit < 0 ? null : _net.Decisions.FirstOrDefault(x => x.Unit == unit);
+        _decisions.Show(d, unit < 0 ? sel : unit, _spectator.Camera, _terrain, _net);
     }
 
     /// <summary>F1: into the debug camera, from wherever the view is now; and back to playing (your soldier stayed put).</summary>

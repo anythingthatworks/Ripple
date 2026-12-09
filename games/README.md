@@ -45,6 +45,10 @@ Controls:
   pauses, Left / Right step a frame back / forward while paused, [ ] run slower / faster. Pausing, stepping and seeking
   in the editor show that frame in 3D too (every connected client follows the editor's frame; inputs are ignored while it
   is not live). Your soldier stays where you left it, exposed.
+  Selecting an AI soldier or vehicle also explains its battalion's thinking (`DecisionOverlay.cs`, from the server's
+  `NetDecisions`): in the world, lines from the lead squad to its other squads, a dashed line to the objective it chose, a
+  bright line to where its plan takes it and every objective it could choose with its score; in a panel on the right, its
+  goal, trigger, plan and why, what every node of its response chain said, and the terms of every objective's score.
 - **F4** puts you (on foot) 80 m behind the blue soldier or vehicle nearest the enemy, where the fighting is.
 - **F5 / F6** run the battle slower / faster (0.25× to 8×) through the server's editor (`--server-editor-port`, default 5050);
   the HUD shows the speed the battle is actually running at, and rounds and bodies are drawn at that speed.

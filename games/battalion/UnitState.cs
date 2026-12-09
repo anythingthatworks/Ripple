@@ -37,6 +37,8 @@ record struct UnitState
     public ImmutableArray<Trig> Pending { get; set; }
     public string TrigName { get; set; }
     public string Chain { get; set; }
+    public int Lead { get; set; }
+    public int Slot { get; set; }
     // combat
     public float Cool { get; set; }
     public float Supp { get; set; }

@@ -20,6 +20,7 @@ record TypeCfg
     public float UnengagedWindow { get; init; } = 8;
     public int Bodies { get; init; } = 1;
     public float BodySpacing { get; init; } = 10;
+    public int Squads { get; init; } = 1;
     // artillery
     public float MinRange { get; init; }
     public float SetupTime { get; init; }

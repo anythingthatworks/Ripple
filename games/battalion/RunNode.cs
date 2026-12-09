@@ -43,8 +43,8 @@
             int goal = u.Objective >= 0 ? u.Objective : NearestEntry(w, u.Side, u.Tile);
             int best = SearchHex(w, u, k, goal, h =>
             {
-                if (Hdist(w.M, h, me.Tile) < 2) return false;
-                foreach (Contact e in k.CombatKnown) if (Hdist(w.M, h, e.Tile) < Hdist(w.M, me.Tile, e.Tile) - 1) return false;
+                if (Hdist(w.M, h, me.Tile) < 4) return false;
+                foreach (Contact e in k.CombatKnown) if (Hdist(w.M, h, e.Tile) < Hdist(w.M, me.Tile, e.Tile) - 2) return false;
                 return true;
             }, -1);
             return (true, best >= 0 ? new PlanState { Kind = "relocate", Dest = best, Why = $"dodge artillery to {Tn(w, best)}" } : null, note);
@@ -57,7 +57,7 @@
             string note = $"hit by artillery {hit}, volleys {u.Volleys}, enemy batteries known {bats}";
             if (!ok) return (false, null, note);
             int goal = u.Objective >= 0 ? u.Objective : u.Tile;
-            int best = SearchHex(w, u, k, goal, h => Hdist(w.M, h, me.Tile) >= 2 && !Exposed(w, h, k), -1);
+            int best = SearchHex(w, u, k, goal, h => Hdist(w.M, h, me.Tile) >= 4 && !Exposed(w, h, k), -1);
             if (best < 0) return (true, null, note);
             u.Volleys = 0;
             return (true, new PlanState { Kind = "relocate", Dest = best, Why = $"shoot and scoot to {Tn(w, best)}" }, note);
@@ -125,7 +125,7 @@
         case "deliver":
         {
             if (!HasUnit(w, u.Owner)) return (false, null, "no platoon");
-            UnitState o = Un(w, u.Owner);
+            UnitState o = Un(w, NeediestSquad(w, u.Owner));
             float max = Tc(w, o.Type).MaxSupply;
             float need = max > 0 ? o.Supply / max : 1;
             if (need >= c.LogDeliverBelow) return (false, null, $"platoon supply {need:0.00}");

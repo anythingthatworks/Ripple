@@ -1,5 +1,5 @@
 // The task point for a unit's goal: infantry stands ON a hex it must capture or hold; artillery stands off behind the
-// objective (Range − 3 back toward its base); others spread around the objective. No goal: wait near an entry road.
+// objective (Range − 6 back toward its base); others spread around the objective. No goal: wait near an entry road.
 int ObjectiveFor(World w, ref UnitState u)
 {
     u.MustOccupy = false;
@@ -15,9 +15,9 @@ int ObjectiveFor(World w, ref UnitState u)
     if (u.Type == UnitType.Art)
     {
         int[] line = HexLine(m, o.Center, w.F[u.Side].Base).Where(x => x >= 0).ToArray();
-        anchor = line[Math.Min(Math.Max(1, (int)Tc(w, UnitType.Art).Range - 3), line.Length - 1)];
-        if (!Passable(w, UnitType.Art, anchor)) anchor = NearestWhere(w, anchor, 3, x => Passable(w, UnitType.Art, x));
-        if (AbandonedNear(w, u, anchor)) return NearestWhere(w, anchor, Tc(w, UnitType.Art).AbandonRadius + 3, x => Passable(w, UnitType.Art, x) && !AbandonedNear(w, me, x));
+        anchor = line[Math.Min(Math.Max(1, (int)Tc(w, UnitType.Art).Range - 6), line.Length - 1)];
+        if (!Passable(w, UnitType.Art, anchor)) anchor = NearestWhere(w, anchor, 6, x => Passable(w, UnitType.Art, x));
+        if (AbandonedNear(w, u, anchor)) return NearestWhere(w, anchor, Tc(w, UnitType.Art).AbandonRadius + 6, x => Passable(w, UnitType.Art, x) && !AbandonedNear(w, me, x));
     }
     if (u.Type == UnitType.Inf && o.Kind != ObjKind.Junction)
     {

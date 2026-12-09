@@ -510,17 +510,17 @@ public partial class UnitsView : Node3D
             if (wall >= 0 && wall < best) best = wall;
             s.Age += dt;
             Vector3 end = best <= 1 ? a.Lerp(b, best) : b;
-            Color col = s.Kind == "art" ? new Color(1f, 0.75f, 0.35f) : s.Side == 0 ? new Color(0.6f, 0.8f, 1f) : new Color(1f, 0.55f, 0.4f);
-            _streaks.Add(new Streak { A = a, B = end, T0 = _clock, Life = s.Kind == "art" ? 0.5f : s.Kind == "tank" ? 0.25f : 0.15f, Width = s.Kind == "art" ? 0.3f : s.Kind == "tank" ? 0.12f : 0.05f, C = col });
+            Color col = s.Kind is "art" or "rocket" ? new Color(1f, 0.75f, 0.35f) : s.Side == 0 ? new Color(0.6f, 0.8f, 1f) : new Color(1f, 0.55f, 0.4f);
+            _streaks.Add(new Streak { A = a, B = end, T0 = _clock, Life = s.Kind == "art" ? 0.5f : s.Kind == "rocket" ? 0.6f : s.Kind == "tank" ? 0.25f : 0.15f, Width = s.Kind == "art" ? 0.3f : s.Kind == "rocket" ? 0.22f : s.Kind == "tank" ? 0.12f : 0.05f, C = col });
             if (best > 1)
             {
-                (float w, float l) = s.Kind == "art" ? (0.7f, 2.2f) : s.Kind == "tank" ? (0.35f, 3f) : (0.12f, 1.8f);
-                _bolts.Add((b, s.V, s.Kind == "art" ? "art" : s.Side == 0 ? "blue" : "red", w, l));
+                (float w, float l) = s.Kind == "art" ? (0.7f, 2.2f) : s.Kind == "rocket" ? (0.3f, 1.4f) : s.Kind == "tank" ? (0.35f, 3f) : (0.12f, 1.8f);
+                _bolts.Add((b, s.V, s.Kind is "art" or "rocket" ? "art" : s.Side == 0 ? "blue" : "red", w, l));
             }
             if (best <= 1)
             {
                 if (s.Kind == "art") SpawnBlast(end, 0, 14);
-                else if (s.Kind == "tank") SpawnBlast(end, 0, 4);
+                else if (s.Kind is "tank" or "rocket") SpawnBlast(end, 0, 4);
                 _shells.RemoveAt(i);
                 continue;
             }

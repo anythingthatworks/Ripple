@@ -1,4 +1,4 @@
-// A new map starts a new battle: every unit gone, both sides back to their starting economy and entry roads, and the players'
+// A new map starts a new battle: every unit gone, both sides back to their starting economy and their halves of the map (their battalions deploy on the front line on the first tick: Deploy), and the players'
 // vehicle and dropship parked at the start. Players rejoin at the start on the next frame.
 void NewBattle(HexMap Map)
 {
@@ -25,6 +25,12 @@ void NewBattle(HexMap Map)
     VegHP = Enumerable.Repeat(1f, n).ToImmutableArray();
     Shattered = ImmutableArray.Create(new bool[n]);
     int[] owner = Enumerable.Repeat(-1, n).ToArray();
+    // the front: each side holds the ground nearer its own entry roads
+    for (int t = 0; t < n; t++)
+    {
+        int d = FrontOf(Map, t);
+        owner[t] = d < 0 ? 0 : d > 0 ? 1 : -1;
+    }
     for (int f = 0; f < 2; f++) foreach (int t in Map.Entries[f]) owner[t] = f;
     Owner = [.. owner];
     CapF = Enumerable.Repeat(-1, n).ToImmutableArray();

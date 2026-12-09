@@ -11,6 +11,7 @@ void DecideTick(Rising DecideNow)
         Plan[e] = u.P;
         Mind[e] = MindOf(u);
         Combat[e] = CombatOf(u);
+        if (Logi[e] != LogiOf(u)) Logi[e] = LogiOf(u);
     }
     Events = MergeEvents(Events, w.Log);
 }

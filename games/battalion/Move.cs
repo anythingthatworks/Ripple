@@ -5,7 +5,8 @@ void Move(World w, ref UnitState u, float dt)
     Config c = w.C;
     PlanState p = u.P;
     u.Moving = false;
-    if (p.Follow && HasUnit(w, u.Owner)) p = p with { Dest = Un(w, u.Owner).Tile };
+    if (p.Follow && HasUnit(w, u.Owner)) p = p with { Dest = Un(w, NeediestSquad(w, u.Owner)).Tile };
+    if (p.With >= 0 && HasUnit(w, p.With)) p = p with { Dest = FollowDest(w, u, Un(w, p.With)) };
     if (p.Dynamic)
     {
         u.Objective = ObjectiveFor(w, ref u);

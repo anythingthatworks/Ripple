@@ -51,10 +51,13 @@ public partial class Terrain : Node3D
         _gw = (int)Math.Ceiling(_hm * (map.W + 0.5f) / Cell) + 1;
         _gd = (int)Math.Ceiling(_hm * 0.8660254f * (map.H - 1) / Cell) + 2;
         RasterRoads();
+        _roadEdges = new HashSet<long>();
+        for (int k = 0; k + 1 < map.RoadLinks.Length; k += 2)
+            _roadEdges.Add((long)Math.Min(map.RoadLinks[k], map.RoadLinks[k + 1]) * n + Math.Max(map.RoadLinks[k], map.RoadLinks[k + 1]));
         _grid = new float[_gw * _gd];
         for (int j = 0; j < _gd; j++)
             for (int i = 0; i < _gw; i++)
-                _grid[j * _gw + i] = SmoothHeight(i * Cell, j * Cell) + Bump(i, j);
+                _grid[j * _gw + i] = SmoothHeight(i * Cell, j * Cell) + Bump(i, j) * (1 - RoadFlat(i * Cell, j * Cell));
         BuildGround();
         BuildWater();
         BuildTrees();
@@ -109,20 +112,67 @@ public partial class Terrain : Node3D
         t = t * t * (3 - 2 * t);
         (float H, float W) low = RowH(r0), high = RowH(r0 + 1);
         hills = Mathf.Lerp(low.W, high.W, t) * Hills(x, z);
-        float h = Mathf.Lerp(low.H, high.H, t) + hills;
-        if (_roadCell != null)
-        {
-            int i = (int)(x / Cell), j = (int)(z / Cell);
-            if (i >= 0 && j >= 0 && i < _gw && j < _gd && _roadCell[j * _gw + i]) h += 0.15f;
-        }
-        return h;
+        return Mathf.Lerp(low.H, high.H, t) + hills;
     }
 
     private static float Bump(int i, int j)
     {
         double a = Math.Sin(i * 0.37 + j * 0.11) * Math.Cos(j * 0.29 - i * 0.07);
         double b = Math.Sin(i * 0.071 + 1.3) * Math.Sin(j * 0.053 + 0.7);
-        return (float)(a * 0.35 + b * 1.2);
+        double c = Math.Sin(i * 1.31 + j * 0.47 + 0.9) * Math.Cos(j * 1.13 - i * 0.61);
+        double d = Math.Sin(i * 2.17 - j * 1.73 + 2.1) * Math.Sin(i * 0.83 + j * 1.97);
+        return (float)(a * 0.6 + b * 1.2 + c * 0.35 + d * 0.2);
+    }
+
+    private HashSet<long> _roadEdges = new();
+
+    /// <summary>The hexes next to t (odd-r offset rows, as the server's Nb).</summary>
+    private IEnumerable<int> Neighbours(int t)
+    {
+        int r = t / Map.W, c = t % Map.W;
+        int cx = c - ((r - (r & 1)) >> 1), cz = r;
+        int[][] d = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+        foreach (int[] o in d)
+        {
+            int z = cz + o[1];
+            if (z < 0 || z >= Map.H) continue;
+            int col = cx + o[0] + ((z - (z & 1)) >> 1);
+            if (col < 0 || col >= Map.W) continue;
+            yield return z * Map.W + col;
+        }
+    }
+
+    private static int Hdist(MapView m, int a, int b)
+    {
+        int ar = a / m.W, br = b / m.W;
+        int ax = a % m.W - ((ar - (ar & 1)) >> 1), bx = b % m.W - ((br - (br & 1)) >> 1);
+        int dx = ax - bx, dz = ar - br;
+        return (Math.Abs(dx) + Math.Abs(dz) + Math.Abs(dx + dz)) >> 1;
+    }
+
+    /// <summary>The server's RoadFlat: 1 within 7.5 m of a road's centre line, fading to 0 at 11 m (roads carry no bumps).</summary>
+    private float RoadFlat(float x, float z)
+    {
+        if (_roadEdges.Count == 0) return 0;
+        int n = Map.W * Map.H;
+        int t = HexAt(x, z);
+        Vector2 p = new Vector2(x, z);
+        float best = float.MaxValue;
+        void Seg(int a, int b)
+        {
+            if (!_roadEdges.Contains((long)Math.Min(a, b) * n + Math.Max(a, b))) return;
+            Vector3 ca = HexCenter(a), cb = HexCenter(b);
+            Vector2 pa = new Vector2(ca.X, ca.Z), ab = new Vector2(cb.X, cb.Z) - pa;
+            float s = Math.Clamp((p - pa).Dot(ab) / Math.Max(1e-6f, ab.LengthSquared()), 0, 1);
+            best = Math.Min(best, p.DistanceTo(pa + ab * s));
+        }
+        List<int> nb = new List<int>(Neighbours(t));
+        foreach (int q in nb) Seg(t, q);
+        for (int i = 0; i < nb.Count; i++)
+            for (int k = i + 1; k < nb.Count; k++)
+                if (Hdist(Map, nb[i], nb[k]) == 1) Seg(nb[i], nb[k]);
+        float f = Math.Clamp((11 - best) / 3.5f, 0, 1);
+        return f * f * (3 - 2 * f);
     }
 
     /// <summary>Ground height at (x, z) metres, as drawn.</summary>
@@ -249,13 +299,18 @@ public partial class Terrain : Node3D
         };
         AddChild(skirt);
 
-        // collision: the same triangles
-        Vector3[] faces = new Vector3[idx.Length];
-        for (int k = 0; k < idx.Length; k++) faces[k] = verts[idx[k]];
-        ConcavePolygonShape3D shape = new ConcavePolygonShape3D();
-        shape.SetFaces(faces);
+        // collision: a heightfield on the same grid (one height per vertex, a unit apart, centred on its origin), scaled up
+        // uniformly to Cell; heights are divided by Cell to make up for the scale
+        float[] heights = new float[_grid.Length];
+        for (int k = 0; k < heights.Length; k++) heights[k] = _grid[k] / Cell;
+        HeightMapShape3D shape = new HeightMapShape3D { MapWidth = _gw, MapDepth = _gd, MapData = heights };
         StaticBody3D body = new StaticBody3D();
-        body.AddChild(new CollisionShape3D { Shape = shape });
+        body.AddChild(new CollisionShape3D
+        {
+            Shape = shape,
+            Position = new Vector3((_gw - 1) * Cell / 2, 0, (_gd - 1) * Cell / 2),
+            Scale = new Vector3(Cell, Cell, Cell),
+        });
         AddChild(body);
     }
 
@@ -301,15 +356,51 @@ public partial class Terrain : Node3D
 
     private static float H01(int a, int b) => (Hash(a, b) & 0xFFFF) / 65535f;
 
+    private readonly List<Rid> _treeBodies = new();
+    private readonly Dictionary<int, CylinderShape3D> _trunkShapes = new();
+
+    /// <summary>A static body (on the server, no node) for one forest hex's trunks, so trees stop people and vehicles.</summary>
+    private Rid TreeBody()
+    {
+        Rid b = PhysicsServer3D.BodyCreate();
+        PhysicsServer3D.BodySetMode(b, PhysicsServer3D.BodyMode.Static);
+        PhysicsServer3D.BodySetSpace(b, GetWorld3D().Space);
+        PhysicsServer3D.BodySetCollisionLayer(b, 1);
+        PhysicsServer3D.BodySetCollisionMask(b, 0);
+        _treeBodies.Add(b);
+        return b;
+    }
+
+    /// <summary>A trunk's cylinder (radius 0.35 s, 3 hs tall), shared between trees of about the same size (5 cm steps).</summary>
+    private Rid TrunkShape(float s, float hs)
+    {
+        int key = (int)Math.Round(s * 20) * 1000 + (int)Math.Round(hs * 20);
+        if (!_trunkShapes.TryGetValue(key, out CylinderShape3D shape))
+        {
+            shape = new CylinderShape3D { Radius = (float)Math.Round(s * 20) / 20 * 0.35f, Height = (float)Math.Round(hs * 20) / 20 * 3 };
+            _trunkShapes[key] = shape;
+        }
+        return shape.GetRid();
+    }
+
+    public override void _ExitTree()
+    {
+        foreach (Rid b in _treeBodies) PhysicsServer3D.FreeRid(b);
+        _treeBodies.Clear();
+    }
+
     public void BuildTrees()
     {
         _trees?.QueueFree();
         _treeObs.Clear();
+        foreach (Rid b in _treeBodies) PhysicsServer3D.FreeRid(b);
+        _treeBodies.Clear();
         List<Transform3D> pts = new List<Transform3D>();
         for (int t = 0; t < Map.W * Map.H; t++)
         {
             if (!Map.Forest[t]) continue;
             Vector3 c = HexCenter(t);
+            Rid body = TreeBody();
             int perHex = (int)(34 * _hm * _hm / 10000); // as dense as ever whatever the hex size
             for (int k = 0; k < perHex; k++)
             {
@@ -323,6 +414,7 @@ public partial class Terrain : Node3D
                 float hs = s * (0.9f + H01(t, k + 3000) * 0.5f);
                 float y0 = HeightAt(x, z);
                 _treeObs.Add(new Obs(false, x, z, 0.35f * s, 0, y0, y0 + 3 * hs));
+                PhysicsServer3D.BodyAddShape(body, TrunkShape(s, hs), new Transform3D(Basis.Identity, new Vector3(x, y0 + 1.5f * hs, z)));
                 _treeObs.Add(new Obs(false, x, z, 2.4f * s, 0, y0 + 2 * hs, y0 + 4.5f * hs));
                 _treeObs.Add(new Obs(false, x, z, 1.2f * s, 0, y0 + 4.5f * hs, y0 + 7 * hs));
             }

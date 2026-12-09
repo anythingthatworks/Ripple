@@ -13,7 +13,7 @@ void CheckCompletion(World w, ref UnitState u)
     else if (u.Type == UnitType.Log)
     {
         bool has = HasUnit(w, u.Owner);
-        UnitState o = has ? Un(w, u.Owner) : default;
+        UnitState o = has ? Un(w, NeediestSquad(w, u.Owner)) : default;
         float omax = has ? Tc(w, o.Type).MaxSupply : 0;
         if (p.Kind == "deliver" && (!has || u.Cargo <= 0.01f || o.Supply >= omax - 0.01f)) why = "delivery done";
         else if (p.Kind == "resupply" && u.Cargo >= c.LogCapacity - 0.01f) why = "loaded";

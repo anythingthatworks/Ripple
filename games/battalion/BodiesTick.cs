@@ -8,6 +8,7 @@ void BodiesTick(Rising BodiesNow)
     Config c = Settings;
     float hm = c.HexMeters;
     float dt = c.TickDt;
+    ObstacleGrid obs = Obstacles;
     ImmutableSortedDictionary<int, ImmutableArray<(Entity B, BodyInfo I)>>.Builder byPlatoon = ImmutableSortedDictionary.CreateBuilder<int, ImmutableArray<(Entity B, BodyInfo I)>>();
     foreach ((Entity b, BodyInfo info) in Body)
         byPlatoon[info.Platoon] = (byPlatoon.TryGetValue(info.Platoon, out ImmutableArray<(Entity B, BodyInfo I)> l) ? l : ImmutableArray<(Entity, BodyInfo)>.Empty).Add((b, info));
@@ -42,6 +43,7 @@ void BodiesTick(Rising BodiesNow)
             float back = (row + Jitter(b.Id, 2) * 0.5f) * sp;
             // right = (cos, sin), back = (-sin, cos) for yaw measured clockwise from north (-z)
             Vector2 slot = new Vector2(pos.X + right * cos - back * sin, pos.Y + right * sin + back * cos);
+            slot = ClearOf(obs, slot, u.Type == UnitType.Inf ? 0.8f : 2.5f);
             BodyAt was = Placed.Has(b) ? Placed[b] : null;
             Vector2 p;
             float face;

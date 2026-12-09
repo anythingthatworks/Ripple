@@ -3,7 +3,7 @@
 // with bridges, ramps graded so every objective is reachable, and the objectives.
 HexMap GenerateMap(int seed, MapCfg P)
 {
-    int W = P.W + P.W % 2, H = P.H + P.H % 2, N = W * H;
+    int W = P.W + P.W % 2, H = P.H + P.H % 2, N = W * H, S = Math.Max(1, P.Scale);
     int[] cx = new int[N]; int[] cz = new int[N]; int[] col = new int[N]; int[] row = new int[N];
     for (int r = 0; r < H; r++)
         for (int c = 0; c < W; c++) { int i = r * W + c; col[i] = c; row[i] = r; cx[i] = c - ((r - (r & 1)) >> 1); cz[i] = r; }
@@ -87,10 +87,10 @@ HexMap GenerateMap(int seed, MapCfg P)
     int[] bases = [.. top, .. bot];
     bool NearEntry(int i, int d) => bases.Any(e => Hd(e, i) < d);
     foreach (int b in bases)
-        foreach (int t in InRadius(grid, b, 3))
+        foreach (int t in InRadius(grid, b, 3 * S))
         {
             int d = Hd(b, t);
-            elev[t] = (byte)Math.Min(elev[t], d <= 1 ? 0 : d <= 2 ? 1 : 2);
+            elev[t] = (byte)Math.Min(elev[t], d <= S ? 0 : d <= 2 * S ? 1 : 2);
         }
 
     // 3. rivers flow downhill with momentum toward a random heading; trapped in a hollow they may pool into a lake
@@ -108,7 +108,7 @@ HexMap GenerateMap(int seed, MapCfg P)
         void Push(int t)
         {
             foreach (int n in nb[t])
-                if (!inL[n] && !NearEntry(n, 5) && !OnEdge(n))
+                if (!inL[n] && !NearEntry(n, 5 * S) && !OnEdge(n))
                 {
                     if (!front.ContainsKey(n)) order.Add(n);
                     front[n] = elev[n] + Rng() * 0.9;
@@ -149,7 +149,7 @@ HexMap GenerateMap(int seed, MapCfg P)
                 if (elev[n] <= elev[cur]) allUp = false;
                 double sc = elev[n] * 2.2 - 0.9 * (dx * hx + dy * hy) + Rng() * 1.3;
                 if (hasPrev) sc -= 0.6 * (dx * pdx + dy * pdy);
-                if (NearEntry(n, 5)) sc += 60;
+                if (NearEntry(n, 5 * S)) sc += 60;
                 if (sc < bs) { bs = sc; best = n; }
             }
             if (best < 0) break;
@@ -168,7 +168,7 @@ HexMap GenerateMap(int seed, MapCfg P)
             (double bx, double by) = Pxy(best);
             pdx = bx - cx0; pdy = by - cy0; hasPrev = true;
             seen[best] = true; river[best] = true; cur = best;
-            if (lakes < 2 && st > 8 && elev[cur] == 0 && Rng() < 0.025) { int[] L = MakeLake(cur); lakes++; foreach (int t in L) seen[t] = true; }
+            if (lakes < 2 && st > 8 * S && elev[cur] == 0 && Rng() < 0.025) { int[] L = MakeLake(cur); lakes++; foreach (int t in L) seen[t] = true; }
         }
     }
     for (int k = 0; k < P.Rivers; k++)
@@ -177,7 +177,7 @@ HexMap GenerateMap(int seed, MapCfg P)
         for (int tries = 0; tries < 400; tries++)
         {
             int i = (int)Math.Floor(Rng() * N);
-            if (river[i] || NearEntry(i, 7) || OnEdge(i)) continue;
+            if (river[i] || NearEntry(i, 7 * S) || OnEdge(i)) continue;
             if (nb[i].Any(n => river[n])) continue;
             start = i;
             if (elev[i] >= 2) break;
@@ -192,12 +192,12 @@ HexMap GenerateMap(int seed, MapCfg P)
     // 4. forests by quantile
     double[] fs = fr.OrderDescending().ToArray();
     double ft = fs[(int)Math.Floor(P.ForestFrac * N)];
-    for (int i = 0; i < N; i++) if (fr[i] > ft && !river[i] && !NearEntry(i, 3)) forest[i] = true;
+    for (int i = 0; i < N; i++) if (fr[i] > ft && !river[i] && !NearEntry(i, 3 * S)) forest[i] = true;
 
     // 5. points of interest
     ImmutableArray<int>.Builder pois = ImmutableArray.CreateBuilder<int>();
     void Add(int i, Feature type) { feat[i] = type; forest[i] = false; river[i] = false; pois.Add(i); }
-    bool OkSite(int i, int minD) => !river[i] && feat[i] == Feature.None && elev[i] <= 2 && !NearEntry(i, 6) && pois.All(p => Hd(p, i) >= minD);
+    bool OkSite(int i, int minD) => !river[i] && feat[i] == Feature.None && elev[i] <= 2 && !NearEntry(i, 6 * S) && pois.All(p => Hd(p, i) >= minD);
     void Place(Feature type, int count, int minD, Func<int, bool> extra)
     {
         int placed = 0;
@@ -210,21 +210,25 @@ HexMap GenerateMap(int seed, MapCfg P)
             if (type == Feature.City)
             {
                 int ext = (int)Math.Floor(Rng() * 3);
+                // as much ground as ever whatever the hex size: (1 + ext) old hexes are S² new ones each
+                int more = (1 + ext) * S * S - 1;
                 ImmutableArray<int>.Builder nbs = ImmutableArray.CreateBuilder<int>();
-                foreach (int j in nb[i]) if (!river[j] && feat[j] == Feature.None && elev[j] <= 2) nbs.Add(j);
-                for (int k = 0; k < ext && nbs.Count > 0; k++)
+                void Front(int a) { foreach (int j in nb[a]) if (!river[j] && feat[j] == Feature.None && elev[j] <= 2 && !nbs.Contains(j)) nbs.Add(j); }
+                Front(i);
+                for (int k = 0; k < more && nbs.Count > 0; k++)
                 {
                     int idx = (int)Math.Floor(Rng() * nbs.Count);
                     int j = nbs[idx];
                     nbs.RemoveAt(idx);
                     Add(j, Feature.City);
+                    Front(j);
                 }
             }
         }
     }
-    Place(Feature.City, P.Cities, 6, _ => true);
-    Place(Feature.Factory, P.Factories, 2, i => pois.Any(p => feat[p] == Feature.City && Hd(p, i) >= 2 && Hd(p, i) <= 3) && !pois.Any(p => feat[p] == Feature.Factory && Hd(p, i) < 6));
-    Place(Feature.Oil, P.Oil, 4, i => elev[i] <= 1 && !pois.Any(p => feat[p] == Feature.City && Hd(p, i) < 4));
+    Place(Feature.City, P.Cities, 6 * S, _ => true);
+    Place(Feature.Factory, P.Factories, 2 * S, i => pois.Any(p => feat[p] == Feature.City && Hd(p, i) >= 2 * S && Hd(p, i) <= 3 * S) && !pois.Any(p => feat[p] == Feature.Factory && Hd(p, i) < 6 * S));
+    Place(Feature.Oil, P.Oil, 4 * S, i => elev[i] <= 1 && !pois.Any(p => feat[p] == Feature.City && Hd(p, i) < 4 * S));
     foreach (int e in bases) { feat[e] = Feature.Entry; forest[e] = false; river[e] = false; }
 
     // 6. roads connect every entry and objective (A* preferring flat open ground and existing roads); river crossings become bridges
@@ -333,7 +337,7 @@ HexMap GenerateMap(int seed, MapCfg P)
     for (int i = 0; i < N; i++) if (bridge[i] && !taken[i]) PushObj(ObjKind.Bridge, Grow(i, n => bridge[n]), -1);
     for (int i = 0; i < N; i++)
         if (road[i] && feat[i] == Feature.None && !bridge[i] && nb[i].Count(n => HasRoad(i, n)) >= 3 &&
-            !objs.Any(o => Hd(o.Center, i) < 3) && bases.All(e => Hd(i, e) > 3))
+            !objs.Any(o => Hd(o.Center, i) < 3 * S) && bases.All(e => Hd(i, e) > 3 * S))
             PushObj(ObjKind.Junction, [i], -1);
     foreach (int e in bot) PushObj(ObjKind.Entry, [e], 0);
     foreach (int e in top) PushObj(ObjKind.Entry, [e], 1);

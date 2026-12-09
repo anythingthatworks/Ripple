@@ -1,4 +1,4 @@
-// A truck loads at its own entry roads, hands supply to its platoon when next to it, and disbands at an entry road when told.
+// A truck loads at its own entry roads, hands supply to every squad of its battalion next to it, and disbands at an entry road when told.
 void LogiTick(World w, ref UnitState u, float dt)
 {
     Config c = w.C;
@@ -12,9 +12,10 @@ void LogiTick(World w, ref UnitState u, float dt)
     }
     if (HasUnit(w, u.Owner))
     {
-        ref UnitState o = ref Un(w, u.Owner);
-        if (Hdist(w.M, u.Tile, o.Tile) <= 1)
+        for (int i = 0; i < w.U.Length; i++)
         {
+            ref UnitState o = ref w.U[i];
+            if (!o.Alive || (o.Id != u.Owner && o.Lead != u.Owner) || o.Type == UnitType.Log || Hdist(w.M, u.Tile, o.Tile) > 1) continue;
             float need = Tc(w, o.Type).MaxSupply - o.Supply;
             float a = Math.Min(Math.Min(c.LogTransferRate * dt, need), u.Cargo);
             if (a > 0) { o.Supply += a; u.Cargo -= a; u.Delivered += a; }

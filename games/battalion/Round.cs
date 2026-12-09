@@ -1,4 +1,4 @@
-// A round: a bullet ("rifle"), a tank shell ("tank") or an artillery shell ("art"), fired by unit Shooter (From: how it was
+// A round: a bullet ("rifle"), a rocket ("rocket", at armour), a tank shell ("tank") or an artillery shell ("art"), fired by unit Shooter (From: how it was
 // when the platoon fired, for the damage if it is gone when the round lands) from its body ShooterBody at unit Target (or,
 // for artillery, hex ToTile). It waits while Age is below 0 (the platoon's rounds go off one by one), then ArmRound aims
 // it; P and V in metres and m/s, falling under gravity. Share: its part of the volley's damage. Assault, Unseen and Hidden

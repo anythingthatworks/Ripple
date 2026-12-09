@@ -64,9 +64,21 @@ the left door gun; the jumper rides for 20 s and steps out of a door. They use t
 - the map generator, vision and contacts, threat maps, triggers and response chains, and objective choice;
 - movement, direct and artillery fire, sound ranging, logistics, the economy and capture.
 
-The battlefield is 40 × 26 hexes of 200 m (8 × 4.5 km); unit speeds are in hexes a second, halved when the hexes doubled.
+The battlefield is 80 × 52 hexes of 100 m (8 × 4.5 km); unit speeds, ranges and AI radii are in hexes, doubled when the hexes
+halved, and the generator scales its own distances (`MapCfg.Scale`) so towns, lakes and forests keep their size on the ground.
+The ground has small bumps (half a metre every 15 to 25 m: they rock a vehicle but hide nobody), none on roads (`RoadFlat`).
+Trees and buildings stop rounds (`Obstacles`) and movement: buildings and tree trunks are physics bodies on clients, and AI
+bodies keep clear of them (`ClearOf`).
 
-Platoons field full bodies: infantry 9 soldiers, tanks 4, SPG batteries 4. Each body moves on its own toward its place in
+The AI fights in battalions of squads, one squad a hex. An infantry battalion is 4 squads of 9 (each squad's rocket man fires
+rockets at armour), a tank battalion 4 single tanks, an artillery battalion 2 squads of 2 SPGs. The lead squad decides for
+the battalion: what its other squads see or suffer becomes the lead's trigger (`SquadsPhase`), and they take up its plan
+in formation around where it is going (`FollowLead`, `FollowDest`, `SquadHex`). When the lead squad is lost the next one
+takes over, with the battalion's one supply truck. The battle opens on an established front (`Deploy`): each side holds the
+ground nearer its entry roads, with 4 infantry battalions dug in behind the line, 2 tank and 2 artillery battalions behind
+them, all holding a while before they act. Reinforcements arrive at the entry roads as whole battalions (up to `UnitCap`).
+
+Squads field full bodies: infantry 9 soldiers, tanks 1, SPG squads 2. Each body moves on its own toward its place in
 the platoon's formation (`BodiesTick`, `BodyStep`): soldiers walk, vehicles turn at about 45° a second and drive along
 their hull (reversing to a place close behind), and the formation itself wheels toward the platoon's heading, so nothing
 jumps across the field when a platoon turns. A platoon fields ceil(strength × bodies) of them, and the fallen stay where
@@ -85,7 +97,7 @@ testbed's damage at the next fire phase (`LandImpacts`): to the unit it hit and 
 to everyone within a hex of where it landed. A round that misses does nothing. Clients fly the same rounds to draw
 them (`NetFx`: the rounds that went off in the last half second, each drawn once by `Seq`), and fly the players' own rounds themselves, casting each frame's step as a ray against the same hit boxes.
 Players hit bodies, so each rifle hit takes damage ÷ bodies off its platoon. Damage the AI deals to a player or the IFV is
-scaled up from platoon damage to one body (×9 and ×4).
+scaled up from squad damage to one body (×9 for infantry, ×2 for guns).
 
 Each phase of the testbed's tick runs as a Ripple reaction on its own frame (`Rising EconomyNow`, `EconomyNow => Phase == 0`). At 20 frames a second, a tick is 10 frames
 (0.5 s), so every phase sees the previous phase's results, as in the testbed. In order:
@@ -105,6 +117,12 @@ The phases work on a `World` view built from the components (`Units`, `Battle`) 
   changed, and click the `DecideTick` row: every decision helper it ran and what each returned (`Mind.Chain` keeps a text
   summary too).
 - **the whole battle at a glance:** open `MapView` (Views in the overview), live or at any frame.
+- **how the AI is deciding:** open `DecisionView`. On the map, each battalion's squads are tied to its lead, a dashed arrow
+  goes to the objective it chose (dotted: defending), and a solid arrow, coloured by plan kind, to where its plan takes it,
+  with the node that chose it; each objective shows the best score each side gives it. Under the map, per battalion: its
+  trigger, plan and why, what every node of its last response chain said, and its two best objectives with every term of
+  their scores (`GoalScores`).
+
 - **how it got there:** click `Plan` in the entity view for every change it went through, with the reaction that made it.
 - **what it is doing:** look at its `Plan` (kind, node, why).
 

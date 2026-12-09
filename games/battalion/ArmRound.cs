@@ -24,7 +24,8 @@ Round? ArmRound(Round r, HexMap m, float hm, float tickDt, ObstacleGrid obs, Imm
     else
     {
         bool tank = r.Kind == "tank";
-        from = muzzle + new Vector3(0, tank ? 2.0f : 1.4f, 0);
+        bool rocket = r.Kind == "rocket";
+        from = muzzle + new Vector3(0, tank ? 2.0f : rocket ? 1.6f : 1.4f, 0);
         System.Collections.Generic.List<Hitbox> targets = boxes.Where(h => h.Unit == r.Target).ToList();
         if (targets.Count == 0) return null;
         int first = (int)(Hash01(r.Seq, 3) * targets.Count);
@@ -40,9 +41,9 @@ Round? ArmRound(Round r, HexMap m, float hm, float tickDt, ObstacleGrid obs, Imm
         }
         if (at is not { } target) return null;
         float dist = MathF.Max(1, Vector3.Distance(from, target));
-        time = dist / (tank ? 1100f : 800f);
+        time = dist / (tank ? 1100f : rocket ? 240f : 800f);
         target += vel * MathF.Min(time, (1 - f) * tickDt);
-        float spread = (tank ? 0.0012f : 0.003f) * (1 + r.From.Supp) * dist;
+        float spread = (tank ? 0.0012f : rocket ? 0.002f : 0.003f) * (1 + r.From.Supp) * dist;
         Vector3 fwd = Vector3.Normalize(target - from);
         Vector3 side = Vector3.Cross(fwd, Vector3.UnitY);
         side = side.LengthSquared() < 1e-6f ? Vector3.UnitX : Vector3.Normalize(side);

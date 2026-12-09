@@ -1,4 +1,4 @@
-// A side's economy: supply stockpile, production points, the spawn cycle over entry roads, kills, losses and captures.
+// A side's economy: supply stockpile, production points, the spawn cycle over entry roads, kills, losses and captures. Deployed: its starting battalions are on the front line.
 record Econ
 {
     public float Supply { get; init; }
@@ -13,4 +13,5 @@ record Econ
     public int Facts { get; init; }
     public float OverrunLost { get; init; }
     public int Caps { get; init; }
+    public bool Deployed { get; init; }
 }

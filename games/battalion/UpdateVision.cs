@@ -10,8 +10,7 @@ void UpdateVision(World w)
         ref UnitState u = ref w.U[i];
         if (!u.Alive) { u.Vis = ImmutableArray<int>.Empty; u.Spot = ImmutableArray<int>.Empty; continue; }
         ImmutableArray<int>.Builder vis = ImmutableArray.CreateBuilder<int>();
-        foreach (int t in InRadius(w.M, u.Tile, c.Vision))
-            if (SeeLine(w, u.Tile, t)) { w.F[u.Side].VisCnt[t]++; vis.Add(t); }
+        foreach (int t in VisibleFrom(w, u.Tile, c.Vision)) { w.F[u.Side].VisCnt[t]++; vis.Add(t); }
         u.Vis = vis.ToImmutable();
     }
     foreach (FacW f in w.F)

@@ -3,6 +3,7 @@
 // is a driver and shoots the nearest enemy it can see; the rifleman (and a bot without its vehicle) walks to the front and
 // shoots soldiers it can see within 350 m ("lase": marks any enemy it can see within 1.5 km with the rangefinder instead,
 // and on the way there ranges the ground ahead every three seconds).
+// "pilot", "rider" and "jumper" fly, ride and jump out of the dropship (CraftBot).
 // Four times a second it asks which of the nearest enemies it can see.
 void BotPlay(Written<long> FrameCount)
 {
@@ -16,7 +17,7 @@ void BotPlay(Written<long> FrameCount)
     ImmutableArray<RayQuery> looks = ImmutableArray<RayQuery>.Empty;
     if (me.Exists && !me.Down)
     {
-        Vector3 eye = Seat == 2 ? Body.Muzzle : Seat == 1 ? Body.Vehicle + Vector3.UnitY * 3 : Body.Eye;
+        Vector3 eye = Seat == 2 ? Body.Muzzle : Seat == 1 ? Body.Vehicle + Vector3.UnitY * 3 : Seat == 3 ? Body.Craft + Vector3.UnitY * 2 : Seat == 4 || Seat == 5 ? Body.GunMuzzle : Body.Eye;
         if (t - m.LookedAt > 0.25f)
         {
             m = m with { LookedAt = t };
@@ -27,7 +28,8 @@ void BotPlay(Written<long> FrameCount)
         }
         ImmutableArray<int> seen = BotSight.Visible;
         bool vehOk = v.Exists && !v.Down;
-        if (Seat == 0)
+        if (Args.Bot is "pilot" or "rider" or "jumper") (c, m) = CraftBot(Args.Bot, Server, Body, Seat, InCraft, m, t, dt, seen);
+        else if (Seat == 0)
         {
             float toVeh = Vector3.Distance(Body.Player, Body.Vehicle);
             bool wantVeh = vehOk && toVeh < 150 && (Args.Bot == "driver" ? v.Driver < 0 : Args.Bot == "gunner" && v.Driver >= 0 && v.Gunner < 0);

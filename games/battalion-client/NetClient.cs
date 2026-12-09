@@ -62,6 +62,16 @@ public sealed class VehicleView
     public bool Down;
 }
 
+/// <summary>The players' dropship as the server last sent it (Godot's angles; Pilot, GunL, GunR: client ids, -1 free).</summary>
+public sealed class CraftView
+{
+    public int Id, Pilot = -1, GunL = -1, GunR = -1;
+    public Godot.Vector3 Position, Velocity;
+    public float Yaw, Pitch, Roll, GunLYaw, GunLPitch, GunRYaw, GunRPitch;
+    /// <summary>Godot's ticks (ms) when it arrived.</summary>
+    public ulong At;
+}
+
 public sealed class MapView
 {
     public int W, H, Seed;
@@ -117,6 +127,7 @@ public sealed class NetClient : INetEventListener
     public Dictionary<int, UnitView> Units = new();
     public Dictionary<int, PlayerView> Players = new();
     public Dictionary<int, VehicleView> Vehicles = new();
+    public Dictionary<int, CraftView> Crafts = new();
     public int TablesVersion;
 
     /// <summary>Incremented by every message from the server.</summary>
@@ -329,6 +340,24 @@ public sealed class NetClient : INetEventListener
                 vv.Health = F(v, "Health"); vv.Down = B(v, "Down"); vv.Driver = I(v, "Driver"); vv.Gunner = I(v, "Gunner");
             }
             foreach (int id in new List<int>(Vehicles.Keys)) if (!seen.Contains(id)) Vehicles.Remove(id);
+        }
+        if (t.TryGetProperty("NetCraft", out JsonElement crafts))
+        {
+            HashSet<int> seen = new HashSet<int>();
+            foreach (JsonProperty p in crafts.EnumerateObject())
+            {
+                int id = int.Parse(p.Name);
+                seen.Add(id);
+                if (!Crafts.TryGetValue(id, out CraftView k)) Crafts[id] = k = new CraftView { Id = id };
+                JsonElement v = p.Value;
+                k.Position = new Godot.Vector3(F(v, "X"), F(v, "Y"), F(v, "Z"));
+                k.Velocity = new Godot.Vector3(F(v, "VX"), F(v, "VY"), F(v, "VZ"));
+                k.Yaw = F(v, "Yaw"); k.Pitch = F(v, "Pitch"); k.Roll = F(v, "Roll");
+                k.GunLYaw = F(v, "GunLYaw"); k.GunLPitch = F(v, "GunLPitch"); k.GunRYaw = F(v, "GunRYaw"); k.GunRPitch = F(v, "GunRPitch");
+                k.Pilot = I(v, "Pilot"); k.GunL = I(v, "GunL"); k.GunR = I(v, "GunR");
+                k.At = Godot.Time.GetTicksMsec();
+            }
+            foreach (int id in new List<int>(Crafts.Keys)) if (!seen.Contains(id)) Crafts.Remove(id);
         }
         TablesVersion++;
     }

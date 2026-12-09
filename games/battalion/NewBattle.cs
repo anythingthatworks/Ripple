@@ -1,5 +1,5 @@
 // A new map starts a new battle: every unit gone, both sides back to their starting economy and entry roads, and the players'
-// vehicle parked at the start. Players rejoin at the start on the next frame.
+// vehicle and dropship parked at the start. Players rejoin at the start on the next frame.
 void NewBattle(HexMap Map)
 {
     foreach ((Entity e, int _) in UnitId) Destroy(e);
@@ -50,4 +50,11 @@ void NewBattle(HexMap Map)
     Logi[v] = new LogiState();
     Crew[v] = new CrewState(-1, -1);
     Vehicle[v] = new VehicleState(new Vector3(p.X + 12, 0, p.Y), 0, 0, 0);
+
+    // the dropship, landed on the other side of the start
+    foreach ((Entity e, CraftState _) in Craft) Destroy(e);
+    Entity k = Spawn();
+    Vector2 kp = new Vector2(p.X - 18, p.Y + 4);
+    Craft[k] = new CraftState(new Vector3(kp.X, CraftGround(Map, c.HexMeters, new Vector3(kp.X, 0, kp.Y), 0), kp.Y), Vector3.Zero, 0, 0, 0, 0, 0, 0, 0);
+    Stations[k] = new CraftSeats(-1, -1, -1);
 }

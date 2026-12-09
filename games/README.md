@@ -1,7 +1,7 @@
 # Battalion (first pass)
 
 A 3D, programmer-art version of the Battalion AI-vs-AI testbed: two AI sides fight over a generated hex battlefield while
-players fight in it as Blue infantry with a Bradley-type IFV.
+players fight in it as Blue infantry with a Bradley-type IFV and the Heron, a hover dropship.
 
 - **`games/battalion`**: the battle, as a Ripple program (the server). Every rule and every AI decision is Ripple code, so the
   Ripple editor shows it live: the graph, values, history, and a drawn map (`MapView`).
@@ -25,6 +25,16 @@ Controls:
 - **E** mounts the IFV when you are within 8 m: the first player in drives and the second takes the turret. E again gets out.
 - Driving: W/S throttle, A/D steer, Space brakes.
 - Gunner: the mouse aims, and the left button fires the 25 mm cannon, which hurts armour and splashes infantry.
+- **1 / 2** pick the rifle or the laser rangefinder: lasing shows the range, and every player sees the beam and a dot where
+  it lands.
+- **The Heron** (the dropship parked beside the start) has a cockpit in the nose, an open bay with a wide door each side, a
+  door gun at each door and four benches at the back. Board with **E** within 12 m, or jump in at a door. Aboard, walk
+  around (in flight too: the inside stays steady however it banks), and press **E** at the cockpit, a door gun or a bench
+  to take it (E again stands up). Step out of a door to jump; you keep its speed as you fall.
+- Flying: the mouse turns, W/S forward and back, A/D strafe, Space climbs, Ctrl or C descends, Shift dashes (216 km/h).
+  With nobody at the controls it levels out and settles to the ground where it is.
+- Door guns: the mouse aims (out of the door, not across the nose or tail), the left button fires heavy rifle rounds
+  (soldiers only, like rifles), the right button zooms.
 - Tab toggles the overview: the whole battlefield with every platoon labelled. Esc frees the mouse, and a click captures it again.
 - Rifles do nothing to armour (tanks, SPGs, the IFV); use the IFV's cannon. Players inside the IFV can only be hurt through it.
 - Every shot is a round that flies (rifle 800 m/s, cannon 1100 m/s) and drops under gravity: aim a little high far off.
@@ -40,11 +50,13 @@ Controls:
   the HUD shows the speed the battle is actually running at, and rounds and bodies are drawn at that speed.
 - Rounds are glowing slugs with fading trails, drawn larger the further off they are; trees and buildings stop them.
 
-Playtesting with bots: add `--bot driver|gunner|rifle` after `--` on a client's command line (plus `--log file.txt`,
+Playtesting with bots: add `--bot driver|gunner|rifle|lase|pilot|rider|jumper` after `--` on a client's command line (plus `--log file.txt`,
 `--shot-every 30 --shot-prefix path/name`, `--quit-after 420`; `--watch-fight 1` points the camera along the nearest firefight,
 `--hitboxes 1` starts with F3 on, `--spectate s` enters the debug camera at s seconds near the fight, `--pick s` clicks the
 nearest red body). The driver takes the IFV toward the nearest enemy and holds at
-gun range, the gunner shoots, and the rifleman walks to the front; they use the same controls a person does.
+gun range, the gunner shoots, and the rifleman walks to the front. The pilot boards the Heron, walks to the cockpit, waits
+for others to board, then flies to the middle of the battlefield and circles it; the rider walks around the bay, then takes
+the left door gun; the jumper rides for 20 s and steps out of a door. They use the same controls a person does.
 
 ## How the server works
 
@@ -108,6 +120,9 @@ Clients arrive in the `[Input] ImmutableArray<NetClient> Clients` (the server's 
 - Players and the IFV are client-authoritative: each client reports its own position and its hits. That is fine for co-op,
   but it is not cheat-proof.
 - The IFV handles like an arcade vehicle (a kinematic body following the terrain); it does not use physics.
+- The Heron flies like an arcade hover craft, kinematic too: its pilot's client moves it and the others follow the server's
+  copy. It cannot be hit yet (the AI neither sees nor shoots it), and it flies through trees and buildings; the AI ignores
+  players aboard it.
 - A unit caught between hexes when its plan changes either finishes the step or turns back (the testbed searched for the
   fastest exact re-route).
 - Left out: the testbed's sub-hex close-up mode, the raider, the mech squad, mines, and AI v1 and v2.

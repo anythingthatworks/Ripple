@@ -10,7 +10,9 @@ namespace Battalion;
 public partial class PlayerController : CharacterBody3D
 {
     public Camera3D Camera;
-    private PlayerCmd _cmd = new(System.Numerics.Vector3.Zero, false, 0, 0, false, 1);
+    /// <summary>Held where the host puts it (a station aboard the dropship): no gravity, no moving.</summary>
+    public bool Pinned;
+    private PlayerCmd _cmd = new(System.Numerics.Vector3.Zero, false, 0, 0, false, 1, 0, false, System.Numerics.Vector3.Zero);
     private Node3D _gun, _finder;
     private const float JumpSpeed = 4.8f, Gravity = 9.8f;
 
@@ -50,9 +52,17 @@ public partial class PlayerController : CharacterBody3D
         Camera.Rotation = new Vector3(cmd.Pitch, 0, 0);
     }
 
+    /// <summary>Shows the rifle and rangefinder in this camera's view (the body's own, or the dropship's view of a body aboard).</summary>
+    public void ViewmodelTo(Camera3D cam)
+    {
+        if (_gun.GetParent() == cam) return;
+        _gun.Reparent(cam, false);
+        _finder.Reparent(cam, false);
+    }
+
     public override void _PhysicsProcess(double delta)
     {
-        if (!Visible) return;
+        if (!Visible || Pinned) return;
         float dt = (float)delta;
         Vector3 v = Velocity;
         if (!IsOnFloor()) v.Y -= Gravity * dt;

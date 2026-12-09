@@ -24,6 +24,10 @@ public partial class UnitsView : Node3D
     private readonly Dictionary<string, MultiMesh> _alive = new();
     private readonly Dictionary<string, MultiMesh> _dead = new();
     private readonly Dictionary<int, (Node3D Node, Label3D Label)> _players = new();
+    /// <summary>Where each other player aboard the dropship is drawn, in its frame (eased toward the server's).</summary>
+    private readonly Dictionary<int, Vector3> _aboard = new();
+    /// <summary>The players' dropship (players aboard are drawn in its frame).</summary>
+    public CraftController Craft;
     private Terrain _terrain;
     private NetClient _net;
     private int _seenTables = -1;
@@ -260,7 +264,7 @@ public partial class UnitsView : Node3D
                 bool mine = pl.Client == _net.MyId;
                 l.Text = mine ? "▼ YOU" : $"▼ {pl.Name}";
                 l.Modulate = mine ? new Color(1f, 0.9f, 0.3f) : new Color(0.7f, 0.9f, 1f);
-                l.GlobalPosition = new Vector3(pl.X, _terrain.HeightAt(pl.X, pl.Z) + 25, pl.Z);
+                l.GlobalPosition = pl.Seat >= 3 && Craft != null ? Craft.GlobalPosition + new Vector3(0, 25, 0) : new Vector3(pl.X, _terrain.HeightAt(pl.X, pl.Z) + 25, pl.Z);
                 seen.Add(key);
             }
         }
@@ -273,7 +277,8 @@ public partial class UnitsView : Node3D
         HashSet<int> seen = new HashSet<int>();
         foreach (PlayerView p in _net.Players.Values)
         {
-            if (p.Client == _net.MyId || p.Seat != 0) continue;
+            bool aboard = p.Seat >= 3;
+            if (p.Client == _net.MyId || p.Seat is 1 or 2 || (aboard && (Craft == null || !Craft.Visible))) continue;
             seen.Add(p.Id);
             if (!_players.TryGetValue(p.Id, out (Node3D Node, Label3D Label) v))
             {
@@ -283,10 +288,24 @@ public partial class UnitsView : Node3D
                 AddChild(node);
                 _players[p.Id] = v = (node, label);
             }
-            Vector3 target = new Vector3(p.X, p.Y, p.Z);
-            v.Node.Position = v.Node.Position.DistanceTo(target) > 20 ? target : v.Node.Position.Lerp(target, 0.3f);
-            v.Node.Rotation = new Vector3(0, -p.Yaw, p.Down ? Mathf.Pi / 2 : 0);
+            if (aboard)
+            {
+                // aboard the dropship: placed in its frame (the cockpit and door guns where they are; others where they walk)
+                Vector3 local = p.Seat is 3 or 4 or 5 ? CraftController.Station(p.Seat) : new Vector3(p.X, p.Y, p.Z);
+                Vector3 was = _aboard.TryGetValue(p.Id, out Vector3 w) && w.DistanceTo(local) < 5 ? w.Lerp(local, 0.3f) : local;
+                _aboard[p.Id] = was;
+                float yaw = p.Seat switch { 3 => 0, 4 => Mathf.Pi / 2, 5 => -Mathf.Pi / 2, _ => -p.Yaw };
+                v.Node.GlobalTransform = Craft.GlobalTransform * new Transform3D(Basis.FromEuler(new Vector3(0, yaw, 0)), was);
+            }
+            else
+            {
+                _aboard.Remove(p.Id);
+                Vector3 target = new Vector3(p.X, p.Y, p.Z);
+                v.Node.Position = v.Node.Position.DistanceTo(target) > 20 ? target : v.Node.Position.Lerp(target, 0.3f);
+                v.Node.Rotation = new Vector3(0, -p.Yaw, p.Down ? Mathf.Pi / 2 : 0);
+            }
             v.Label.Text = p.Down ? $"{p.Name} (down)" : p.Name;
+            v.Label.Visible = !aboard; // inside the dropship a name over every head fills the cabin
         }
         foreach (int id in new List<int>(_players.Keys))
             if (!seen.Contains(id)) { _players[id].Node.QueueFree(); _players.Remove(id); }

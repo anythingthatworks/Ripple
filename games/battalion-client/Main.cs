@@ -30,6 +30,9 @@ public partial class Main : Node3D
     private UnitsView _units;
     private PlayerController _player;
     private VehicleController _vehicle;
+    private CraftController _craft;
+    private bool _inCraft;
+    private int _craftSeat;
     private Camera3D _overview;
     private RippleTools.RippleSpectator _spectator;
     private Godot.Environment _env;
@@ -55,7 +58,7 @@ public partial class Main : Node3D
     private RInput _keys = RInput.Empty;
     private Vector2 _mouseDelta;
     private ImmutableArray<RayHit> _answers = ImmutableArray<RayHit>.Empty;
-    private float _teleportAt = -99, _mountAt = -99, _hitsAt = -99, _laserAt = -99, _tracersAt = -99;
+    private float _teleportAt = -99, _mountAt = -99, _craftAt = -99, _hitsAt = -99, _laserAt = -99, _tracersAt = -99;
     private HudView _hudView = new("", "", false, 0, "");
     private CameraCmd _camera = new("overview", 75, 55, 0);
 
@@ -242,6 +245,7 @@ public partial class Main : Node3D
         if (_ownerSeen != _net.OwnerVersion) { _ownerSeen = _net.OwnerVersion; _terrain.UpdateOwners(_net.Owner); }
         VehicleView veh = _net.Vehicles.Values.FirstOrDefault();
         if (veh != null) { _vehicle.UnitId = veh.Id; _vehicle.SetNet(veh); }
+        _craft.SetNet(_net.Crafts.Values.FirstOrDefault());
 
         _hud.Text = _hudView.Text + $"\nF3 hit boxes   F4 to the fight   F5/F6 battle slower/faster (now {_units.TimeScale:0.#}×)" + (_clock - _toastT < 3 ? "\n" + _toast : "");
         _center.Text = _hudView.Center;
@@ -258,7 +262,7 @@ public partial class Main : Node3D
     /// <summary>F4: puts the player (on foot) 80 m behind the blue body nearest the enemy, where the fighting is.</summary>
     private void ToTheFight()
     {
-        if (_player == null || !_player.Visible) return;
+        if (_player == null || !_player.Visible || _inCraft) return;
         List<BodyView> blue = _net.Bodies.Values.Where(b => b.Alive && b.Side == 0).ToList();
         List<BodyView> red = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1).ToList();
         if (blue.Count == 0 || red.Count == 0) return;
@@ -308,6 +312,10 @@ public partial class Main : Node3D
         _vehicle = new VehicleController();
         AddChild(_vehicle);
         _vehicle.Init(_terrain);
+        _craft = new CraftController();
+        AddChild(_craft);
+        _craft.Init(_terrain);
+        _units.Craft = _craft;
         _spawned = true;
         float x = _net.Map.StartX;
         float z = _net.Map.StartZ + 8;
@@ -334,8 +342,13 @@ public partial class Main : Node3D
         _units.Overview = false;
         _player.Camera.Fov = _camera.PlayerFov;
         _vehicle.GunnerCam.Fov = _camera.GunnerFov;
+        _craft.GunCamL.Fov = _craft.GunCamR.Fov = _camera.GunnerFov;
+        _craft.AboardCam.Fov = _camera.PlayerFov;
         if (mode == "player") _player.Camera.Current = true;
         else if (mode == "chase") _vehicle.ChaseCam.Current = true;
+        else if (mode == "fly") _craft.ChaseCam.Current = true;
+        else if (mode == "door") (_craftSeat == 5 ? _craft.GunCamR : _craft.GunCamL).Current = true;
+        else if (mode == "aboard") _craft.AboardCam.Current = true;
         else _vehicle.GunnerCam.Current = true;
     }
 
@@ -370,9 +383,15 @@ public partial class Main : Node3D
     private BodyReport Report()
     {
         (Vector3 muzzle, Vector3 dir) = _vehicle.Muzzle();
-        return new BodyReport(N(_player.GlobalPosition), N(_player.Velocity), _player.IsOnFloor(), N(_player.Camera.GlobalPosition),
+        (Vector3 gun, Vector3 gunDir) = _craft.Muzzle(_craftSeat);
+        // aboard, the body is on the still copy of the dropship's inside: its place there is its place in the dropship
+        Vector3 aboard = _inCraft ? _player.GlobalPosition - CraftController.ProxyOrigin : _craft.ToLocal(_player.GlobalPosition);
+        Camera3D view = _inCraft ? _craft.AboardCam : _player.Camera;
+        return new BodyReport(N(_player.GlobalPosition), N(_player.Velocity), _player.IsOnFloor(), N(view.GlobalPosition),
             N(_vehicle.GlobalPosition), N(_vehicle.Velocity), _vehicle.Rotation.Y, _vehicle.Hull.Rotation.X, _vehicle.Hull.Rotation.Z,
-            N(_vehicle.Turret.GlobalPosition), N(muzzle), N(dir));
+            N(_vehicle.Turret.GlobalPosition), N(muzzle), N(dir),
+            N(_craft.GlobalPosition), N(_craft.Velocity), _craft.Rotation.Y, _craft.Rotation.X, _craft.Rotation.Z, _craft.Agl, N(aboard),
+            N(-view.GlobalBasis.Z), N(gun), N(gunDir));
     }
 
     /// <summary>What the server said, for the program.</summary>
@@ -380,6 +399,7 @@ public partial class Main : Node3D
     {
         PlayerView me = _net.Me();
         VehicleView v = _net.Vehicles.Values.FirstOrDefault();
+        CraftView k = _net.Crafts.Values.FirstOrDefault();
         ImmutableArray<SideInfo> sides = _net.Sides.Select((s, i) => new SideInfo(s.Supply, s.Kills, s.Losses, s.Caps, _net.Units.Values.Count(u => u.Side == i && u.Kind != "Log"))).ToImmutableArray();
         ImmutableArray<EnemyBody> enemies = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1)
             .Select(b => new EnemyBody(b.Id, b.Kind, new V3(b.X, _terrain.HeightAt(b.X, b.Z) + (b.Kind == "Inf" ? 1.1f : 1.6f), b.Z))).ToImmutableArray();
@@ -387,7 +407,8 @@ public partial class Main : Node3D
         return new ServerView(_net.Connected, _net.MyId, m?.Seed ?? 0, m?.StartX ?? 0, m?.StartZ ?? 0, _terrain.Width, _terrain.Depth, _net.SimTime, _net.Winner,
             me == null ? new PlayerInfo(false, 0, 100, false) : new PlayerInfo(true, me.Seat, me.Health, me.Down),
             v == null ? new VehicleInfo(false, -1, V3.Zero, 0, 100, false, -1, -1) : new VehicleInfo(true, v.Id, new V3(v.X, v.Y, v.Z), v.Yaw, v.Health, v.Down, v.Driver, v.Gunner),
-            sides, [.. _net.Events], enemies);
+            sides, [.. _net.Events], enemies,
+            k == null ? new CraftInfo(false, -1, V3.Zero, 0, -1, -1, -1) : new CraftInfo(true, k.Id, N(k.Position), k.Yaw, k.Pilot, k.GunL, k.GunR));
     }
 
     private WaterMap WaterNow()
@@ -404,13 +425,27 @@ public partial class Main : Node3D
         VehicleCmd vc = Out<VehicleCmd>("VehicleOut");
         bool mounted = vc.Drive || vc.Gun;
         _player.Visible = !mounted;
-        _player.CollisionLayer = mounted ? 0u : 1u;
+        CraftCmd kc = Out<CraftCmd>("CraftOut");
+        _craftSeat = kc.Seat;
+        bool inCraft = pc.Frame == 1;
+        if (inCraft != _inCraft) Embark(inCraft);
+        _player.Pinned = inCraft && pc.Pinned;
+        if (_player.Pinned)
+        {
+            _player.GlobalPosition = CraftController.ProxyOrigin + G(pc.PinAt);
+            _player.Velocity = Vector3.Zero;
+        }
+        _player.CollisionLayer = mounted || inCraft ? 0u : 1u;
+        _player.CollisionMask = inCraft ? CraftController.ProxyLayer : 1u;
+        _player.ViewmodelTo(inCraft ? _craft.AboardCam : _player.Camera);
+        _craft.Rider = inCraft ? _player.Camera : null;
         _player.Command(pc);
+        _craft.Command(kc);
         _camera = Out<CameraCmd>("Camera");
         _vehicle.Command(vc, _camera.ChaseYaw);
         // the local player and the vehicle as the AI's rounds see them (UnitsView draws those rounds stopping there)
         PlayerView me = _net.Me();
-        _units.LocalPlayer = mounted || me == null || me.Down ? null : _player.GlobalPosition;
+        _units.LocalPlayer = mounted || inCraft || me == null || me.Down ? null : _player.GlobalPosition;
         _units.LocalVehicle = _vehicle.Visible ? (_vehicle.GlobalPosition, -_vehicle.Rotation.Y) : null;
         _hudView = Out<HudView>("Hud");
 
@@ -434,6 +469,8 @@ public partial class Main : Node3D
         }
         Sent mount = Out<Sent>("MountSent");
         if (mount.At != _mountAt) { _mountAt = mount.At; foreach (ClientAction a in mount.Actions) _net.SendAction(a); }
+        Sent boarding = Out<Sent>("CraftSent");
+        if (boarding.At != _craftAt && boarding.At >= 0) { _craftAt = boarding.At; foreach (ClientAction a in boarding.Actions) _net.SendAction(a); }
         Sent hits = Out<Sent>("HitsSent");
         if (hits.At != _hitsAt) { _hitsAt = hits.At; foreach (ClientAction a in hits.Actions) _net.SendAction(a); }
         Sent laser = Out<Sent>("LaserSent");
@@ -446,6 +483,33 @@ public partial class Main : Node3D
         }
     }
 
+    /// <summary>
+    /// The body goes aboard the dropship (onto the still copy of its inside, where it is now in the dropship's frame, or at
+    /// the nearer door when it boarded from outside), or back out into the world where it is aboard, moving as the dropship
+    /// was plus its own step.
+    /// </summary>
+    private void Embark(bool aboard)
+    {
+        _inCraft = aboard;
+        if (aboard)
+        {
+            Vector3 local = _craft.ToLocal(_player.GlobalPosition);
+            bool inside = Mathf.Abs(local.X) < 2.2f && local.Z > -7 && local.Z < 4.4f && local.Y > 0.3f && local.Y < 3;
+            if (!inside) local = new Vector3(local.X < 0 ? -1.4f : 1.4f, 0.65f, 0);
+            _player.GlobalPosition = CraftController.ProxyOrigin + local;
+            _player.Velocity = Vector3.Zero;
+        }
+        else
+        {
+            Vector3 local = _player.GlobalPosition - CraftController.ProxyOrigin;
+            Vector3 world = _craft.ToGlobal(local);
+            float ground = _terrain.HeightAt(world.X, world.Z);
+            _player.GlobalPosition = world with { Y = Mathf.Max(world.Y, ground + 0.05f) };
+            _player.Velocity = _craft.Velocity + _craft.GlobalBasis * _player.Velocity;
+        }
+        _player.Pinned = false;
+    }
+
     /// <summary>Casts one of the program's rays against the terrain, buildings, trees and the drawn enemy bodies.</summary>
     private RayHit Cast(RayQuery q)
     {
@@ -453,6 +517,7 @@ public partial class Main : Node3D
         Vector3 dir = G(q.Dir).Normalized();
         PhysicsRayQueryParameters3D ray = PhysicsRayQueryParameters3D.Create(origin, origin + dir * q.Range);
         ray.Exclude = new Godot.Collections.Array<Rid> { _player.GetRid(), _vehicle.GetRid() };
+        if (_craftSeat is 3 or 4 or 5) ray.Exclude.Add(_craft.ShellRid); // a door gun fires from outside the hull, past it
         Godot.Collections.Dictionary hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
         float wall = hit.Count > 0 ? origin.DistanceTo((Vector3)hit["position"]) : q.Range;
         float tree = _terrain.SegObstacle(origin, origin + dir * wall); // trees (buildings are in the physics world too)

@@ -1,4 +1,4 @@
-// Every frame: a pulled trigger fires a round when the weapon is ready (rifle 0.13 s, cannon 0.35 s), and every round in
+// Every frame: a pulled trigger fires a round when the weapon is ready (rifle 0.13 s, door gun 0.08 s, cannon 0.35 s), and every round in
 // flight moves on. The host casts each round's step as a ray (from where it was to where it is now) against the ground,
 // buildings and the enemies' hit boxes; when the answer says it hit an enemy body the hit goes to the server (a rifle does
 // nothing to armour; the cannon also hits soldiers within 4 m). Rounds fall under gravity and give up after their range.
@@ -29,25 +29,26 @@ void Weapons(Written<float> Time)
         }
         else if (t > NextLaserAt + 1) LaserPending = 0; // the host never answered (the view changed): try again
     }
-    if (c.Fire && Tool == 2 && Seat == 0 && !Overview && !Down && LaserPending == 0 && t >= NextLaserAt)
+    if (c.Fire && Tool == 2 && Walking && !Overview && !Down && LaserPending == 0 && t >= NextLaserAt)
     {
         long id = FrameCount * 64 + 63;
-        LaserQueries = [new RayQuery(id, "laser", Body.Eye, LookDir(LookYaw, LookPitch), 4000, -1)];
+        LaserQueries = [new RayQuery(id, "laser", Body.Eye, AimDir, 4000, -1)];
         LaserPending = id;
         NextLaserAt = t + 0.25f;
     }
     else if (LaserQueries.Length > 0) LaserQueries = ImmutableArray<RayQuery>.Empty;
 
+    bool door = Seat == 4 || Seat == 5; // the dropship's door guns: heavy rifle rounds, fast
     Vector3 g = new Vector3(0, -9.8f, 0);
     ImmutableArray<Round>.Builder flying = MyRounds.ToBuilder();
-    if (c.Fire && !Overview && !Down && (Seat == 2 || (Seat == 0 && Tool == 1)) && t >= NextFireAt)
+    if (c.Fire && !Overview && !Down && (Seat == 2 || door || (Walking && Tool == 1)) && t >= NextFireAt)
     {
         bool cannon = Seat == 2;
-        NextFireAt = t + (cannon ? 0.35f : 0.13f);
+        NextFireAt = t + (cannon ? 0.35f : door ? 0.08f : 0.13f);
         ShotsFired++;
-        Vector3 from = cannon ? Body.Muzzle : Body.Eye;
-        Vector3 dir = cannon ? Body.MuzzleDir : LookDir(LookYaw, LookPitch);
-        flying.Insert(0, new Round(FrameCount * 64, cannon, from + dir * 0.5f, dir * (cannon ? 1100 : 800), 0, 0));
+        Vector3 from = cannon ? Body.Muzzle : door ? Body.GunMuzzle : Body.Eye;
+        Vector3 dir = cannon ? Body.MuzzleDir : door ? Body.GunDir : AimDir;
+        flying.Insert(0, new Round(FrameCount * 64, cannon, from + dir * 0.5f, dir * (cannon ? 1100 : door ? 950 : 800), 0, 0));
     }
     ImmutableArray<Round>.Builder next = ImmutableArray.CreateBuilder<Round>();
     ImmutableArray<RayQuery>.Builder queries = ImmutableArray.CreateBuilder<RayQuery>();

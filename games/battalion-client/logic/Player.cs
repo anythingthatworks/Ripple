@@ -1,1 +1,1 @@
-[Output] PlayerCmd Player => new(PlayerVelocity, Seat == 0 && !Down && Wants.Jump, LookYaw, LookPitch, Seat == 0 && !Down, Tool);
+[Output] PlayerCmd Player => new(PlayerVelocity, Walking && Wants.Jump, LookYaw, LookPitch, Walking, Tool, InCraft ? 1 : 0, InCraft && Seat != 6, PinAt);

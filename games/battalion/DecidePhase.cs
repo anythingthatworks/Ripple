@@ -1,5 +1,6 @@
-// Units decide only when something happened to them (their pending triggers), at most once per MinTriggerGap. Battalions
-// decide through their lead squad (SquadsPhase); then every follower squad takes up its lead's plan (FollowLead).
+// Units decide the moment something happens to them: every phase that raises triggers ends with this, so a trigger is
+// answered in the frame it came in. Battalions decide through their lead squad (SquadsPhase); then every follower squad takes
+// up its lead's plan (FollowLead).
 void DecidePhase(World w)
 {
     SquadsPhase(w);

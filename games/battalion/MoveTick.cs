@@ -14,5 +14,6 @@ void MoveTick(Rising MoveNow)
         Combat[e] = CombatOf(u);
         Plan[e] = u.P;
         Mind[e] = MindOf(u);
+        if (Logi[e] != LogiOf(u)) Logi[e] = LogiOf(u);
     }
 }

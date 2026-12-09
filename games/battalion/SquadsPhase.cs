@@ -29,7 +29,7 @@ void SquadsPhase(World w)
         ref UnitState u = ref w.U[i];
         if (!u.Alive || u.Lead < 0 || u.Lead == u.Id || u.Pending.Length == 0 || !HasUnit(w, u.Lead)) continue;
         foreach (Trig t in u.Pending)
-            if (t.Kind is "took damage" or "sees new enemy" or "saw friendly take damage" or "sees friendly that sees enemy")
+            if (t.Kind is "took damage" or "shelled" or "used ammo" or "sees new enemy" or "saw friendly take damage" or "sees friendly that sees enemy")
                 Trigger(w, ref Un(w, u.Lead), t.Kind, $"squad #{u.Id}: {t.Detail}");
         u.Pending = ImmutableArray<Trig>.Empty;
     }

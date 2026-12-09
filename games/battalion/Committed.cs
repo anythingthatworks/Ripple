@@ -8,7 +8,7 @@
     foreach (UnitState v in w.U)
     {
         if (!v.Alive || v.Side != f || v.Type == UnitType.Log || v.Id == exceptId || (lead >= 0 && v.Lead == lead) || v.GoalId != oid) continue;
-        float up = v.P.Node is "recover" or "supply" ? 0 : Pow(w, v.Type) * v.Strength / 100;
+        float up = v.P.Node is "retreat" or "resupply" ? 0 : Pow(w, v.Type) * v.Strength / 100;
         p += up;
         if (v.Type == UnitType.Inf && up > 0) inf++;
     }

@@ -14,7 +14,7 @@ void Kill(World w, ref UnitState u, int byId)
     }
     u.Alive = false;
     u.Strength = Math.Min(u.Strength, 0);
-    if (u.Truck > 0 && HasUnit(w, u.Truck)) Trigger(w, ref Un(w, u.Truck), "objective complete", "platoon lost"); // its truck goes home
+    if (u.Truck > 0 && HasUnit(w, u.Truck)) Trigger(w, ref Un(w, u.Truck), "squad lost", $"#{u.Id} destroyed"); // its truck goes home
     if (w.Occ[u.Tile] == u.Id) w.Occ[u.Tile] = 0;
     if (IsPlayerT(u.Type)) u.DownUntil = w.T + (u.Type == UnitType.Player ? w.C.RespawnSeconds : 30) / 1;
     if (u.Type != UnitType.Log)

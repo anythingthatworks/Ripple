@@ -27,5 +27,5 @@ NetDecision DecisionOf(World w, int unitId)
     ImmutableArray<string> chain = (l.Chain ?? "").Split(" → ", StringSplitOptions.RemoveEmptyEntries).ToImmutableArray();
     return new NetDecision(unitId, lead, l.Side, l.Type, str, squads, at.X, at.Y,
         hasGoal ? l.GoalMode : "", hasGoal ? m.Objs[l.GoalId].Kind.ToString() : "", goal.X, goal.Y, hasGoal,
-        l.P.Kind, l.P.Node, l.P.Why, l.TrigName, dest.X, dest.Y, hasDest, chain, goals);
+        l.P.Kind, l.P.Node, l.P.Why, l.TrigName, dest.X, dest.Y, hasDest, chain, goals, l.Recent);
 }

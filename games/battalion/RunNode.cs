@@ -5,22 +5,30 @@
     UnitState me = u;
     switch (id)
     {
-        case "recover":
+        case "retreat":
         {
             bool hurt = NeedsRecover(w, u);
-            return (hurt, hurt ? RetreatTo(w, NearestRecoverSite(w, u), "recover strength") : null, $"strength {u.Strength:0}%");
+            return (hurt, hurt ? RetreatTo(w, NearestRecoverSite(w, u), "recover strength") : null, $"strength {BattalionStrength(w, u):0}% vs {c.HurtBelow * 100:0}%");
         }
-        case "supply":
+        case "resupply":
         {
             bool dry = NeedsSupply(w, u);
-            return (dry, dry ? RetreatTo(w, NearestDepot(w, u.Side, u.Tile), "resupply") : null, $"supply {u.Supply:0}");
+            return (dry, dry ? RetreatTo(w, NearestDepot(w, u.Side, u.Tile), "resupply") : null, $"supply {BattalionSupply(w, u) * 100:0}% vs {c.DryBelow * 100:0}%");
+        }
+        case "engage":
+        {
+            // stop where it is and fire on the nearest seen enemy its weapons reach
+            Contact best = k.CombatKnown.Where(e => e.Seen && Hdist(w.M, me.Tile, e.Tile) <= RangeOf(w, me.Type, me.Tile, e.Tile))
+                .OrderBy(e => Hdist(w.M, me.Tile, e.Tile)).ThenBy(e => e.Id).FirstOrDefault();
+            if (best is null) return (false, null, "no seen enemy in range");
+            return (true, new PlanState { Kind = "fire", Target = best.Id, Why = $"stop and fire at #{best.Id} {best.Type} ({Hdist(w.M, u.Tile, best.Tile)} hexes)" }, $"#{best.Id} in range");
         }
         case "withdraw":
         {
             Facts f = FactsOf(w, u, k);
-            bool dug = u.Type == UnitType.Inf && u.Entrench >= 0.5f && u.Strength > 50;
-            bool ok = f.Odds < c.BreakOdds && !dug;
-            string note = $"odds {Odds(f.Odds)} vs break {c.BreakOdds}{(dug ? ", dug in: holding" : "")}";
+            float odds = f.Odds * (1 + (u.Type == UnitType.Inf ? u.Entrench : 0)); // cover counts
+            bool ok = odds < c.BreakOdds;
+            string note = $"odds {Odds(odds)} vs badly outnumbered {c.BreakOdds}{(u.Entrench > 0 && u.Type == UnitType.Inf ? $" (dug in ×{1 + u.Entrench:0.#})" : "")}";
             if (!ok) return (false, null, note);
             int rear = NearestEntry(w, u.Side, u.Tile);
             int best = SearchHex(w, u, k, rear, h =>
@@ -30,7 +38,7 @@
                 foreach (Contact e in k.CombatKnown) if (Hdist(w.M, h, e.Tile) < Hdist(w.M, me.Tile, e.Tile)) return false;
                 return true;
             }, -1);
-            return (true, best >= 0 && best != u.Tile ? new PlanState { Kind = "retreat", Dest = best, Safe = true, Why = $"withdraw at odds {Odds(f.Odds)}" } : null, note);
+            return (true, best >= 0 && best != u.Tile ? new PlanState { Kind = "retreat", Dest = best, Safe = true, Why = $"withdraw at odds {Odds(odds)}" } : null, note);
         }
         case "dodge":
         {

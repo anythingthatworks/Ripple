@@ -1,14 +1,14 @@
-// One trigger's response chain: the first node that produces a plan wins (null: none did). Planning triggers choose the
-// objective first. Hold: the unit is committed and a sight trigger does not re-decide it.
-(PlanState Plan, bool Hold) RunChain(World w, ref UnitState u, Ctx k, string trig, ImmutableArray<string>.Builder notes)
+// One trigger's response chain: the first node that produces a plan wins (null: none did). The first planning trigger of a
+// decision chooses the objective again. Hold: the unit is committed and a sight trigger does not re-decide it.
+(PlanState Plan, bool Hold) RunChain(World w, ref UnitState u, Ctx k, string trig, ImmutableArray<string>.Builder notes, ref bool picked)
 {
     bool planning = IsPlanning(trig);
     bool fight = trig is "sees new enemy" or "saw friendly take damage" or "sees friendly that sees enemy";
-    bool committed = u.P.Node is "attack" or "withdraw" or "recover" or "supply" or "dodge" or "scoot";
+    bool committed = u.P.Node is "attack" or "withdraw" or "retreat" or "resupply" or "dodge" or "scoot";
     bool hold = u.Type != UnitType.Log && fight && committed && !u.P.Done;
     if (u.Type != UnitType.Log)
     {
-        if (planning) PickGoal(w, ref u);
+        if (planning && !picked) { PickGoal(w, ref u); picked = true; }
         u.Objective = ObjectiveFor(w, ref u);
     }
     if (hold) return (null, true);

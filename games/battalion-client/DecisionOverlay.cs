@@ -124,11 +124,19 @@ public partial class DecisionOverlay : Node3D
         sb.Append($"[b]Trigger[/b]   {E(d.Trigger)}\n");
         sb.Append($"[b]Plan[/b]   [color=#{Hex(PlanColor(d.Plan))}]{E(d.Plan)}[/color]  chosen by [b]{E(d.Node)}[/b]\n");
         sb.Append($"[b]Why[/b]   {E(d.Why)}\n\n");
-        sb.Append("[b]Decision chain[/b] [color=#9aa1ab](first node with a plan wins)[/color]\n");
+        sb.Append("[b]Why this plan[/b] [color=#9aa1ab](triggers, most urgent first; each runs its nodes until one makes a plan)[/color]\n");
         foreach (string line in d.Chain)
         {
-            string col = line.Contains("TAKEN") ? "#6fdc7a" : line.Contains(": skip") ? "#5c626b" : line.Contains(": fail") || line.Contains("no plan") ? "#c4a4a0" : "#c8ccd4";
-            sb.Append($"  [color={col}]{E(line)}[/color]\n");
+            if (line.EndsWith(":")) { sb.Append($"  [b]{E(line)}[/b]\n"); continue; }
+            string col = line.Contains("TAKEN") ? "#6fdc7a" : line.Contains(": skip") || line.Contains("answered already") || line.Contains("committed to") ? "#5c626b"
+                : line.Contains(": fail") || line.Contains("no plan") ? "#c4a4a0" : "#c8ccd4";
+            sb.Append($"      [color={col}]{E(line)}[/color]\n");
+        }
+        if (d.Recent.Length > 0)
+        {
+            sb.Append("\n[b]Latest triggers[/b] [color=#9aa1ab](newest first)[/color]\n");
+            foreach (string line in d.Recent)
+                sb.Append($"  [color={(line.Contains("kept plan") || line.Contains("already") ? "#9aa1ab" : "#e6e9ee")}]{E(line)}[/color]\n");
         }
         sb.Append("\n[b]Objectives[/b] [color=#9aa1ab](score = value × type ÷ (1 + distance/scale + resistance/scale) × crowd × stick)[/color]\n");
         foreach (GoalMarkView g in d.Goals)

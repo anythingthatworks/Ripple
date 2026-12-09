@@ -34,6 +34,9 @@ void FireTick(Rising FireNow)
         Wounds[e] = WoundsOf(u);
         Mind[e] = MindOf(u);
         Senses[e] = SensesOf(u);
+        if (IsPlayerT(u.Type)) continue;
+        Plan[e] = u.P;
+        if (Logi[e] != LogiOf(u)) Logi[e] = LogiOf(u);
     }
     Contacts = [w.F[0].Contacts.ToImmutable(), w.F[1].Contacts.ToImmutable()];
     Pins = [w.F[0].Pin.ToImmutable(), w.F[1].Pin.ToImmutable()];

@@ -1,4 +1,4 @@
-// Phase 8: captures, the winner, and finished plans. After a win, the battlefield waits 30 s and then a new battle starts
+// Phase 8: captures, the winner, and the plans that ended with them. After a win, the battlefield waits 30 s and then a new battle starts
 // on the next map seed.
 void CaptureTick(Rising CaptureNow)
 {
@@ -17,6 +17,8 @@ void CaptureTick(Rising CaptureNow)
         Entity e = new Entity(u.Id);
         Plan[e] = u.P;
         Mind[e] = MindOf(u);
+        Combat[e] = CombatOf(u);
+        if (Logi[e] != LogiOf(u)) Logi[e] = LogiOf(u);
     }
     Owner = Keep(Owner, w.Owner);
     CapF = Keep(CapF, w.CapF);

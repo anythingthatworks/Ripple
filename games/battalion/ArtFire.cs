@@ -18,9 +18,10 @@ void ArtFire(World w, ref UnitState u)
     int impact = c.Tile;
     bool unseen = !c.Seen;
     u.Volleys++;
-    if (u.Volleys >= w.C.ScootAfter && u.Volleys % w.C.ScootAfter == 0) Trigger(w, ref u, "volleys fired", $"{u.Volleys} volleys from {Tn(w, u.Tile)}");
     u.Cool = art.FireCooldown * (1 + u.Supp);
+    float before = u.Supply;
     u.Supply -= art.AmmoCost;
+    AmmoUsed(w, ref u, before);
     u.LastFired = w.T;
     u.Revealed = true;
     FacW e = w.F[1 - u.Side];

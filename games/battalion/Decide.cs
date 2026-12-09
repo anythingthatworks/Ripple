@@ -1,34 +1,38 @@
-// Runs the response chain of the most urgent trigger. A unit already attacking, withdrawing, recovering, resupplying,
-// dodging or scooting is not re-decided by sight triggers, only by its own exit or by damage. When that chain plans nothing
-// but a planning trigger (spawned, objective complete) came in the same batch, the planning chain runs next, so a planning
-// trigger is never lost behind a more urgent one (a new unit that sees a friendly hit still gets its first orders).
-// Mind.Chain records what every node said, for the editor.
+// A unit answers its waiting triggers, most urgent first (TriggerOrder): each trigger's response chain runs until one produces a
+// plan. A unit retreating, withdrawing, resupplying, dodging, scooting or attacking does not answer sight triggers. A plan
+// that is what the unit is already doing changes nothing; a finished plan with no new one becomes a wait. Chain and Trigger
+// keep the decision behind the current plan; Recent, the last few triggers and what came of each.
 void Decide(World w, ref UnitState u, ImmutableArray<Trig> reasons)
 {
-    string trig = PrimaryTrigger(reasons);
     Ctx k = MakeCtx(w, u);
     ImmutableArray<string>.Builder notes = ImmutableArray.CreateBuilder<string>();
-    (PlanState plan, bool holdC) = RunChain(w, ref u, k, trig, notes);
-    string used = trig;
-    if (plan is null && !IsPlanning(trig))
+    PlanState plan = null;
+    string used = "";
+    bool picked = false;
+    foreach (string trig in TriggerOrder(reasons))
     {
-        string pending = reasons.Select(r => r.Kind).FirstOrDefault(IsPlanning) ?? (u.P.Node == "" ? "spawned" : null);
-        if (pending is not null)
-        {
-            notes.Add($"then {pending}:");
-            (plan, _) = RunChain(w, ref u, k, pending, notes);
-            used = $"{trig}, then {pending}";
-            if (plan is null) plan = new PlanState { Kind = "wait", Node = "(none)", T = w.T, Why = "no planning node produced a plan" };
-        }
+        string detail = reasons.First(r => r.Kind == trig).Detail;
+        string name = detail == "" ? trig : $"{trig} ({detail})";
+        if (plan is not null) { notes.Add($"{name}: answered already"); continue; }
+        notes.Add($"{name}:");
+        (PlanState p, bool hold) = RunChain(w, ref u, k, trig, notes, ref picked);
+        if (hold) notes.Add($"committed to {u.P.Node}: does not answer");
+        if (p is not null) { plan = p; used = name; }
     }
-    bool kept = false;
-    if (plan is null)
+    if (plan is null && (u.P.Done || u.P.Node == "" || reasons.Any(r => IsPlanning(r.Kind))) && !(u.P.Node == "(none)" && !u.P.Done))
     {
-        if (IsPlanning(trig)) plan = new PlanState { Kind = "wait", Node = "(none)", T = w.T, Why = "no planning node produced a plan" };
-        else kept = true;
+        plan = new PlanState { Kind = "wait", Node = "(none)", T = w.T, Why = "no node produced a plan" };
+        used = string.Join(", ", TriggerOrder(reasons));
     }
-    if (!kept) u.P = plan;
+    bool same = plan is not null && !u.P.Done && plan.Node == u.P.Node && plan.Kind == u.P.Kind && plan.Dest == u.P.Dest && plan.Target == u.P.Target;
+    string fails = string.Join("; ", notes.Where(n => n.Contains(": fail") || n.Contains(": no plan")));
+    string outcome = plan is null ? "kept plan" : same ? $"already {plan.Kind} ({plan.Node})" : $"{plan.Kind} by {plan.Node}";
+    string line = $"{w.T:0}s {string.Join(", ", TriggerOrder(reasons))} → {outcome}{(fails != "" && (plan is null || same) ? $" [{fails}]" : "")}";
+    u.Recent = u.Recent.Insert(0, line.Length > 220 ? line[..220] + "…" : line);
+    if (u.Recent.Length > 6) u.Recent = u.Recent.RemoveAt(6);
     u.LastDecideT = w.T;
+    if (plan is null || same) return;
+    u.P = plan;
     u.TrigName = used;
-    u.Chain = (holdC ? $"committed to {u.P.Node}: sight triggers do not re-decide" : string.Join(" → ", notes)) + (kept ? " → kept plan" : "");
+    u.Chain = string.Join(" → ", notes);
 }

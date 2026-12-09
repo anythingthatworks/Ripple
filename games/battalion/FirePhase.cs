@@ -1,5 +1,6 @@
 // Trucks overrun, reported player hits land, the rounds that hit since the last fire phase do their damage, then every AI
-// unit fires: infantry and tanks direct, artillery indirect (as rounds, LaunchRounds). Returns the health hit bodies lost.
+// unit fires: infantry and tanks direct, artillery indirect (as rounds, LaunchRounds). Units answer what hit them and the
+// ammo they used (DecidePhase). Returns the health hit bodies lost.
 ImmutableArray<(int Body, float Hp)> FirePhase(World w, ImmutableArray<PlayerShot> shots, long done, ImmutableArray<Impact> impacts, long impactsDone)
 {
     RebuildOcc(w);
@@ -13,5 +14,6 @@ ImmutableArray<(int Body, float Hp)> FirePhase(World w, ImmutableArray<PlayerSho
         if (u.Type is UnitType.Inf or UnitType.Tank) DirectFire(w, ref u);
         else if (u.Type == UnitType.Art) ArtFire(w, ref u);
     }
+    DecidePhase(w);
     return hp;
 }

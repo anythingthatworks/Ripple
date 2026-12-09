@@ -55,6 +55,7 @@ public sealed class DecisionView
     public bool HasGoal, HasDest;
     public int[] Squads = [];
     public string[] Chain = [];
+    public string[] Recent = [];
     public GoalMarkView[] Goals = [];
 }
 
@@ -275,6 +276,7 @@ public sealed class NetClient : INetEventListener
                 Plan = S(x, "Plan"), Node = S(x, "Node"), Why = S(x, "Why"), Trigger = S(x, "Trigger"),
                 DestX = F(x, "DestX"), DestZ = F(x, "DestZ"), HasDest = B(x, "HasDest"),
                 Chain = Arr(x, "Chain", q => q.GetString()),
+                Recent = Arr(x, "Recent", q => q.GetString()),
                 Goals = Arr(x, "Goals", q => new GoalMarkView(F(q, "X"), F(q, "Z"), S(q, "Kind"), S(q, "Mode"), F(q, "Score"), B(q, "Chosen"), S(q, "Terms"))),
             });
         if (g.TryGetProperty("NetStatus", out JsonElement s) && s.ValueKind == JsonValueKind.Object)

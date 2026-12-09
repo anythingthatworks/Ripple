@@ -1,4 +1,4 @@
-// A hit lands: the target is pinned, takes damage, is suppressed and gets a trigger; friendlies watching get one too.
+// A hit lands: the target is pinned, takes damage, is suppressed and gets a trigger (shelled too, by artillery); friendlies watching get one too.
 void ApplyHit(World w, ref UnitState a, ref UnitState t, float dmg)
 {
     w.F[a.Side].Pin[t.Id] = w.T;
@@ -8,6 +8,7 @@ void ApplyHit(World w, ref UnitState a, ref UnitState t, float dmg)
     {
         t.LastContactT = w.T;
         Trigger(w, ref t, "took damage", $"from #{a.Id}");
+        if (a.Type == UnitType.Art) Trigger(w, ref t, "shelled", $"by battery #{a.Id}");
         t.Supp = Math.Min(1, t.Supp + dmg * w.C.SuppPerDmg * (a.Type == UnitType.Art ? w.C.SuppArtMult : 1));
         t.LastHitT = w.T;
         t.LastHitBy = a.Id;

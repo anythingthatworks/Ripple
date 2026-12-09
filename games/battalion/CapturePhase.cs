@@ -1,5 +1,6 @@
 // An infantry unit (or a player) alone on an objective hex, with no enemy on or next to it, captures it after CaptureTime
-// (BaseCaptureTime for an entry road). A side that loses every entry road loses the battle. Then every plan is checked for completion.
+// (BaseCaptureTime for an entry road). A side that loses every entry road loses the battle. Taking an objective ends the plans of the units that went for it
+// (objective taken); then units answer their triggers (DecidePhase).
 void CapturePhase(World w)
 {
     Config c = w.C;
@@ -36,7 +37,7 @@ void CapturePhase(World w)
                             if (v.Alive && v.Side == u.Side && v.GoalId == oid && v.GoalMode == "CAPTURE" && !v.P.Done)
                             {
                                 v.P = v.P with { Done = true };
-                                Trigger(w, ref v, "objective complete", $"captured {m.Objs[oid].Kind}");
+                                Trigger(w, ref v, "objective taken", $"captured {m.Objs[oid].Kind}");
                             }
                         }
                     if (m.Feat[p] == Feature.Entry)
@@ -56,9 +57,5 @@ void CapturePhase(World w)
         w.CapT[p] = 0;
         w.CapF[p] = -1;
     }
-    for (int i = 0; i < w.U.Length; i++)
-    {
-        ref UnitState u = ref w.U[i];
-        if (u.Alive) CheckCompletion(w, ref u);
-    }
+    DecidePhase(w);
 }

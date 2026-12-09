@@ -48,7 +48,8 @@ Controls:
   Selecting an AI soldier or vehicle also explains its battalion's thinking (`DecisionOverlay.cs`, from the server's
   `NetDecisions`): in the world, lines from the lead squad to its other squads, a dashed line to the objective it chose, a
   bright line to where its plan takes it and every objective it could choose with its score; in a panel on the right, its
-  goal, trigger, plan and why, what every node of its response chain said, and the terms of every objective's score.
+  goal, trigger, plan and why, what every node of the decision behind its plan said, its latest triggers and what came of
+  each, and the terms of every objective's score.
 - **F4** puts you (on foot) 80 m behind the blue soldier or vehicle nearest the enemy, where the fighting is.
 - **F5 / F6** run the battle slower / faster (0.25× to 8×) through the server's editor (`--server-editor-port`, default 5050);
   the HUD shows the speed the battle is actually running at, and rounds and bodies are drawn at that speed.
@@ -81,6 +82,16 @@ in formation around where it is going (`FollowLead`, `FollowDest`, `SquadHex`). 
 takes over, with the battalion's one supply truck. The battle opens on an established front (`Deploy`): each side holds the
 ground nearer its entry roads, with 4 infantry battalions dug in behind the line, 2 tank and 2 artillery battalions behind
 them, all holding a while before they act. Reinforcements arrive at the entry roads as whole battalions (up to `UnitCap`).
+
+The AI has no decision tick: units decide when something happens to them, in the frame it happens (every phase that raises
+triggers ends with `DecidePhase`). Each trigger runs its response chain (`Responses`), and the first node that makes a plan wins:
+- **sees new enemy**: stop and open fire (`engage`), or close in when nothing is in reach (`attack`);
+- **took damage**: retreat under 33% strength (`retreat`), withdraw when badly outnumbered, cover counting (`withdraw`);
+- **shelled**: get out from under the artillery (`dodge`; a battery scoots);
+- **used ammo**: retreat to resupply under 25% supply (`resupply`; a battery also scoots after a few volleys);
+- the end of a plan (**arrived**, **hold over**, **recovered**, **resupplied**, **target lost**, **out of range**,
+  **objective taken**, **no path**) chooses the objective again and plans (`retreat`, `resupply`, `attack`, `objective`);
+- trucks answer **squad needs supply**, **delivered**, **loaded** and **squad lost**.
 
 Squads field full bodies: infantry 9 soldiers, tanks 1, SPG squads 2. Each body moves on its own toward its place in
 the platoon's formation (`BodiesTick`, `BodyStep`): soldiers walk, vehicles turn at about 45° a second and drive along

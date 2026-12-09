@@ -3,7 +3,7 @@ record Config
 {
     // sim
     public float TickDt { get; init; } = 0.5f;
-    public float MinTriggerGap { get; init; } = 1;
+    public float MinTriggerGap { get; init; } = 0;
     public float Pace { get; init; } = 0.35f;
     public int Vision { get; init; } = 20;
     public float RepathInterval { get; init; } = 4;
@@ -73,7 +73,7 @@ record Config
     public float PowArt { get; init; } = 1.2f;
     public int Spread { get; init; } = 4;
     // AI v2/v3 facts
-    public float HurtBelow { get; init; } = 0.4f;
+    public float HurtBelow { get; init; } = 0.33f;
     public float HurtUntil { get; init; } = 0.85f;
     public float DryBelow { get; init; } = 0.25f;
     public float DryUntil { get; init; } = 0.75f;
@@ -95,7 +95,7 @@ record Config
     public float AttackOdds { get; init; } = 1.3f;
     public float PinnedOdds { get; init; } = 0.9f;
     public float PinWindow { get; init; } = 12;
-    public float BreakOdds { get; init; } = 0.6f;
+    public float BreakOdds { get; init; } = 0.5f;
     public int HuntScan { get; init; } = 16;
     public float LogBonus { get; init; } = 3;
     public float WeakBonus { get; init; } = 2;

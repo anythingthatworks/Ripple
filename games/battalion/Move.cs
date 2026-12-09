@@ -1,5 +1,6 @@
 // The testbed's movement: plans that follow something update their destination; routes are planned with A* and redone
-// every RepathInterval or when blocked; enemy units block hexes, friendly ones only stop a unit parking on theirs.
+// every RepathInterval or when blocked; enemy units block hexes, friendly ones only stop a unit parking on theirs. Reaching
+// the destination (arrived) or finding no route there (no path) ends the plan.
 void Move(World w, ref UnitState u, float dt)
 {
     Config c = w.C;
@@ -38,7 +39,13 @@ void Move(World w, ref UnitState u, float dt)
     if (!IsMid(u))
     {
         bool arrived = p.StopAdj ? Hdist(w.M, u.Tile, dest) <= 1 && !(Wet(w, u.Tile) && !Wet(w, dest) && !u.DryFail) : u.Tile == dest;
-        if (arrived) { u.HasPath = false; u.BlockedT = 0; MakeRoom(w, ref u, dt); return; }
+        if (arrived)
+        {
+            u.HasPath = false; u.BlockedT = 0;
+            if (u.P.Moved && u.P.With < 0 && !(u.Type == UnitType.Log && p.Kind is "deliver" or "resupply" or "standby" or "disband")) PlanOver(w, ref u, "arrived", $"{p.Kind} at {Tn(w, u.Tile)}");
+            MakeRoom(w, ref u, dt);
+            return;
+        }
     }
     u.RepathT -= dt;
     if (!IsMid(u) && (!u.HasPath || u.PathDest != dest || u.RepathT <= 0 || u.Path.Length == 0))
@@ -50,6 +57,7 @@ void Move(World w, ref UnitState u, float dt)
         u.HasPath = path is not null;
         u.Path = path is null ? ImmutableArray<int>.Empty : [.. path];
         if (path is null && p.StopAdj && Wet(w, u.Tile) && Hdist(w.M, u.Tile, dest) <= 1) u.DryFail = true;
+        if (path is null && u.P.With < 0) PlanOver(w, ref u, "no path", $"to {Tn(w, dest)}");
         if (path is null || path.Length == 0) return;
     }
     int nx = u.Path[0];

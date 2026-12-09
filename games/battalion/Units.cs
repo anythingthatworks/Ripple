@@ -10,7 +10,7 @@ UnitState Units(in int UnitId, in UnitType Unit, in int Side, in int Tile, in fl
     DryFail = Motion.DryFail, Sidestep = Motion.Sidestep,
     P = Plan,
     GoalId = Mind.GoalId, GoalMode = Mind.GoalMode, Objective = Mind.Objective, MustOccupy = Mind.MustOccupy, LastDecideT = Mind.LastDecideT,
-    Pending = Mind.Pending, TrigName = Mind.Trigger, Chain = Mind.Chain, Lead = Mind.Lead, Slot = Mind.Slot,
+    Pending = Mind.Pending, TrigName = Mind.Trigger, Chain = Mind.Chain, Recent = Mind.Recent, Lead = Mind.Lead, Slot = Mind.Slot,
     Cool = Combat.Cool, Supp = Combat.Supp, Entrench = Combat.Entrench, Setup = Combat.Setup, Revealed = Combat.Revealed, Volleys = Combat.Volleys,
     LastFired = Combat.LastFired, Focus = Combat.Focus, Recovering = Combat.Recovering, DownUntil = Combat.DownUntil,
     Vis = Senses.Vis, Spot = Senses.Spot, SpotPrev = Senses.SpotPrev, SawSpotter = Senses.SawSpotter, LastContactT = Senses.LastContactT,

@@ -1,4 +1,5 @@
-// Per-tick perception triggers: a unit that spots a new enemy, and a unit that comes to see a friendly that sees an enemy (rising edge).
+// Perception triggers: a unit that spots a new enemy, a unit that comes to see a friendly that sees an enemy (rising edge), and
+// a unit whose target is gone, out of sight or (firing) out of range. Then units answer them (DecidePhase).
 void Perceive(World w)
 {
     for (int i = 0; i < w.U.Length; i++)
@@ -17,5 +18,12 @@ void Perceive(World w)
         }
         if (via > 0 && !u.SawSpotter) Trigger(w, ref u, "sees friendly that sees enemy", $"#{via}");
         u.SawSpotter = via > 0;
+        if (u.P.Target >= 0 && !u.P.Done)
+        {
+            if (!w.F[u.Side].Contacts.TryGetValue(u.P.Target, out Contact tc)) PlanOver(w, ref u, "target lost", $"#{u.P.Target} gone");
+            else if (u.P.Kind == "fire" && !tc.Seen) PlanOver(w, ref u, "target lost", $"#{u.P.Target} out of sight");
+            else if (u.P.Kind == "fire" && Hdist(w.M, u.Tile, tc.Tile) > RangeOf(w, u.Type, u.Tile, tc.Tile)) PlanOver(w, ref u, "out of range", $"#{u.P.Target} at {Hdist(w.M, u.Tile, tc.Tile)} hexes");
+        }
     }
+    DecidePhase(w);
 }

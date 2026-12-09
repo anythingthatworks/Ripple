@@ -18,6 +18,9 @@ void UpkeepTick(Rising UpkeepNow)
         Combat[e] = CombatOf(u);
         Logi[e] = LogiOf(u);
         Wounds[e] = WoundsOf(u);
+        if (IsPlayerT(u.Type)) continue;
+        Plan[e] = u.P;
+        Mind[e] = MindOf(u);
     }
     Economy = [w.F[0].E, w.F[1].E];
     Trench = Keep(Trench, w.Trench);

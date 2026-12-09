@@ -26,7 +26,7 @@ void EconomyTick(Rising EconomyNow)
         Motion[e] = new MotionState();
         int lead = s.Type == UnitType.Log ? -1 : s.Lead >= 0 ? ids[s.Lead] : e.Id;
         Plan[e] = s.Dug ? new PlanState { Kind = "wait", Node = "deploy", Until = w.T + 30 + (e.Id % 7) * 8, T = w.T, Why = "holding the front line" } : new PlanState();
-        Mind[e] = new MindState { Pending = s.Dug ? ImmutableArray<Trig>.Empty : [new Trig(w.T, "spawned", "")], Lead = lead, Slot = s.Slot };
+        Mind[e] = new MindState { Pending = s.Dug ? ImmutableArray<Trig>.Empty : [new Trig(w.T, "spawned", "")], Trigger = s.Dug ? "deployed at the front" : "", Lead = lead, Slot = s.Slot };
         Combat[e] = new CombatState { Entrench = s.Dug ? tc.MaxEntrench : 0 };
         Senses[e] = new SensesState();
         Wounds[e] = new WoundsState();

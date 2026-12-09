@@ -1,4 +1,4 @@
-// Upkeep for every unit; downed players and the vehicle come back when their time is up.
+// Upkeep for every unit; downed players and the vehicle come back when their time is up. Then units answer their triggers.
 void UpkeepPhase(World w)
 {
     float dt = w.C.TickDt * w.C.Pace;
@@ -19,4 +19,5 @@ void UpkeepPhase(World w)
         }
         Upkeep(w, ref u, dt);
     }
+    DecidePhase(w);
 }

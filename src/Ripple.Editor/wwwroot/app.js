@@ -79,7 +79,7 @@ const S = {
   degree: (() => {
     try {
       const saved = Number.parseInt(localStorage.getItem('ripple-degree') ?? '', 10);
-      return Number.isNaN(saved) ? 1 : Math.max(1, saved);
+      return Number.isNaN(saved) ? 1 : Math.max(0, saved); // 0 falls back to 1 without two anchors (planView)
     } catch { return 1; }
   })(),
   plan: null,                // the current layout
@@ -960,12 +960,59 @@ function arrangeColumns(nodes, links, center) {
 }
 
 
+/**
+ * Degree 0, with two or more anchors (the selection and the pinned blocks this view can show): only what connects them.
+ * For each ordered pair of anchors, every shortest path from one to the other along the drawn lines (reads included,
+ * as for degrees); a block or line on none of them is left out. Columns keep the whole program's order, packed
+ * together. Null with fewer than two anchors.
+ */
+function pathsBetweenAnchors(model, center) {
+  const keyOf = (id) => (model.nodes.has(id) ? id : model.nodes.has(junctionKey(id)) ? junctionKey(id) : null);
+  const anchors = [...new Set([center, ...[...S.pinned].map(keyOf)].filter(Boolean))];
+  if (anchors.length < 2) return null;
+  const forward = new Map();
+  const backward = new Map();
+  const add = (m, a, b) => { if (!m.has(a)) m.set(a, []); m.get(a).push(b); };
+  for (const l of model.links) { add(forward, l.from, l.to); add(backward, l.to, l.from); }
+  const hops = (start, next) => {
+    const distance = new Map([[start, 0]]);
+    for (let frontier = [start], d = 1; frontier.length; d++) {
+      const step = [];
+      for (const k of frontier) for (const m of next.get(k) ?? []) if (!distance.has(m)) { distance.set(m, d); step.push(m); }
+      frontier = step;
+    }
+    return distance;
+  };
+  const from = new Map(anchors.map((a) => [a, hops(a, forward)]));
+  const to = new Map(anchors.map((a) => [a, hops(a, backward)]));
+  const links = new Set();
+  for (const a of anchors) for (const b of anchors) {
+    const d = a === b ? null : from.get(a).get(b);
+    if (d == null) continue;
+    for (const l of model.links) {
+      const x = from.get(a).get(l.from);
+      const y = to.get(b).get(l.to);
+      if (x != null && y != null && x + 1 + y === d) links.add(l);
+    }
+  }
+  const visible = new Set(anchors);
+  for (const l of links) { visible.add(l.from); visible.add(l.to); }
+  const col = programColumns(model).col;
+  const packed = [...new Set([...visible].map((k) => col.get(k)))].sort((p, q) => p - q);
+  const index = new Map(packed.map((c, i) => [c, i]));
+  const columnOf = new Map([...visible].map((k) => [k, index.get(col.get(k))]));
+  return { visible, columnOf, links: [...links], anchors };
+}
+
 /** Everything needed to draw the view at N degrees (2N + 1 columns), including the camera that frames it. */
 function planView(degree, { layout = true } = {}) {
   const model = buildModel(viewMode());
   const adj = adjacency(model.links);
   const center = selectionKey(model);
   if (center) S.selected = idOfKey(center);
+  // Degree 0 needs two anchors; with fewer, the closest view is degree 1.
+  const between = degree === 0 && center ? pathsBetweenAnchors(model, center) : null;
+  if (degree === 0 && !between) degree = 1;
   const columns = programColumns(model); // the whole-program layout: only its heights are used, as a starting point
   const degrees = center ? controlFlowDegrees(model, center) : new Map();
   const visible = new Set([...degrees].filter(([, d]) => Math.abs(d) <= degree).map(([k]) => k));
@@ -1036,6 +1083,14 @@ function planView(degree, { layout = true } = {}) {
     }
     for (const k of [...visible]) if (!joined.has(k)) { visible.delete(k); columnOf.delete(k); }
     links = links.filter((l) => visible.has(l.from) && visible.has(l.to));
+  }
+  if (between) { // degree 0: only the shortest connections between the anchors
+    visible.clear();
+    columnOf.clear();
+    for (const k of between.visible) { visible.add(k); columnOf.set(k, between.columnOf.get(k)); }
+    links = between.links;
+    canGrow = true;
+    missingPins.length = 0;
   }
   // Connections leading out of view: counted per node and side, drawn as short stubs.
   const hiddenOut = new Map();
@@ -1652,7 +1707,8 @@ function updateDegreeLabel() {
   const whole = n >= WHOLE_GRAPH;
   const fitted = n >= FIT_ALL;
   label.textContent = fitted ? 'Fit' : whole ? 'All' : `${n}°`;
-  label.title = fitted ? 'The whole program fitted on screen, names as small as that takes' : whole ? 'Showing the whole program: every node and every connection, names kept readable (drag to pan)' : `Showing what is within ${n} degree${n === 1 ? '' : 's'} of ${S.selected ?? 'the selection'} along control flow, one column `
+  label.title = n === 0 ? `Showing only what connects ${S.selected ?? 'the selection'} and the pinned blocks: every shortest way from one to another`
+    : fitted ? 'The whole program fitted on screen, names as small as that takes' : whole ? 'Showing the whole program: every node and every connection, names kept readable (drag to pan)' : `Showing what is within ${n} degree${n === 1 ? '' : 's'} of ${S.selected ?? 'the selection'} along control flow, one column `
     + 'per degree: what feeds it to the left, what it affects to the right';
   $('inspecting').textContent = S.selected ? `Inspecting ${displayName(S.selected)}` : '';
 }
@@ -1675,7 +1731,16 @@ function changeDegree(delta) {
   let plan;
   do {
     target += delta;
-    if (target < 1) { showToast(`Closest view: ${S.selected}, what feeds it and what it affects`); return; }
+    if (target < 0) { showToast('Closest view: only what connects the inspected block and the pinned ones'); return; }
+    // Zooming in past where a pin would drop out of view goes straight to degree 0: only what connects the anchors.
+    if (delta < 0 && target > 0 && planView(target, { layout: false }).missingPins.length && planView(0, { layout: false }).degree === 0) target = 0;
+    if (target === 0) { // only what connects the anchors: needs a pin besides the selection
+      plan = planView(0);
+      if (plan.degree !== 0) { showToast(`Closest view: ${S.selected}, what feeds it and what it affects (pin another block to see only what connects them)`); return; }
+      if (!plan.links.length) showToast(`Nothing connects ${plan.nodes.size === 2 ? [...plan.nodes.keys()].map((k) => displayName(idOfKey(k))).join(' and ') : 'the inspected and pinned blocks'}`);
+      showDegree(plan);
+      return;
+    }
     plan = planView(target, { layout: false }); // only which blocks it shows: laid out once chosen
     if (delta < 0 && plan.missingPins.length) {
       showToast(`Zooming in would push pinned ${plan.missingPins.join(', ')} out of view (right-click it to unpin)`);

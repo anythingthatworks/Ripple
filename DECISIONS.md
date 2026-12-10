@@ -1150,3 +1150,7 @@ reads `BlackHole.Count`) shows it once, on the right, like any variable it both 
 - **Lines between pins.** With two or more anchors in view (the selection and the pinned blocks), the lines on a path
   of drawn lines, in their direction, from one anchor to another are drawn in color and on top; every other line is
   gray context. With no pins, lines touching the selection are the colored ones, as before.
+- **0° between anchors.** With the selection and at least one pinned block (two or more anchors), zooming in past 1°
+  reaches **0°**: only what connects them, every shortest path from each anchor to each other along the drawn lines
+  (reads included, as for degrees), in the whole program's column order packed together. Zooming in where a pin would
+  drop out of view goes straight to 0° instead of refusing. With one anchor, 1° stays the closest view.

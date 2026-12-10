@@ -1585,8 +1585,9 @@ function drawView(plan, options = {}) {
     }
     if (n.type !== 'start') {
       g2.addEventListener('click', (e) => { e.stopPropagation(); onNodeClick(n.id); });
-      // Right-click: a reaction (or folded group) toggles its pin; a variable opens its menu (react to it, define it).
-      g2.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); if (isVariable(n.id)) showNodeMenu(n.id, e); else togglePin(n.id); });
+      // Right-click: a tap toggles the pin; holding the button opens the block's menu (pin, react to it, define it...).
+      g2.addEventListener('mousedown', (e) => { if (e.button === 2) { e.preventDefault(); e.stopPropagation(); startNodeHold(n.id, e); } });
+      g2.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); });
       g2.addEventListener('dblclick', (e) => { if (n.id.startsWith('group:')) { e.stopPropagation(); toggleFold(n.id.slice(6)); } });
       g2.addEventListener('mouseenter', (e) => showTooltip(n.id, e));
       g2.addEventListener('mousemove', moveTooltip);
@@ -1836,7 +1837,7 @@ function togglePin(id) {
   const before = S.degree;
   render();
   if (!S.pinned.has(id)) showToast(`Unpinned ${id}`);
-  else showToast(`Pinned ${id}: ${S.degree > before ? 'zoomed out to keep it on screen' : 'it stays on screen'} (right-click again to unpin)`);
+  else showToast(`Pinned ${id}: ${S.degree > before ? 'zoomed out to keep it on screen' : 'it stays on screen'} (tap right-click again to unpin)`);
 }
 
 /** The list of pinned nodes in the toolbar. */
@@ -3232,7 +3233,23 @@ function toggleFold(component) {
 }
 
 /**
- * Right-click on a node: pin it, and create code from it (REACTIONS_SPEC 9.1): react to a variable's changes or to
+ * The right button went down on a block: released quickly it toggles the pin; held for INSERT_HOLD_MS it opens the
+ * block's menu (release over an entry, or click it).
+ */
+function startNodeHold(id, event) {
+  let menuOpen = false;
+  const timer = setTimeout(() => { menuOpen = true; showNodeMenu(id, event); }, INSERT_HOLD_MS);
+  const up = (e) => {
+    if (e.button !== 2) return;
+    window.removeEventListener('mouseup', up, true);
+    clearTimeout(timer);
+    if (!menuOpen) togglePin(id);
+  };
+  window.addEventListener('mouseup', up, true);
+}
+
+/**
+ * Holding right-click on a node: pin it, and create code from it (REACTIONS_SPEC 9.1): react to a variable's changes or to
  * every write, or define it. A reaction's block is found by its key, so an existing one is opened, never duplicated.
  */
 function showNodeMenu(id, event) {
@@ -3253,6 +3270,8 @@ function showNodeMenu(id, event) {
     b.type = 'button';
     b.textContent = text;
     b.onclick = () => { menu.hidden = true; act(); };
+    b.addEventListener('mouseup', (e) => { if (e.button === 2) { menu.hidden = true; act(); } }); // released over it after holding
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
     return b;
   }));
   const pane = $('graph-pane').getBoundingClientRect();

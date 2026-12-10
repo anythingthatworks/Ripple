@@ -1170,3 +1170,7 @@ reads `BlackHole.Count`) shows it once, on the right, like any variable it both 
   selection) are a group: kept next to each other (a layout score below crossings and the trigger rule, above change
   rate) and stacked closer (CLUMP_GAP 8 instead of NODE_GAP 26; split columns add GROUP_GAP between groups). Owner,
   SimTime, Trench, Sight, CapT, CapF and Threat all feed Battle, so they sit together, apart from MapSeed and MapSettings.
+- **Right-click: tap to pin, hold for the menu.** A quick right-click on any block toggles its pin (pin, and again to
+  unpin); holding the right button for INSERT_HOLD_MS (300 ms) opens the block's menu instead, without pinning, and
+  releasing over an entry picks it. This matches the background, where a tap inserts and a hold opens the insert menu.
+  Before, a right-click pinned a reaction but opened the menu on a variable.

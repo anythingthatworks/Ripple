@@ -20,6 +20,7 @@
     <div class="toolbar">
       <button id="palette" title="Every command and name (Ctrl+K)">Commands <kbd>Ctrl K</kbd></button>
       <button id="clear" title="Unpin everything, collapse everything, and show the whole graph">Clear</button>
+      <button id="loops-button" aria-pressed="false" title="Loops: how what a variable sets off comes back round to it (Time → movement → kill box → death → resets Time)">⟲ Loops</button>
       <button id="new-fragment" title="Insert new code: a function, variable, helper or type (or right-click the graph; hold for a menu)">+ Insert</button>
     </div>
     <div id="status" class="status">
@@ -49,6 +50,19 @@
         </span>
         <span id="groups" class="groups" aria-label="Derived groups: click to fold or expand"></span>
         <span id="pins" class="pins" aria-label="Pinned nodes"></span>
+      </div>
+      <div id="loops-panel" class="loops-panel" role="dialog" aria-label="Loops" hidden>
+        <div class="loops-bar">
+          <span class="loops-title">⟲ Loops through</span>
+          <input id="loops-target" list="loops-names" placeholder="a variable or reaction" autocomplete="off" spellcheck="false">
+          <datalist id="loops-names"></datalist>
+          <button id="loops-expand" title="Back to every loop through it" hidden>All loops</button>
+          <button id="loops-current" title="Loops through what is inspected">Inspected</button>
+          <label title="Also count a reaction reading a variable (it uses the value the next frame; nothing runs because of it)"><input type="checkbox" id="loops-reads"> reads</label>
+          <button id="loops-close" class="loops-close" title="Close (Esc in the name box)" aria-label="Close">×</button>
+        </div>
+        <div id="loops-summary" class="loops-summary"></div>
+        <div id="loops-list" class="loops-list"></div>
       </div>
       <div id="insert-menu" class="insert-menu" role="menu" aria-label="Insert" hidden></div>
       <div id="node-menu" class="insert-menu" role="menu" aria-label="Node" hidden></div>
@@ -221,6 +235,7 @@
   <script src="inspector.js"></script>
   <script src="watches.js"></script>
   <script src="overview.js"></script>
+  <script src="loops.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -159,6 +159,7 @@ async function loadGraph(focus) {
   renderReferences();
   renderVariables();
   renderGroupChips();
+  if (LOOPS.target && !$('loops-panel').hidden) runLoops(LOOPS.target); // the loops panel follows the program
 }
 
 function diffGraphs(before, after) {
@@ -1560,6 +1561,7 @@ function drawView(plan, options = {}) {
   restyleActivity(performance.now());
   updateLabels();
   if (typeof drawProposedEdges === 'function') drawProposedEdges(); // the unsaved edit's ghost edges (lang.js)
+  markLoopOnGraph(); // the loop chosen in the loops panel (loops.js)
   renderVariables(); // the list follows views, not live messages (D107)
 
   // Camera: always frame the whole window. Moving between views glides the nodes that stay on screen.
@@ -3002,6 +3004,7 @@ function setDiagnostics(list, { silent } = {}) {
 
 function initControls() {
   $('clear').onclick = overview;
+  initLoops();
   initInsert();
   for (const button of document.querySelectorAll('[data-show]')) button.onclick = () => setShow(button.dataset.show, button.getAttribute('aria-pressed') !== 'true');
   for (const button of document.querySelectorAll('[data-show]')) button.setAttribute('aria-pressed', String(S.show[button.dataset.show]));

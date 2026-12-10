@@ -232,20 +232,25 @@ function viewMode() {
 }
 
 function nodeSize(n) {
-  const ellipse = VARIABLE_KINDS.has(n.kind);
+  const pill = VARIABLE_KINDS.has(n.kind);
   const text = Math.max(displayName(n.id).length + (n.conflict ? 2 : 0), 9);
-  let w = text * 6.7 + 24;
-  if (ellipse) w *= 1.18;
+  const w = text * 6.7 + (pill ? 30 : 24); // a pill's round ends take a little more room than a box's corners
   return { w: Math.max(56, Math.round(w)), h: 34 };
 }
 
+/** A variable's round ends: half the height of a one-line block, so tall variables stay pills with straight sides. */
+const pillRadius = (h) => Math.min(h / 2, 17);
+
 function shapePath(kind, w, h) {
-  const x = -w / 2, y = -h / 2, r = 5;
+  const x = -w / 2, y = -h / 2, r = 2; // a reaction is a box, nearly square-cornered
   switch (kind) {
     case 'global':
     case 'builtin':
     case 'component':
-      return `M${x},0 A${w / 2},${h / 2} 0 1,0 ${-x},0 A${w / 2},${h / 2} 0 1,0 ${x},0 Z`;
+      { // a variable is a pill: round ends, straight sides (an ellipse wasted the room above and below its name)
+        const p = pillRadius(h);
+        return `M${x + p},${y} H${-x - p} A${p},${p} 0 0,1 ${-x},${y + p} V${-y - p} A${p},${p} 0 0,1 ${-x - p},${-y} H${x + p} A${p},${p} 0 0,1 ${x},${-y - p} V${y + p} A${p},${p} 0 0,1 ${x + p},${y} Z`;
+      }
     case 'start':
       return `M${x},${y} H${-x} V${-y} H${x} Z`;
     default:
@@ -259,13 +264,16 @@ const isEllipse = (n) => VARIABLE_KINDS.has(kindOf(n));
 /** Where a node's outline is on its left or right side, dy from its center (matches shapePath). */
 function edgeX(n, dy, side) {
   const half = n.w / 2;
-  const t = Math.max(-1, Math.min(1, dy / (n.h / 2))); // -1 at the top edge, 1 at the bottom
   const sign = side === 'right' ? 1 : -1;
   switch (kindOf(n)) {
     case 'global':
     case 'builtin':
     case 'component':
-      return sign * half * Math.sqrt(Math.max(0, 1 - t * t));
+      { // the pill: straight sides, then round ends
+        const p = pillRadius(n.h);
+        const into = Math.abs(dy) - (n.h / 2 - p);
+        return sign * (into <= 0 ? half : half - p + Math.sqrt(Math.max(0, p * p - into * into)));
+      }
     default:
       return sign * half;
   }
@@ -961,10 +969,9 @@ function arrangeColumns(nodes, links, center) {
 
 
 /**
- * Degree 0, with two or more anchors (the selection and the pinned blocks this view can show): only what connects them.
- * For each ordered pair of anchors, every shortest path from one to the other along the drawn lines (reads included,
- * as for degrees); a block or line on none of them is left out. Columns keep the whole program's order, packed
- * together. Null with fewer than two anchors.
+ * What connects two or more anchors (the selection and the pinned blocks this view can show): for each ordered pair,
+ * every shortest path from one to the other along the drawn lines (reads included, as for degrees). Degree 0 shows
+ * only these; degree N adds what is within N degrees of each anchor. Null with fewer than two anchors.
  */
 function pathsBetweenAnchors(model, center) {
   const keyOf = (id) => (model.nodes.has(id) ? id : model.nodes.has(junctionKey(id)) ? junctionKey(id) : null);
@@ -997,11 +1004,7 @@ function pathsBetweenAnchors(model, center) {
   }
   const visible = new Set(anchors);
   for (const l of links) { visible.add(l.from); visible.add(l.to); }
-  const col = programColumns(model).col;
-  const packed = [...new Set([...visible].map((k) => col.get(k)))].sort((p, q) => p - q);
-  const index = new Map(packed.map((c, i) => [c, i]));
-  const columnOf = new Map([...visible].map((k) => [k, index.get(col.get(k))]));
-  return { visible, columnOf, links: [...links], anchors };
+  return { visible, links: [...links], anchors };
 }
 
 /** Everything needed to draw the view at N degrees (2N + 1 columns), including the camera that frames it. */
@@ -1010,8 +1013,9 @@ function planView(degree, { layout = true } = {}) {
   const adj = adjacency(model.links);
   const center = selectionKey(model);
   if (center) S.selected = idOfKey(center);
-  // Degree 0 needs two anchors; with fewer, the closest view is degree 1.
-  const between = degree === 0 && center ? pathsBetweenAnchors(model, center) : null;
+  // With two or more anchors (the selection and pins), degrees count out from what connects them; 0 is only that.
+  // With fewer, the closest view is degree 1.
+  const between = degree < WHOLE_GRAPH && center ? pathsBetweenAnchors(model, center) : null;
   if (degree === 0 && !between) degree = 1;
   const columns = programColumns(model); // the whole-program layout: only its heights are used, as a starting point
   const degrees = center ? controlFlowDegrees(model, center) : new Map();
@@ -1028,7 +1032,7 @@ function planView(degree, { layout = true } = {}) {
   const around = []; // [pin column, degrees from the pin]
   for (const k of pinKeys) {
     if (k === center) continue;
-    if (degrees.has(k) && Math.abs(degrees.get(k)) > degree) { missingPins.push(idOfKey(k)); continue; }
+    if (!between && degrees.has(k) && Math.abs(degrees.get(k)) > degree) { missingPins.push(idOfKey(k)); continue; }
     const at = degrees.has(k) ? degrees.get(k) : (columns.col.get(k) < columns.col.get(center) ? -1 : 1) * (2 * degree + 1);
     const fromPin = controlFlowDegrees(model, k);
     around.push([at, fromPin]);
@@ -1084,12 +1088,17 @@ function planView(degree, { layout = true } = {}) {
     for (const k of [...visible]) if (!joined.has(k)) { visible.delete(k); columnOf.delete(k); }
     links = links.filter((l) => visible.has(l.from) && visible.has(l.to));
   }
-  if (between) { // degree 0: only the shortest connections between the anchors
-    visible.clear();
+  if (between) {
+    // Two or more anchors: the shortest connections between them, plus what is within N degrees of each anchor (at 0,
+    // only the connections). Columns follow the whole program's order, packed together.
+    for (const k of between.visible) visible.add(k);
+    const drawn = new Set(links);
+    for (const l of between.links) if (!drawn.has(l)) links.push(l);
+    links = links.filter((l) => visible.has(l.from) && visible.has(l.to));
+    const packed = [...new Set([...visible].map((k) => columns.col.get(k)))].sort((p, q) => p - q);
+    const index = new Map(packed.map((c, i) => [c, i]));
     columnOf.clear();
-    for (const k of between.visible) { visible.add(k); columnOf.set(k, between.columnOf.get(k)); }
-    links = between.links;
-    canGrow = true;
+    for (const k of visible) columnOf.set(k, index.get(columns.col.get(k)));
     missingPins.length = 0;
   }
   // Connections leading out of view: counted per node and side, drawn as short stubs.
@@ -1123,11 +1132,11 @@ function planView(degree, { layout = true } = {}) {
     if (hiddenIn.has(key)) n.ins.push(MORE_PORT);
   }
   for (const n of nodes.values()) {
-    // Ports are a band of touching lines; a block grows only when its band outgrows it, ellipses a little more for the
+    // Ports are a band of touching lines; a block grows only when its band outgrows it, pills a little more for the
     // curve.
     const band = Math.max(portBand(n, 'in'), portBand(n, 'out'));
     if (n.type === 'junction') n.h = Math.max(n.h, band + 12);
-    else n.h = Math.max(n.h, band + (isEllipse(n) ? 26 : 18));
+    else n.h = Math.max(n.h, band + (isEllipse(n) ? 22 : 18));
   }
 
   // Layout: one column per degree, upstream left of the selection and downstream right; the order within each column
@@ -1155,6 +1164,12 @@ const TRAY_GAP = 22;      // distance from the blocks to the innermost return ca
 const CLEARANCE = 9;      // how close a cable may pass a block
 const PALETTE_SIZE = 16;  // --hue-0..15, evenly around the color wheel
 const HUE_STRIDE = 5;      // consecutive cables step 5 of 16 around the wheel, so neighbors look different
+
+/** A block's line color: fixed per block, from its place in the program. */
+function toneOf(id) {
+  if (S.toneIndex?.version !== S.graph.version) S.toneIndex = { version: S.graph.version, of: new Map([...S.nodes.keys()].map((k, i) => [k, i])) };
+  return `hue-${((S.toneIndex.of.get(id) ?? 0) * HUE_STRIDE) % PALETTE_SIZE}`;
+}
 
 /**
  * Order of the vertical runs in one channel, left to right, that crosses least. A run joins horizontal stubs that
@@ -1372,17 +1387,9 @@ function routeCables(nodes, links) {
     l.points = simplifyPolyline(pts);
   }
 
-  // Colors: one per variable (or per function, in the variables view), from the whole spectrum, handed out column by
-  // column, top to bottom, so neighboring cables differ.
-  const tones = new Map();
-  let next = 0;
-  for (const net of [...nets.values()].sort((a, b) => a.s - b.s || a.y1 - b.y1)) {
-    for (const l of net.links) {
-      const id = l.via ?? net.key;
-      if (!tones.has(id)) tones.set(id, `hue-${(next++ * HUE_STRIDE) % PALETTE_SIZE}`);
-      l.tone = tones.get(id);
-    }
-  }
+  // Colors: one per block a line leaves from, the same in every view (every line out of NewBattle has NewBattle's
+  // color), from the whole spectrum: blocks in program order step HUE_STRIDE round the wheel, so neighbors differ.
+  for (const l of links) l.tone = toneOf(idOfKey(l.from));
 
   const extents = returning.map((net) => ({ x: columns[net.s].x, y: net.trayY, w: 0, h: 0 }));
   if (channels.has(-1)) extents.push({ x: 0, y: middle, w: 0, h: 0 });
@@ -1732,8 +1739,6 @@ function changeDegree(delta) {
   do {
     target += delta;
     if (target < 0) { showToast('Closest view: only what connects the inspected block and the pinned ones'); return; }
-    // Zooming in past where a pin would drop out of view goes straight to degree 0: only what connects the anchors.
-    if (delta < 0 && target > 0 && planView(target, { layout: false }).missingPins.length && planView(0, { layout: false }).degree === 0) target = 0;
     if (target === 0) { // only what connects the anchors: needs a pin besides the selection
       plan = planView(0);
       if (plan.degree !== 0) { showToast(`Closest view: ${S.selected}, what feeds it and what it affects (pin another block to see only what connects them)`); return; }

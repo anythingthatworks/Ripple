@@ -1154,3 +1154,11 @@ reads `BlackHole.Count`) shows it once, on the right, like any variable it both 
   reaches **0°**: only what connects them, every shortest path from each anchor to each other along the drawn lines
   (reads included, as for degrees), in the whole program's column order packed together. Zooming in where a pin would
   drop out of view goes straight to 0° instead of refusing. With one anchor, 1° stays the closest view.
+- **Degrees out from what connects the anchors.** With two or more anchors, every degree keeps the shortest
+  connections between them and adds what is within N degrees of each anchor: 0° is only the connections, 1° adds one
+  step out from each anchor, and so on. Pins no longer drop out of view when zooming in, so the refusal is gone.
+- **Pills and boxes.** A variable is a pill (straight sides, round ends) and a reaction a box with barely rounded
+  corners. The ellipse wasted the room above and below its name and was 18% wider than its text needed.
+- **A line has the color of the block it leaves.** Every line out of NewBattle is NewBattle's color, in every view: each
+  block's hue is fixed by its place in the program, stepping HUE_STRIDE round the 16-hue wheel. Colors used to be per
+  cable and handed out afresh in each view.

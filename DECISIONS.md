@@ -1150,12 +1150,3 @@ reads `BlackHole.Count`) shows it once, on the right, like any variable it both 
 - **Lines between pins.** With two or more anchors in view (the selection and the pinned blocks), the lines on a path
   of drawn lines, in their direction, from one anchor to another are drawn in color and on top; every other line is
   gray context. With no pins, lines touching the selection are the colored ones, as before.
-- **Loops (⟲ Loops, top right).** The ways what a variable or reaction sets off comes back round to it: Time runs the
-  movement, which puts the player in the kill box, which kills the player, which resets Time. Found on the page from the
-  graph it already has (`loops.js`): simple cycles through the chosen node, shortest first (a depth-first search
-  deepened one edge at a time, at most 60 loops, 16 edges and a fixed step budget). Only causes count by default
-  (triggers, definitions, writes); **reads** adds a reaction reading a variable, which closes most loops in a game that
-  passes state between frames. Each step that waits for the next frame (a read, a Next trigger) is marked, and each loop
-  says how many frames a turn takes. Choosing a loop marks its blocks and lines on the graph; **Show on graph** inspects
-  its first step, widens the view until every step is drawn, and shrinks the panel to that loop. Same-frame loops are
-  still the analyzer's errors (REACTIONS_SPEC 6.3); this view is for the legal ones across frames.

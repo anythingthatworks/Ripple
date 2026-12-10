@@ -225,9 +225,19 @@ public partial class Main : Node3D
 
     public override void _Process(double delta)
     {
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        ProcessFrame(delta);
+        Perf.Add(ref Perf.Process, t0);
+    }
+
+    private void ProcessFrame(double delta)
+    {
+        Perf.Frame();
         float dt = (float)delta;
         _clock += dt;
+        long tp = System.Diagnostics.Stopwatch.GetTimestamp();
         _net.Poll();
+        Perf.Add(ref Perf.Poll, tp);
         if (_net.Map != null && _mapSeen != _net.MapVersion)
         {
             _mapSeen = _net.MapVersion;
@@ -281,6 +291,7 @@ public partial class Main : Node3D
             }
         Vector2 p = from - (to - from).Normalized() * 80;
         _player.GlobalPosition = new Vector3(p.X, _terrain.HeightAt(p.X, p.Y) + 1.5f, p.Y);
+        _player.ResetPhysicsInterpolation();
         _player.Velocity = Vector3.Zero;
         Toast($"to the fight: enemy {Mathf.Sqrt(best) + 80:0} m ahead, {Mathf.RadToDeg(Mathf.Atan2(to.X - from.X, -(to.Y - from.Y))):0}°");
     }
@@ -328,10 +339,15 @@ public partial class Main : Node3D
     private void SpawnLocal()
     {
         if (_spawned) return;
+        // physics interpolation (project setting) draws what moves in physics steps smoothly between them, at any frame rate:
+        // only for the bodies moved there (the player, the vehicle, the dropship while flown here); the rest moves every frame
+        PhysicsInterpolationMode = PhysicsInterpolationModeEnum.Off;
         _player = new PlayerController();
         AddChild(_player);
         _vehicle = new VehicleController();
         AddChild(_vehicle);
+        _player.PhysicsInterpolationMode = PhysicsInterpolationModeEnum.On;
+        _vehicle.PhysicsInterpolationMode = PhysicsInterpolationModeEnum.On;
         _vehicle.Init(_terrain);
         _craft = new CraftController();
         AddChild(_craft);
@@ -341,6 +357,7 @@ public partial class Main : Node3D
         float x = _net.Map.StartX;
         float z = _net.Map.StartZ + 8;
         _player.GlobalPosition = new Vector3(x, _terrain.HeightAt(x, z) + 1, z);
+        _player.ResetPhysicsInterpolation();
     }
 
     private void UpdateCameras()
@@ -378,6 +395,13 @@ public partial class Main : Node3D
     public override void _PhysicsProcess(double delta)
     {
         if (!_spawned) return;
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        PhysicsFrame();
+        Perf.Add(ref Perf.Physics, t0);
+    }
+
+    private void PhysicsFrame()
+    {
         BodyReport report = Report();
         FrameReport ran = R.Advance(() =>
         {
@@ -475,6 +499,7 @@ public partial class Main : Node3D
         {
             _teleportAt = place.At;
             _player.GlobalPosition = new Vector3(place.X, _terrain.HeightAt(place.X, place.Z) + 1, place.Z);
+            _player.ResetPhysicsInterpolation();
             _player.Velocity = Vector3.Zero;
         }
 

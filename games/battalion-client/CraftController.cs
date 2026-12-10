@@ -244,6 +244,9 @@ public partial class CraftController : Node3D
     {
         if (!Visible) return;
         float dt = (float)delta;
+        // flown here it moves in physics steps, drawn smoothly between them; otherwise it moves every frame
+        PhysicsInterpolationModeEnum mode = LocalPilot ? PhysicsInterpolationModeEnum.On : PhysicsInterpolationModeEnum.Off;
+        if (PhysicsInterpolationMode != mode) { PhysicsInterpolationMode = mode; ResetPhysicsInterpolation(); }
         if (!LocalPilot && _net != null)
         {
             // where the server last put it, carried on along its velocity for as long ago as that was (at most a quarter second)

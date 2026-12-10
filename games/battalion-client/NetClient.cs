@@ -146,6 +146,8 @@ public sealed class NetClient : INetEventListener
     public Dictionary<int, VehicleView> Vehicles = new();
     public Dictionary<int, CraftView> Crafts = new();
     public int TablesVersion;
+    /// <summary>Counts the server ticks: a body's slide (From → To) changed.</summary>
+    public int PlacedVersion;
 
     /// <summary>Incremented by every message from the server.</summary>
     public int Version;
@@ -309,18 +311,22 @@ public sealed class NetClient : INetEventListener
         if (t.TryGetProperty("Placed", out JsonElement bodies))
         {
             HashSet<int> seen = new HashSet<int>();
+            bool moved = false;
             foreach (JsonProperty p in bodies.EnumerateObject())
             {
                 int id = int.Parse(p.Name);
                 seen.Add(id);
                 if (!Bodies.TryGetValue(id, out BodyView b)) Bodies[id] = b = new BodyView { Id = id };
                 JsonElement v = p.Value;
+                float ox = b.X, oz = b.Z, ofx = b.FromX, ofz = b.FromZ;
                 b.Kind = S(v, "Kind"); b.Side = I(v, "Side"); b.Yaw = F(v, "Yaw"); b.FromYaw = F(v, "FromYaw");
                 b.Alive = B(v, "Alive"); b.Platoon = I(v, "Platoon"); b.Pose = I(v, "Pose");
                 if (v.TryGetProperty("To", out JsonElement to)) { b.X = F(to, "X"); b.Z = F(to, "Z"); }
                 if (v.TryGetProperty("From", out JsonElement from)) { b.FromX = F(from, "X"); b.FromZ = F(from, "Z"); }
+                if (b.X != ox || b.Z != oz || b.FromX != ofx || b.FromZ != ofz) moved = true;
             }
             foreach (int id in new List<int>(Bodies.Keys)) if (!seen.Contains(id)) Bodies.Remove(id);
+            if (moved) PlacedVersion++;
         }
         if (t.TryGetProperty("NetUnit", out JsonElement units))
         {

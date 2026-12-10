@@ -69,6 +69,7 @@ public partial class Main
         if (_logT <= 0 && me != null && _player != null)
         {
             _logT = 2;
+            Log("perf: " + Perf.Read(2));
             VehicleView veh = _net.Vehicles.Values.FirstOrDefault();
             Vector3 pos = me.Seat == 0 ? _player.GlobalPosition : me.Seat >= 3 ? _craft.GlobalPosition : _vehicle.GlobalPosition;
             (string Kind, float D) nearest = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1)

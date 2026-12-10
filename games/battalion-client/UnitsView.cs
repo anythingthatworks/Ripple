@@ -12,7 +12,8 @@ public partial class UnitsView : Node3D
 {
     private sealed class Track
     {
-        public Vector3 From, To, Now;
+        public Vector3 From, To, Now, PrevFrom;
+        public float PrevYaw;
         public float YawFrom, YawTo, Yaw;
         public bool Alive;
         public string Kind;
@@ -30,8 +31,14 @@ public partial class UnitsView : Node3D
     public CraftController Craft;
     private Terrain _terrain;
     private NetClient _net;
-    private int _seenTables = -1;
+    private int _seenTables = -1, _seenPlaced = -1;
     private float _clock;
+    // the server frame AI bodies are drawn by (BodyClock), and the frames the last two ticks were placed in
+    private const double BodyDelay = 5;
+    private double _bodyClock = -1;
+    private long _placedFrame = -1, _prevPlacedFrame = -1;
+    private int _seenArrival = -1;
+    private readonly Queue<(float T, long Frame)> _arrivals = new();
 
     // shots
     private ImmediateMesh _lines;
@@ -142,6 +149,26 @@ public partial class UnitsView : Node3D
 
     private static Color SideColor(int side) => side == 0 ? new Color(0.3f, 0.5f, 0.95f) : new Color(0.9f, 0.28f, 0.22f);
 
+    /// <summary>
+    /// A smooth estimate of the server's frame: it runs on at the server's rate, and eases toward the freshest frame heard of in
+    /// the last second (run on to now), so messages that come late or bunched do not shake it; a big difference (a seek, a
+    /// speed change, a hitch) is caught up at once.
+    /// </summary>
+    private void BodyClock(ServerClock c, float dt)
+    {
+        if (c.Cursor < 0) return;
+        double rate = c.Running ? c.Speed / c.DeltaTime : 0;
+        if (_bodyClock < 0) _bodyClock = c.Cursor;
+        _bodyClock += dt * rate;
+        if (_seenArrival != _net.ClockVersion) { _seenArrival = _net.ClockVersion; _arrivals.Enqueue((_clock, c.Cursor)); }
+        while (_arrivals.Count > 0 && _clock - _arrivals.Peek().T > 1) _arrivals.Dequeue();
+        double ahead = double.MinValue;
+        foreach ((float t, long f) in _arrivals) ahead = Math.Max(ahead, f + (_clock - t) * rate - _bodyClock);
+        if (ahead == double.MinValue) return;
+        if (Math.Abs(ahead) > 20) _bodyClock += ahead;
+        else _bodyClock += ahead * Math.Min(1, dt * 2);
+    }
+
     public override void _Process(double delta)
     {
         if (_net == null || _terrain?.Map == null) return;
@@ -167,29 +194,60 @@ public partial class UnitsView : Node3D
         }
         _serverStep = before < 0 || ShownFrame < before ? 0 : (float)(ShownFrame - before) * c.DeltaTime;
 
+        // AI bodies are drawn by the server's own clock, not by when its messages come (they come unevenly): a smooth estimate of
+        // the server's frame (BodyClock), drawn BodyDelay frames behind it so the tick being drawn has nearly always come. Each
+        // tick's slide (From → To) starts at the server frame it was placed in; before that, bodies finish the last tick's slide
+        // (PrevFrom → From). Paused or stepping, bodies are exactly where the server's frame has them.
+        BodyClock(c, (float)delta);
+        bool newTick = _seenPlaced != _net.PlacedVersion;
+        if (newTick)
+        {
+            _seenPlaced = _net.PlacedVersion;
+            _prevPlacedFrame = _placedFrame;
+            // the frame it was placed in: the server places bodies in the frame its Phase is 9, the nearest such to now
+            int off = ((_net.Phase - 9) % 10 + 15) % 10 - 5;
+            _placedFrame = Math.Max(c.Cursor, 0) - off;
+            if (_prevPlacedFrame < 0 || _placedFrame - _prevPlacedFrame > 40 || _placedFrame <= _prevPlacedFrame) _prevPlacedFrame = _placedFrame - 10;
+            Perf.Tick((_placedFrame - _prevPlacedFrame) * c.DeltaTime);
+        }
         if (_seenTables != _net.TablesVersion)
         {
             _seenTables = _net.TablesVersion;
             foreach (BodyView b in _net.Bodies.Values)
             {
-                if (!_tracks.TryGetValue(b.Id, out Track tr)) _tracks[b.Id] = tr = new Track();
-                tr.From = new Vector3(b.FromX, 0, b.FromZ); tr.To = new Vector3(b.X, 0, b.Z); tr.YawFrom = b.FromYaw; tr.YawTo = b.Yaw;
+                bool had = _tracks.TryGetValue(b.Id, out Track tr);
+                if (!had) _tracks[b.Id] = tr = new Track();
+                if (!had || newTick || !c.Running)
+                {
+                    tr.PrevFrom = had && newTick ? tr.From : new Vector3(b.FromX, 0, b.FromZ);
+                    tr.PrevYaw = had && newTick ? tr.YawFrom : b.FromYaw;
+                    tr.From = new Vector3(b.FromX, 0, b.FromZ); tr.YawFrom = b.FromYaw;
+                }
+                tr.To = new Vector3(b.X, 0, b.Z); tr.YawTo = b.Yaw;
                 tr.Alive = b.Alive; tr.Kind = b.Kind; tr.Side = b.Side; tr.Platoon = b.Platoon;
             }
             foreach (int id in new List<int>(_tracks.Keys)) if (!_net.Bodies.ContainsKey(id)) _tracks.Remove(id);
         }
-        // how far into the tick the bodies are, as the server has them: (phase + 1) / 10, from 0 right after a tick
+        // how far into its slide each body is: live, by the server frame drawn (a negative slide: still on the last tick's);
+        // otherwise (phase + 1) / 10, from 0 right after a tick
         int sinceTick = _net.Phase == 9 ? 0 : _net.Phase + 1;
-        float slide = Math.Clamp((float)(sinceTick + (ShownFrame - Math.Max(c.Cursor, 0))) / 10f, 0, 1);
+        float slide, prevSlide = 1;
+        if (c.Running)
+        {
+            double shown = _bodyClock - BodyDelay;
+            slide = (float)Math.Clamp((shown - _placedFrame) / 10, 0, 1.3);
+            if (shown < _placedFrame) prevSlide = (float)Math.Clamp((shown - _prevPlacedFrame) / Math.Max(1, _placedFrame - _prevPlacedFrame), 0, 1);
+        }
+        else slide = Math.Clamp((float)(sinceTick + (ShownFrame - Math.Max(c.Cursor, 0))) / 10f, 0, 1);
+        Perf.Slide(prevSlide < 1 ? prevSlide - 1 : slide, _seenPlaced);
 
         Dictionary<string, int> count = new Dictionary<string, int>();
         Dictionary<string, int> countDead = new Dictionary<string, int>();
         foreach (string k in Kinds) { count[k] = 0; countDead[k] = 0; }
         foreach (Track tr in _tracks.Values)
         {
-            float f = slide;
-            Vector3 p = tr.From.Lerp(tr.To, f);
-            tr.Yaw = Mathf.LerpAngle(tr.YawFrom, tr.YawTo, f);
+            Vector3 p = prevSlide < 1 ? tr.PrevFrom.Lerp(tr.From, prevSlide) : tr.From.Lerp(tr.To, slide);
+            tr.Yaw = prevSlide < 1 ? Mathf.LerpAngle(tr.PrevYaw, tr.YawFrom, prevSlide) : Mathf.LerpAngle(tr.YawFrom, tr.YawTo, slide);
             p.Y = _terrain.HeightAt(p.X, p.Z);
             tr.Now = p;
             if (!_alive.ContainsKey(tr.Kind)) continue;

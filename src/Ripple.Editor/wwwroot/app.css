@@ -416,7 +416,7 @@ body.show-variables .vars-hidden, body.show-functions .fns-hidden { display: non
 
 /* Lines that do not touch the inspected node are faded context. Highlights change color, never width (lines touch). */
 .link.write, .link.selected, .link.added, .link.frame-read, .link.frame-write, .link.focus-read, .link.focus-write { stroke-width: 2; }
-.link.context { stroke: var(--edge-strong); stroke-opacity: .28; }
+.link.context { stroke-opacity: .4; } /* every line keeps its color; context lines are fainter */
 .link.focus { stroke-opacity: .85; }
 .link.between { stroke-opacity: 1; } /* runs between the selection and a pin, or two pins */
 .link.hl, .link.selected, .link.added, .link.frame-read, .link.frame-write { stroke-opacity: 1 !important; }

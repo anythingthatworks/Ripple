@@ -1162,3 +1162,11 @@ reads `BlackHole.Count`) shows it once, on the right, like any variable it both 
 - **A line has the color of the block it leaves.** Every line out of NewBattle is NewBattle's color, in every view: each
   block's hue is fixed by its place in the program, stepping HUE_STRIDE round the 16-hue wheel. Colors used to be per
   cable and handed out afresh in each view.
+- **A line has the color of its end nearer the anchors.** Each block has an exit color and an entry color (the opposite
+  side of the wheel). A line is colored by whichever end is fewer degrees from the selection or a pin: lines leaving
+  FireTick share its exit color, lines entering it share its entry color, and everything feeding Battle (one degree out)
+  shares Battle's entry color. On a tie, the block it leaves. Context lines keep their color too, only fainter.
+- **Groups in a column.** Blocks in a column that connect to the same block in the next column in (toward the
+  selection) are a group: kept next to each other (a layout score below crossings and the trigger rule, above change
+  rate) and stacked closer (CLUMP_GAP 8 instead of NODE_GAP 26; split columns add GROUP_GAP between groups). Owner,
+  SimTime, Trench, Sight, CapT, CapF and Threat all feed Battle, so they sit together, apart from MapSeed and MapSettings.

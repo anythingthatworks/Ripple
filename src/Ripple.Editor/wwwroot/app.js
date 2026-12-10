@@ -610,6 +610,36 @@ function alignColumns(nodes, links, centerKey) {
 }
 
 const NODE_GAP = 26; // vertical space between blocks in a column
+const CLUMP_GAP = 8; // ...between two that connect to the same block in the next column in, so they read as a group
+const GROUP_GAP = 14; // extra space between groups in a column split into sub-columns
+
+/**
+ * Notes, for every block, what it connects to in the next column in toward the selection (n.inner); in a view with no
+ * selection, the next column to the right. Blocks sharing one are a group: kept together and closer.
+ */
+function noteInner(nodes, links, centerKey) {
+  const center = nodes.get(centerKey);
+  const innerCol = (k) => (!center ? k + 1 : k < center.col ? k + 1 : k > center.col ? k - 1 : null);
+  for (const n of nodes.values()) n.inner = new Set();
+  for (const l of links) {
+    const a = nodes.get(l.from), b = nodes.get(l.to);
+    if (!a || !b) continue;
+    if (innerCol(a.col) === b.col) a.inner.add(b.key);
+    if (innerCol(b.col) === a.col) b.inner.add(a.key);
+  }
+}
+const sharesInner = (a, b) => !!a.inner && !!b.inner && [...a.inner].some((k) => b.inner.has(k));
+const gapBetween = (a, b) => (sharesInner(a, b) ? CLUMP_GAP : NODE_GAP);
+
+/** Neighbors in a column that belong to no common group, when both belong to one: fewer keeps groups together. */
+function clumpBreaks(columns) {
+  let count = 0;
+  for (const col of columns) {
+    if (!col) continue;
+    for (let i = 1; i < col.length; i++) if (col[i - 1].inner?.size && col[i].inner?.size && !sharesInner(col[i - 1], col[i])) count++;
+  }
+  return count;
+}
 
 // ---- sub-columns
 // A column of more than LANE_AFTER blocks is laid out as two sub-columns, its blocks alternating between them in
@@ -637,6 +667,7 @@ function staggerColumns(nodes) {
       const [left, right] = a.lane === 0 ? [a, b] : [b, a];
       // The left block's outgoing lines pass the right block, and the right block's incoming lines pass the left one.
       let y = a.y + Math.max(right.h / 2 + portBand(left, 'out') / 2, left.h / 2 + portBand(right, 'in') / 2) + LANE_CLEAR;
+      if (!sharesInner(a, b)) y += GROUP_GAP; // groups (blocks feeding the same block) kept apart
       if (i >= 2) y = Math.max(y, col[i - 2].y + (col[i - 2].h + b.h) / 2 + LANE_CLEAR); // the block above in its own sub-column
       b.y = y;
     }
@@ -670,9 +701,10 @@ const changeRate = (n) => {
 function stackColumns(columns) {
   for (const col of columns) {
     if (!col) continue;
-    const total = col.reduce((s, n) => s + n.h, 0) + NODE_GAP * (col.length - 1);
+    let total = col.reduce((s, n) => s + n.h, 0);
+    for (let i = 1; i < col.length; i++) total += gapBetween(col[i - 1], col[i]);
     let top = -total / 2;
-    for (const n of col) { n.y = top + n.h / 2; top += n.h + NODE_GAP; }
+    col.forEach((n, i) => { if (i) top += gapBetween(col[i - 1], n); n.y = top + n.h / 2; top += n.h; });
   }
 }
 
@@ -732,7 +764,7 @@ function rankInversions(columns) {
 
 /** The three rules as one comparable score: any crossing outweighs any trigger rule, which outweighs any rank. */
 const orderCost = (columns, nodes, links) =>
-  countCrossings(links, nodes) * 1e8 + triggerViolations(links, nodes) * 1e4 + rankInversions(columns);
+  countCrossings(links, nodes) * 1e8 + triggerViolations(links, nodes) * 1e4 + clumpBreaks(columns) * 1e3 + rankInversions(columns);
 
 /** A candidate layout: orders columns by the rules above judged on straight lines, then gives each block its height. */
 function orderingLayout(nodes, links) {
@@ -798,7 +830,7 @@ function orderingLayout(nodes, links) {
         const ys = neighbors.get(n.key).map((k) => nodes.get(k)).filter((m) => m.col !== n.col).map((m) => m.y);
         if (ys.length) n.y = (n.y + ys.reduce((s, y) => s + y, 0) / ys.length) / 2;
       }
-      for (let i = 1; i < col.length; i++) col[i].y = Math.max(col[i].y, col[i - 1].y + (col[i - 1].h + col[i].h) / 2 + NODE_GAP);
+      for (let i = 1; i < col.length; i++) col[i].y = Math.max(col[i].y, col[i - 1].y + (col[i - 1].h + col[i].h) / 2 + gapBetween(col[i - 1], col[i]));
     }
   }
   if (orderCost(columns, nodes, links) > cost) for (const [n, y] of stacked) n.y = y;
@@ -818,7 +850,7 @@ function pullLayout(nodes, links) {
   const pack = (col) => {
     col.sort((a, b) => a.y - b.y);
     const want = col.map((n) => n.y);
-    for (let i = 1; i < col.length; i++) col[i].y = Math.max(col[i].y, col[i - 1].y + (col[i - 1].h + col[i].h) / 2 + NODE_GAP);
+    for (let i = 1; i < col.length; i++) col[i].y = Math.max(col[i].y, col[i - 1].y + (col[i - 1].h + col[i].h) / 2 + gapBetween(col[i - 1], col[i]));
     const drift = col.reduce((s, n, i) => s + n.y - want[i], 0) / col.length;
     for (const n of col) n.y -= drift;
   };
@@ -906,6 +938,7 @@ function arrangeColumns(nodes, links, center) {
   const started = performance.now();
   const budget = layoutBudget(nodes);
   for (const n of nodes.values()) n.rate = changeRate(n);
+  noteInner(nodes, links, center);
   const byColumn = () => {
     const columns = [];
     for (const n of nodes.values()) (columns[n.col] ??= []).push(n);
@@ -916,9 +949,10 @@ function arrangeColumns(nodes, links, center) {
     for (const n of nodes.values()) n.x = n.col * 100;
     orderPorts(nodes, links);
     const extents = routeCables(nodes, links);
-    return { crossings: routedCrossings(links), triggers: triggerViolations(links, nodes), rank: rankInversions(byColumn()), extents };
+    const columns = byColumn();
+    return { crossings: routedCrossings(links), triggers: triggerViolations(links, nodes), clumps: clumpBreaks(columns), rank: rankInversions(columns), extents };
   };
-  const better = (a, b) => a.crossings - b.crossings || a.triggers - b.triggers || a.rank - b.rank;
+  const better = (a, b) => a.crossings - b.crossings || a.triggers - b.triggers || a.clumps - b.clumps || a.rank - b.rank;
   const save = () => new Map([...nodes.values()].map((n) => [n, n.y]));
   const restore = (ys) => { for (const [n, y] of ys) n.y = y; };
 
@@ -937,7 +971,7 @@ function arrangeColumns(nodes, links, center) {
   // trigger only satisfies rule 2 once it is above every other input, however many slots that takes.
   const restack = (col) => {
     let top = Math.min(...col.map((n) => n.y - n.h / 2));
-    for (const n of col) { n.y = top + n.h / 2; top += n.h + NODE_GAP; }
+    col.forEach((n, i) => { if (i) top += gapBetween(col[i - 1], n); n.y = top + n.h / 2; top += n.h; });
   };
   for (let improved = true; improved && performance.now() - started < budget;) {
     improved = false;
@@ -963,7 +997,7 @@ function arrangeColumns(nodes, links, center) {
   staggerColumns(nodes); // the order is chosen on single columns; crowded ones then split into two
   alignColumns(nodes, links, center); // then each column moves level with the selection
   const final = evaluate();
-  S.layoutScore = { crossings: final.crossings, triggerViolations: final.triggers, rankInversions: final.rank, ms: Math.round(performance.now() - started) };
+  S.layoutScore = { crossings: final.crossings, triggerViolations: final.triggers, clumpBreaks: final.clumps, rankInversions: final.rank, ms: Math.round(performance.now() - started) };
   return final.extents;
 }
 
@@ -1115,7 +1149,9 @@ function planView(degree, { layout = true } = {}) {
   for (const key of visible) {
     const m = model.nodes.get(key);
     const n = S.nodes.get(m.id);
-    const node = { ...m, ins: [], outs: [] };
+    // dist: degrees from the nearest anchor (the selection or a pin), which decides line colors.
+    const dist = Math.min(...[degrees, ...pinFlows].map((f) => (f.has(key) ? Math.abs(f.get(key)) : Infinity)));
+    const node = { ...m, ins: [], outs: [], dist };
     if (m.type === 'junction') Object.assign(node, { w: 8, h: 12 });
     else if (m.type === 'start') Object.assign(node, { w: 120, h: 34 });
     else Object.assign(node, nodeSize(n));
@@ -1165,10 +1201,13 @@ const CLEARANCE = 9;      // how close a cable may pass a block
 const PALETTE_SIZE = 16;  // --hue-0..15, evenly around the color wheel
 const HUE_STRIDE = 5;      // consecutive cables step 5 of 16 around the wheel, so neighbors look different
 
-/** A block's line color: fixed per block, from its place in the program. */
-function toneOf(id) {
+/**
+ * A block's line colors, fixed per block from its place in the program: one for the lines leaving it, and the opposite
+ * side of the wheel for the lines entering it.
+ */
+function toneOf(id, entering = false) {
   if (S.toneIndex?.version !== S.graph.version) S.toneIndex = { version: S.graph.version, of: new Map([...S.nodes.keys()].map((k, i) => [k, i])) };
-  return `hue-${((S.toneIndex.of.get(id) ?? 0) * HUE_STRIDE) % PALETTE_SIZE}`;
+  return `hue-${((S.toneIndex.of.get(id) ?? 0) * HUE_STRIDE + (entering ? PALETTE_SIZE / 2 : 0)) % PALETTE_SIZE}`;
 }
 
 /**
@@ -1387,9 +1426,14 @@ function routeCables(nodes, links) {
     l.points = simplifyPolyline(pts);
   }
 
-  // Colors: one per block a line leaves from, the same in every view (every line out of NewBattle has NewBattle's
-  // color), from the whole spectrum: blocks in program order step HUE_STRIDE round the wheel, so neighbors differ.
-  for (const l of links) l.tone = toneOf(idOfKey(l.from));
+  // Colors: a line takes its color from whichever end is fewer degrees from the selection (or a pin): the lines leaving
+  // a block share its exit color, and the lines entering it share its entry color, so everything feeding Battle is
+  // Battle's entry color. On a tie, the block it leaves. Each block keeps its colors in every view; blocks in program
+  // order step HUE_STRIDE round the wheel, so neighbors differ.
+  for (const l of links) {
+    const a = nodes.get(l.from), b = nodes.get(l.to);
+    l.tone = (b.dist ?? Infinity) < (a.dist ?? Infinity) ? toneOf(idOfKey(l.to), true) : toneOf(idOfKey(l.from));
+  }
 
   const extents = returning.map((net) => ({ x: columns[net.s].x, y: net.trayY, w: 0, h: 0 }));
   if (channels.has(-1)) extents.push({ x: 0, y: middle, w: 0, h: 0 });

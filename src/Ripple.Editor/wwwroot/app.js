@@ -521,7 +521,7 @@ function programColumns(model) {
  * the selection writes, who reads that, what they write. Upstream (negative) only going backward: what the selection
  * reads, who writes that, what they read. Directions never mix, so siblings (another reader of something the
  * selection reads, another writer of something it writes) are not reached. A node reached both ways takes the
- * nearer side (downstream on a tie).
+ * nearer side (upstream on a tie: what reads and writes the selection sits left of it, the step that feeds it drawn).
  *
  * Every line counts as a step, reads included (D100): most reactions run every frame and get their data through reads,
  * so following only triggers and writes reached a few nodes and then nothing, and zooming out jumped straight to the
@@ -548,7 +548,7 @@ function controlFlowDegrees(model, center) {
   const down = walk(forward);
   const up = walk(backward);
   const degrees = new Map(down);
-  for (const [k, d] of up) if (!degrees.has(k) || d < degrees.get(k)) degrees.set(k, -d);
+  for (const [k, d] of up) if (k !== center && (!degrees.has(k) || d <= degrees.get(k))) degrees.set(k, -d);
   return Object.assign(degrees, { down, up });
 }
 

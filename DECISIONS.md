@@ -1174,3 +1174,6 @@ reads `BlackHole.Count`) shows it once, on the right, like any variable it both 
   unpin); holding the right button for INSERT_HOLD_MS (300 ms) opens the block's menu instead, without pinning, and
   releasing over an entry picks it. This matches the background, where a tap inserts and a hold opens the insert menu.
   Before, a right-click pinned a reaction but opened the menu on a variable.
+- **A tie goes upstream.** A block as many steps upstream of the selection as downstream (Clock reads Impacts and
+  writes it) now sits left of the selection, not right, so the step that feeds the selection (Clock assigning Impacts)
+  is drawn and the read back is the one left out.

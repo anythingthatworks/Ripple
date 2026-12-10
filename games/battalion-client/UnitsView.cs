@@ -198,7 +198,11 @@ public partial class UnitsView : Node3D
         // the server's frame (BodyClock), drawn BodyDelay frames behind it so the tick being drawn has nearly always come. Each
         // tick's slide (From → To) starts at the server frame it was placed in; before that, bodies finish the last tick's slide
         // (PrevFrom → From). Paused or stepping, bodies are exactly where the server's frame has them.
+        double clockBefore = _bodyClock;
         BodyClock(c, (float)delta);
+        // running live, shells and other flying things also move by that smooth clock (not by when messages come); a big
+        // catch-up moves them a quarter second at most
+        if (c.Running && clockBefore >= 0) _serverStep = (float)Math.Clamp((_bodyClock - clockBefore) * c.DeltaTime, 0, 0.25);
         bool newTick = _seenPlaced != _net.PlacedVersion;
         if (newTick)
         {

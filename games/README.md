@@ -93,7 +93,9 @@ the points worth holding, for ordering battalions where to attack and where to f
 fields, bridges, crossroads, the entry roads (supply), and hills (the highest ground within 300 m, at least 20 m above the
 ground 600 m around). Pathways join neighbouring points along the cheapest way across the ground (roads halve the effort,
 forest and climbs add to it, unbridged water stops it); a pathway that a third point lies on the way of is left out. In
-the client, the "Strategy layer" button (top right) or F2 draws it over the battlefield.
+the client, the "Strategy layer" button (top right) or F2 draws it over the battlefield: the pathways faintly, and over
+them each point's best way back to each side's supply along the pathways (`SupplyNext`; blue and red, arrows toward supply).
+In the overview (Tab), the mouse wheel zooms toward the cursor, dragging pans, and Home shows the whole battlefield again.
 
 The AI has no decision tick: units decide when something happens to them, in the frame it happens (every phase that raises
 triggers ends with `DecidePhase`). Each trigger runs its response chain (`Responses`), and the first node that makes a plan wins:

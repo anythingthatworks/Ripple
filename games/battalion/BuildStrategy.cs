@@ -7,6 +7,7 @@
 //  that a detour through a third point makes barely longer (DetourSlack) is left out: that point lies on the way.
 //  Effort is metres: a road halves it, forest makes it 1.6 times, every metre climbed costs ClimbCost and descended
 //  DescentCost; water without a bridge cannot be crossed.
+//  Supply: for each side, every point's best way back along the pathways to one of that side's supply roads (SupplyNext).
 StrategyMap BuildStrategy(HexMap m, float hm)
 {
     const float HillRadius = 300, HillRing = 600, HillProminence = 20, HillSpacing = 600, CrossSpacing = 300;
@@ -29,7 +30,7 @@ StrategyMap BuildStrategy(HexMap m, float hm)
             ObjKind.City => "town", ObjKind.Factory => "factory", ObjKind.Oil => "oil",
             ObjKind.Bridge => "bridge", ObjKind.Junction => "crossroads", _ => "supply",
         };
-        nodes.Add(new StratNode(nodes.Count, kind, o.Center, o.Tiles.Length, h[o.Center], 0, o.Id));
+        nodes.Add(new StratNode(nodes.Count, kind, o.Center, o.Tiles.Length, h[o.Center], 0, o.Id, o.Kind == ObjKind.Entry ? o.Home : -1));
         seeds.Add([.. o.Tiles]);
     }
 
@@ -147,5 +148,35 @@ StrategyMap BuildStrategy(HexMap m, float hm)
             string kind = road >= steps * 0.6f ? "road" : wood >= steps * 0.4f ? "forest" : "open";
             edges.Add(new StratEdge(a, b, kind, steps * hm, c, path));
         }
+
+    // the way back to supply: for each side, the cheapest way along the pathways from every point to one of its supply roads
+    int[][] next = new int[2][];
+    float[][] far = new float[2][];
+    for (int side = 0; side < 2; side++)
+    {
+        next[side] = new int[k];
+        far[side] = new float[k];
+        System.Collections.Generic.PriorityQueue<int, float> q = new System.Collections.Generic.PriorityQueue<int, float>();
+        for (int i = 0; i < k; i++)
+        {
+            next[side][i] = -1;
+            far[side][i] = nodes[i].Kind == "supply" && nodes[i].Side == side ? 0 : float.PositiveInfinity;
+            if (far[side][i] == 0) q.Enqueue(i, 0);
+        }
+        while (q.Count > 0)
+        {
+            q.TryDequeue(out int i, out float d);
+            if (d > far[side][i]) continue;
+            foreach (StratEdge e in edges)
+            {
+                if (e.A != i && e.B != i) continue;
+                int j = e.A == i ? e.B : e.A;
+                if (d + e.Cost < far[side][j]) { far[side][j] = d + e.Cost; next[side][j] = i; q.Enqueue(j, far[side][j]); }
+            }
+        }
+    }
+    for (int i = 0; i < k; i++)
+        nodes[i] = nodes[i] with { SupplyNext = [next[0][i], next[1][i]], SupplyCost = [Reached(far[0][i]), Reached(far[1][i])] };
+    float Reached(float c) => c < float.PositiveInfinity ? c : -1; // JSON has no infinity
     return new StrategyMap(nodes.ToImmutable(), edges.ToImmutable());
 }

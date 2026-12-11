@@ -60,6 +60,9 @@ public partial class Main : Node3D
     private RippleRuntime R => _logic.Runtime;
     private RInput _keys = RInput.Empty;
     private Vector2 _mouseDelta;
+    private bool _inOverview, _ovSet, _ovDrag;
+    private Vector3 _ovFocus;
+    private float _ovZoom = 1;
     private ImmutableArray<RayHit> _answers = ImmutableArray<RayHit>.Empty;
     private float _teleportAt = -99, _mountAt = -99, _craftAt = -99, _hitsAt = -99, _laserAt = -99, _tracersAt = -99;
     private HudView _hudView = new("", "", false, 0, "");
@@ -194,6 +197,7 @@ public partial class Main : Node3D
         if (e is InputEventKey f1 && f1.Pressed && !f1.Echo && f1.Keycode == Key.F1) { ToggleSpectator(); return; }
         if (e is InputEventKey f2 && f2.Pressed && !f2.Echo && f2.Keycode == Key.F2) { _strategy.Toggle(); return; }
         if (_spectator.Active) return; // the debug camera has the mouse and keys
+        if (OverviewInput(e)) return;
         if (e is InputEventMouseButton mb && mb.Pressed && Input.MouseMode != Input.MouseModeEnum.Captured && _bot == "")
         {
             Input.MouseMode = Input.MouseModeEnum.Captured;
@@ -261,6 +265,7 @@ public partial class Main : Node3D
                 _terrain.BuildTrees();
             }
             _ownerSeen = -1;
+            _ovSet = false; // the overview starts over on a new map
         }
         if (_terrain.Map == null) { _hud.Text = $"Battalion - {_net.Status}"; return; }
         if (_ownerSeen != _net.OwnerVersion) { _ownerSeen = _net.OwnerVersion; _terrain.UpdateOwners(_net.Owner); }
@@ -268,7 +273,7 @@ public partial class Main : Node3D
         if (veh != null) { _vehicle.UnitId = veh.Id; _vehicle.SetNet(veh); }
         _craft.SetNet(_net.Crafts.Values.FirstOrDefault());
 
-        _hud.Text = _hudView.Text + $"\nF3 hit boxes   F4 to the fight   F5/F6 battle slower/faster (now {_units.TimeScale:0.#}×)" + (_clock - _toastT < 3 ? "\n" + _toast : "");
+        _hud.Text = _hudView.Text + $"\nF2 strategy   F3 hit boxes   F4 to the fight   F5/F6 battle slower/faster (now {_units.TimeScale:0.#}×)" + (_inOverview ? "\nOverview: wheel zooms, drag pans, Home shows it all" : "") + (_clock - _toastT < 3 ? "\n" + _toast : "");
         _center.Text = _hudView.Center;
         _events.Text = _spectator.Active ? "" : _hudView.Events; // the debug camera has the bottom of the screen
         _cross.Text = _hudView.HitMark ? "x" : "+";
@@ -367,22 +372,69 @@ public partial class Main : Node3D
         _player.ResetPhysicsInterpolation();
     }
 
+    /// <summary>The overview camera: looking at _ovFocus from the south and above, _ovZoom of the way out to seeing the
+    /// whole battlefield (1).</summary>
+    private void PlaceOverview()
+    {
+        if (_terrain.Width <= 0) return;
+        Vector3 home = new Vector3(_terrain.Width / 2, 0, _terrain.Depth / 2 + Math.Max(_terrain.Width / 1.7f, _terrain.Depth) * 0.05f);
+        float reach = Math.Max(_terrain.Width / 1.7f, _terrain.Depth);
+        if (!_ovSet) { _ovFocus = home; _ovZoom = 1; _ovSet = true; }
+        _ovZoom = Math.Clamp(_ovZoom, 0.03f, 1.6f);
+        _ovFocus = new Vector3(Math.Clamp(_ovFocus.X, 0, _terrain.Width), 0, Math.Clamp(_ovFocus.Z, 0, _terrain.Depth));
+        _overview.GlobalPosition = _ovFocus + new Vector3(0, reach * 0.95f, reach * 0.5f) * _ovZoom;
+        _overview.LookAt(_ovFocus, Vector3.Up);
+    }
+
+    /// <summary>Where the ray through a point of the screen meets the ground (as if flat, at sea level).</summary>
+    private Vector3 OverviewGround(Vector2 screen)
+    {
+        Vector3 o = _overview.ProjectRayOrigin(screen), d = _overview.ProjectRayNormal(screen);
+        return d.Y < -1e-4f ? o + d * (-o.Y / d.Y) : _ovFocus;
+    }
+
+    /// <summary>In the overview: the wheel zooms toward the cursor, dragging with any button pans, Home shows it all.</summary>
+    private bool OverviewInput(InputEvent e)
+    {
+        if (!_inOverview || _spectator.Active) return false;
+        if (e is InputEventKey h && h.Pressed && !h.Echo && h.Keycode == Key.Home) { _ovSet = false; PlaceOverview(); return true; }
+        if (e is InputEventMouseButton b)
+        {
+            if (b.Pressed && (b.ButtonIndex == MouseButton.WheelUp || b.ButtonIndex == MouseButton.WheelDown))
+            {
+                Vector3 before = OverviewGround(b.Position);
+                _ovZoom *= b.ButtonIndex == MouseButton.WheelUp ? 0.85f : 1 / 0.85f;
+                PlaceOverview();
+                _ovFocus += before - OverviewGround(b.Position); // the ground under the cursor stays under it
+                PlaceOverview();
+                return true;
+            }
+            if (b.ButtonIndex is MouseButton.Left or MouseButton.Right or MouseButton.Middle) { _ovDrag = b.Pressed; return true; }
+        }
+        if (e is InputEventMouseMotion mm && _ovDrag)
+        {
+            _ovFocus += OverviewGround(mm.Position - mm.Relative) - OverviewGround(mm.Position);
+            PlaceOverview();
+            return true;
+        }
+        return false;
+    }
+
     private void UpdateCameras()
     {
         if (_spectator.Active) { _units.Overview = false; _env.FogEnabled = true; return; }
         string mode = _forceOverview || _player == null ? "overview" : _camera.Mode;
         if (mode == "overview")
         {
-            // the whole battlefield, seen from above its south edge, without haze
-            Vector3 c = new Vector3(_terrain.Width / 2, 0, _terrain.Depth / 2);
-            float reach = Math.Max(_terrain.Width / 1.7f, _terrain.Depth);
-            _overview.GlobalPosition = c + new Vector3(0, reach * 0.95f, reach * 0.55f);
-            _overview.LookAt(c + new Vector3(0, 0, reach * 0.05f), Vector3.Up);
+            // the whole battlefield, seen from above its south edge, without haze; the wheel zooms, dragging pans, Home resets
+            _inOverview = true;
+            PlaceOverview();
             _overview.Current = true;
             _env.FogEnabled = false;
             _units.Overview = true;
             return;
         }
+        _inOverview = false;
         _env.FogEnabled = true;
         _units.Overview = false;
         _player.Camera.Fov = _camera.PlayerFov;

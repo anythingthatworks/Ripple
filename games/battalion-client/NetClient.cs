@@ -102,6 +102,10 @@ public sealed class MapView
 public sealed class StrategyNodeView
 {
     public int Id, Tile, Size;
+    public int Side = -1;
+    /// <summary>Per side: the next point on the best way back to that side's supply (-1 at its supply, or none), and the effort of the whole way (-1: none).</summary>
+    public int[] SupplyNext = [];
+    public float[] SupplyCost = [];
     public string Kind = "";
     public float Height, Prominence;
 }
@@ -287,7 +291,8 @@ public sealed class NetClient : INetEventListener
         {
             StrategyNodes = Arr(st, "Nodes", x => new StrategyNodeView
             {
-                Id = I(x, "Id"), Kind = S(x, "Kind"), Tile = I(x, "Tile"), Size = I(x, "Size"), Height = F(x, "Height"), Prominence = F(x, "Prominence"),
+                Id = I(x, "Id"), Kind = S(x, "Kind"), Tile = I(x, "Tile"), Size = I(x, "Size"), Height = F(x, "Height"), Prominence = F(x, "Prominence"), Side = x.TryGetProperty("Side", out JsonElement sd) ? sd.GetInt32() : -1,
+                SupplyNext = Arr(x, "SupplyNext", p => p.GetInt32()), SupplyCost = Arr(x, "SupplyCost", p => p.GetSingle()),
             });
             StrategyEdges = Arr(st, "Edges", x => new StrategyEdgeView
             {

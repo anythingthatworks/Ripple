@@ -7,16 +7,15 @@ namespace Battalion;
 
 /// <summary>
 /// The strategy layer (the server's NetStrategy) drawn over the battlefield: every point worth holding (towns, factories, oil,
-/// bridges, crossroads, supply roads, hills) as a ring with its name, and every pathway between two points draped over the
-/// ground, coloured by what it runs on (road, open ground, forest). Lines keep the same width on screen however far away
+/// bridges, crossroads, supply roads, hills) as a ring with its name, every pathway between two points draped faintly over
+/// the ground, and over it each point's best way back to each side's supply (blue and red, arrows toward supply). Lines keep the same width on screen however far away
 /// they are, and show through hills. A button (top right) and F2 show and hide it; a key sits under the button.
 /// </summary>
 public partial class StrategyOverlay : Node3D
 {
-    private static readonly Color RoadCol = new(1f, 0.82f, 0.42f, 0.95f);
-    private static readonly Color OpenCol = new(0.88f, 0.9f, 0.95f, 0.8f);
-    private static readonly Color ForestCol = new(0.45f, 0.85f, 0.45f, 0.9f);
-    private static readonly Color[] SideCol = [new(0.36f, 0.55f, 0.94f), new(0.88f, 0.38f, 0.35f)];
+    private static readonly Color LatticeCol = new(0.92f, 0.94f, 0.98f, 0.3f);
+    private const float RouteGap = 7; // metres beside the pathway a supply route runs
+    private static readonly Color[] SideCol = [new(0.15f, 0.4f, 1f), new(1f, 0.18f, 0.12f)];
 
     private sealed class Point
     {
@@ -29,6 +28,7 @@ public partial class StrategyOverlay : Node3D
     private ImmediateMesh _mesh;
     private readonly List<Label3D> _labels = new();
     private readonly List<(Vector3[] Line, Color Col, float Px)> _paths = new();
+    private readonly List<(Vector3 Tip, Vector3 Dir, Color Col)> _arrows = new();
     private readonly List<Point> _points = new();
     private int _builtVersion = -1, _builtMap = -1;
     private NetClient _net;
@@ -100,6 +100,14 @@ public partial class StrategyOverlay : Node3D
         for (int i = 0; i < 3; i++) { _mesh.SurfaceSetColor(Colors.Transparent); _mesh.SurfaceAddVertex(Vector3.Zero); } // never an empty surface
         foreach ((Vector3[] line, Color col, float px) in _paths)
             for (int i = 1; i < line.Length; i++) Line(cam, line[i - 1], line[i], col, px);
+        foreach ((Vector3 tip, Vector3 dir, Color col) in _arrows)
+        {
+            float s = PixelMetres(cam, tip) * 16; // arrowheads 16 pixels long wherever they are
+            Vector3 across = new Vector3(-dir.Z, 0, dir.X);
+            Vector3 t = tip + dir * s * 0.5f;
+            Line(cam, t - dir * s + across * s * 0.6f, t, col, 4.5f);
+            Line(cam, t - dir * s - across * s * 0.6f, t, col, 4.5f);
+        }
         foreach (Point p in _points)
         {
             Ring(cam, p.At, p.Radius, p.Col, 4);
@@ -114,10 +122,13 @@ public partial class StrategyOverlay : Node3D
         _builtVersion = _net.StrategyVersion;
         _builtMap = _net.MapVersion;
         _paths.Clear();
+        _arrows.Clear();
         _points.Clear();
         MapView m = _net.Map;
         int n = m.W * m.H;
         Vector3 Ground(Vector3 p, float up) => new(p.X, _terrain.HeightAt(p.X, p.Z) + up, p.Z);
+        // every pathway draped over the ground, from its A end to its B end
+        Dictionary<(int, int), Vector3[]> drape = new();
         foreach (StrategyEdgeView e in _net.StrategyEdges)
         {
             List<Vector3> pts = new();
@@ -134,15 +145,31 @@ public partial class StrategyOverlay : Node3D
                 pts.Add(Ground(c, 3));
             }
             if (pts.Count < 2) continue;
-            (Color col, float px) = e.Kind switch { "road" => (RoadCol, 5f), "forest" => (ForestCol, 3.5f), _ => (OpenCol, 3f) };
-            _paths.Add((pts.ToArray(), col, px));
+            drape[(e.A, e.B)] = pts.ToArray();
+            _paths.Add((pts.ToArray(), LatticeCol, 2f)); // the whole lattice, faint
         }
-        int half = m.Entries.Length / 2;
+        // each point's best way back to each side's supply: the pathway to its next point, in the side's colour, beside
+        // the pathway (blue on its left, red on its right, going from A to B), with an arrowhead toward supply
+        foreach (StrategyNodeView p in _net.StrategyNodes)
+            for (int side = 0; side < 2 && side < p.SupplyNext.Length; side++)
+            {
+                int to = p.SupplyNext[side];
+                bool forward = drape.TryGetValue((p.Id, to), out Vector3[] line);
+                if (!forward && !drape.TryGetValue((to, p.Id), out line)) continue;
+                Vector3[] route = Beside(line, side == 0 ? -RouteGap : RouteGap);
+                if (!forward) Array.Reverse(route);
+                _paths.Add((route, SideCol[side], 4.5f));
+                int mid = route.Length / 2;
+                Vector3 dir = (route[Math.Min(route.Length - 1, mid + 1)] - route[Math.Max(0, mid - 1)]) with { Y = 0 };
+                if (dir.LengthSquared() < 1e-4f) continue;
+                dir = dir.Normalized();
+                _arrows.Add((route[mid], dir, SideCol[side]));
+            }
         foreach (StrategyNodeView p in _net.StrategyNodes)
         {
             if (p.Tile < 0 || p.Tile >= n) continue;
             float hexR = m.HexMeters * 0.55f;
-            int side = Array.IndexOf(m.Entries, p.Tile) is int ei && ei >= 0 ? (ei < half ? 0 : 1) : -1;
+            int side = p.Side;
             (Color col, string text, float r) = p.Kind switch
             {
                 "town" => (new Color(1f, 0.6f, 0.25f), "TOWN", hexR * MathF.Sqrt(p.Size) * 1.1f),
@@ -182,8 +209,27 @@ public partial class StrategyOverlay : Node3D
         _keyText.Text = $"STRATEGY LAYER   {_net.StrategyNodes.Length} points, {_net.StrategyEdges.Length} pathways\n" +
             $"towns {K("town")}   factories {K("factory")}   oil {K("oil")}   bridges {K("bridge")}\n" +
             $"crossroads {K("crossroads")}   supply roads {K("supply")}   hills {K("hill")}\n" +
-            "pathways:  yellow road   white open ground   green forest";
+            "faint lines: every pathway between neighbouring points\n" +
+            "blue / red: each point's best way back to that side's supply,\n" +
+            "    arrows pointing toward supply";
     }
+
+    /// <summary>The line moved sideways by d metres (positive: to the right going along it).</summary>
+    private static Vector3[] Beside(Vector3[] line, float d)
+    {
+        Vector3[] r = new Vector3[line.Length];
+        for (int i = 0; i < line.Length; i++)
+        {
+            Vector3 dir = (line[Math.Min(line.Length - 1, i + 1)] - line[Math.Max(0, i - 1)]) with { Y = 0 };
+            Vector3 right = dir.LengthSquared() < 1e-6f ? Vector3.Zero : new Vector3(-dir.Z, 0, dir.X).Normalized();
+            r[i] = line[i] + right * d;
+        }
+        return r;
+    }
+
+    /// <summary>How many metres one pixel of the screen covers at p.</summary>
+    private float PixelMetres(Camera3D cam, Vector3 p) =>
+        Mathf.Tan(Mathf.DegToRad(cam.Fov) / 2) * 2 / Math.Max(1, GetViewport().GetVisibleRect().Size.Y) * p.DistanceTo(cam.GlobalPosition);
 
     /// <summary>A flat ribbon from a to b facing the camera, about px pixels wide wherever it is.</summary>
     private void Line(Camera3D cam, Vector3 a, Vector3 b, Color c, float px)

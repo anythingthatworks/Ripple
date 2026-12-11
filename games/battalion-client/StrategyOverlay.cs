@@ -222,12 +222,12 @@ public partial class StrategyOverlay : Node3D
         for (int i = _points.Count; i < _labels.Count; i++) _labels[i].Visible = false;
         Dictionary<string, int> kinds = _net.StrategyNodes.GroupBy(p => p.Kind).ToDictionary(g => g.Key, g => g.Count());
         int K(string k) => kinds.TryGetValue(k, out int c) ? c : 0;
-        _keyText.Text = $"STRATEGY LAYER   {_net.StrategyNodes.Count(p => p.Tier == 1)} points, {K("fire")} fire positions, {K("staging")} staging positions\n" +
+        _keyText.Text = $"STRATEGY LAYER   {_net.StrategyNodes.Count(p => p.Tier == 1)} points, {K("fire")} fire positions{(K("staging") > 0 ? $", {K("staging")} staging positions" : "")}\n" +
             $"1st: towns {K("town")}   factories {K("factory")}   oil {K("oil")}   bridges {K("bridge")}   crossroads {K("crossroads")}\n" +
             "2nd (yellow, height above the point): positions to shoot at a point from\n" +
-            "3rd (grey): positions to attack a 2nd-order position from\n" +
+            (K("staging") > 0 ? "3rd (grey): positions to attack a 2nd-order position from\n" : "") +
             "cyan / orange: attacks flowing inward, out of sight where they can be;\n" +
-            "    dotted 3rd to 2nd, dashed 2nd to 1st\n" +
+            (K("staging") > 0 ? "    dotted 3rd to 2nd, dashed 2nd to 1st\n" : "    dashed 2nd to 1st\n") +
             "white: the starting front (which side's supply is easier to reach)\n" +
             "blue / red: each point's cheapest truck route back to its side's supply\n" +
             "    (arrows toward supply); inner ring: the side a point starts on";

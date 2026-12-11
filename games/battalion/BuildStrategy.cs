@@ -5,7 +5,7 @@
 //  it that see it (line of sight over ground and forest canopy), scored for height above it, a forest edge to shoot out
 //  of (forest less), and nearness (the best two always, more only if they score MinScore); none closer than Spacing to
 //  another position.
-//  3rd order: for each 2nd-order position, up to StagePerPoint positions to attack it from, picked the same way, StageNear
+//  3rd order (off for now: StagePerPoint 0): for each 2nd-order position, up to StagePerPoint positions to attack it from, picked the same way, StageNear
 //  to StageFar from it and farther out from its 1st-order point than it is.
 //  Attacks (Attacks) flow inward: from each 3rd-order position to its 2nd-order one, and from each 2nd-order position to
 //  its 1st-order point, each the approach that keeps most out of sight of where it goes (behind ground, in forest, on
@@ -17,8 +17,8 @@
 StrategyMap BuildStrategy(HexMap m, float hm)
 {
     const float CrossSpacing = 300, Spacing = 200, Canopy = 12;
-    const float FireNear = 150, FireFar = 800, StageNear = 150, StageFar = 600;
-    const int FirePerPoint = 4, StagePerPoint = 2;
+    const float FireNear = 150, FireFar = 2000, StageNear = 150, StageFar = 600;
+    const int FirePerPoint = 4, StagePerPoint = 0; // no 3rd order for now
     const float MinScore = 5;
     const float ClimbCost = 8, DescentCost = 2;
     const float TruckRoad = 0.4f, TruckOff = 1.6f; // Config.RoadMult and LogOffroadMult
@@ -83,7 +83,7 @@ StrategyMap BuildStrategy(HexMap m, float hm)
             float above = h[x] - h[tt];
             bool edge = m.Forest[x] && m.Nb[x].Any(y => !m.Forest[y] && !Water(y));
             string cover = edge ? "forest edge" : above >= 10 ? "high ground" : m.Forest[x] ? "forest" : "open";
-            float score = Math.Clamp(above, -20, 40) + (edge ? 30 : m.Forest[x] ? 12 : 0) - d / 50;
+            float score = Math.Clamp(above, -20, 40) + (edge ? 30 : m.Forest[x] ? 12 : 0) - d / 200;
             found.Add((x, score, above, cover));
         }
         int added = 0;
@@ -99,7 +99,7 @@ StrategyMap BuildStrategy(HexMap m, float hm)
     for (int i = 0; i < firstEnd; i++)
         if (nodes[i].Tier == 1) Positions(i, 2, FirePerPoint, FireNear, FireFar, _ => true);
     int secondEnd = nodes.Count;
-    for (int i = firstEnd; i < secondEnd; i++)
+    for (int i = firstEnd; i < secondEnd && StagePerPoint > 0; i++)
     {
         int home = nodes[nodes[i].Target].Tile, from = Hdist(m, home, nodes[i].Tile);
         Positions(i, 3, StagePerPoint, StageNear, StageFar, x => Hdist(m, home, x) > from + 1); // farther out than i

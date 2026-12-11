@@ -91,9 +91,10 @@ The battle clock runs, the opening battalions deploy, and players can still move
 The strategy layer (`Strategy`, built once per map by `BuildStrategy`, sent to clients as `NetStrategy`) is for ordering
 battalions where to attack and where to fall back to. Its points come in three orders:
 1. the points worth fighting over: towns, factories and oil fields, bridges, and crossroads;
-2. for each of those, up to 4 positions to shoot at it from: hexes 150 to 800 m away that see it (line of sight over ground
+2. for each of those, up to 4 positions to shoot at it from: hexes 150 m to 2 km away that see it (line of sight over ground
    and forest canopy), scored for height above it, a forest edge to shoot out of, and nearness;
-3. for each of those, up to 2 positions to attack it from, picked the same way, 150 to 600 m from it and farther out.
+3. (off for now) for each of those, up to 2 positions to attack it from, picked the same way, 150 to 600 m from it and
+   farther out.
 
 Attacks (`Attacks`) flow inward, 3rd order to 2nd to 1st, each the approach that keeps most out of sight of where it goes
 (sight within 1 km costing most and none beyond 2 km, less in forest and on higher ground). The starting front (`Front`)

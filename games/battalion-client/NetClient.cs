@@ -112,10 +112,11 @@ public sealed class StrategyNodeView
     public float Height, Prominence;
 }
 
-/// <summary>The best approach for Side to attack point To from point From: hexes from From to To, out of To's sight where it can be.</summary>
+/// <summary>The best approach for Side to move from point From to its neighbour To (Kind "attack" across the front, else "defend"): hexes from From to To, out of To's sight where it can be.</summary>
 public sealed class StrategyAttackView
 {
     public int From, To, Side;
+    public string Kind = "";
     public float Cost, Exposed;
     public int[] Path = [];
 }
@@ -314,7 +315,7 @@ public sealed class NetClient : INetEventListener
             StrategyFront = Arr(st, "Front", p => p.GetInt32());
             StrategyAttacks = Arr(st, "Attacks", x => new StrategyAttackView
             {
-                From = I(x, "From"), To = I(x, "To"), Side = I(x, "Side"), Cost = F(x, "Cost"), Exposed = F(x, "Exposed"), Path = Arr(x, "Path", p => p.GetInt32()),
+                From = I(x, "From"), To = I(x, "To"), Side = I(x, "Side"), Kind = S(x, "Kind"), Cost = F(x, "Cost"), Exposed = F(x, "Exposed"), Path = Arr(x, "Path", p => p.GetInt32()),
             });
             StrategyVersion++;
         }

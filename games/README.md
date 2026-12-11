@@ -96,8 +96,9 @@ forest and climbs add to it, unbridged water stops it); a pathway that a third p
 the client, the "Strategy layer" button (top right) or F2 draws it over the battlefield: the starting front
 (`Front`, white): the border between ground nearer blue's supply and ground nearer red's, by truck effort (roads 0.4,
 off-road 1.6, forest slower, climbs costly); and each point's cheapest truck route over the ground back to the supply of
-the side it starts on (`SupplyPath`, `Lean`; arrows toward supply). Across the front, every pathway gets an attack
-each way (`Attacks`, dashed): the approach to the point that keeps most out of its sight, judged by line of sight from
+the side it starts on (`SupplyPath`, `Lean`; arrows toward supply). Every pathway between neighbouring points gets a
+move each way (`Attacks`; dashed where it attacks across the front, dotted where it moves up to defend): the approach
+to the point that keeps most out of its sight, judged by line of sight from
 the point over ground and forest canopy, sight within 1 km costing most and none beyond 2 km, less in forest and on
 higher ground.
 In the overview (Tab), the mouse wheel zooms toward the cursor, dragging pans, and Home shows the whole battlefield again.

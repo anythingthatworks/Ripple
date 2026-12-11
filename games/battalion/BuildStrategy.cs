@@ -9,7 +9,7 @@
 //  DescentCost; water without a bridge cannot be crossed.
 //  Supply: for each side, every point's cheapest truck route over the ground back to one of that side's supply roads
 //  (SupplyPath), the starting front (Front): the borders between ground nearer one side's supply and the other's, and
-//  the attacks (Attacks): for each pathway across the front, both ways, the approach that keeps most out of the defender's
+//  the attacks and defences (Attacks): for each pathway, both ways, the approach that keeps most out of the defender's
 //  sight (behind ground, in forest, on higher ground).
 StrategyMap BuildStrategy(HexMap m, float hm)
 {
@@ -199,7 +199,8 @@ StrategyMap BuildStrategy(HexMap m, float hm)
         nodes[i] = nodes[i] with { SupplyPath = [Route(0, t), Route(1, t)], SupplyCost = [Reached(far[0][t]), Reached(far[1][t])], Lean = lean };
     }
 
-    // attacks: for every pathway across the front, both ways, the approach that stays out of the defender's sight. A hex is
+    // attacks and defences: for every pathway, both ways, the approach that stays out of sight of the point it goes to (an
+    // attack where the two points start on different sides of the front, else a move to defend). A hex is
     // in sight of the defended point when the line from its eye (2 m up) to the point clears the ground and forest canopy
     // between; being in sight costs more the nearer it is (fully within AttackNear, nothing beyond AttackFar), less in
     // forest (concealed) and on ground higher than the point.
@@ -229,7 +230,7 @@ StrategyMap BuildStrategy(HexMap m, float hm)
         foreach (StratEdge e in edges)
         {
             int other = e.A == target ? e.B : e.B == target ? e.A : -1;
-            if (other >= 0 && nodes[other].Lean >= 0 && nodes[target].Lean >= 0 && nodes[other].Lean != nodes[target].Lean) from.Add(other);
+            if (other >= 0) from.Add(other);
         }
         if (from.Count == 0) continue;
         float[] expose = new float[n]; // how much being in this hex shows to the target, 0..1, weighted by nearness
@@ -266,7 +267,7 @@ StrategyMap BuildStrategy(HexMap m, float hm)
             ImmutableArray<int>.Builder path = ImmutableArray.CreateBuilder<int>();
             float exposed = 0;
             for (int x = ft; x >= 0; x = toward[x]) { path.Add(x); if (expose[x] >= 0.5f) exposed += hm; }
-            attacks.Add(new StratAttack(f, target, nodes[f].Lean, cost[ft], exposed, path.ToImmutable()));
+            attacks.Add(new StratAttack(f, target, nodes[f].Lean, nodes[f].Lean != nodes[target].Lean ? "attack" : "defend", cost[ft], exposed, path.ToImmutable()));
         }
     }
 

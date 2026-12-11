@@ -7,7 +7,7 @@ namespace Battalion;
 
 /// <summary>
 /// The strategy layer (the server's NetStrategy) drawn over the battlefield: every point worth holding (towns, factories, oil,
-/// bridges, crossroads, supply roads, hills) as a ring with its name, the best approaches to attack across the front (dashed), the starting front (white: where blue's supply and red's are equally easy to reach), and each point's cheapest truck route back to its side's supply (arrows toward supply). Lines keep the same width on screen however far away
+/// bridges, crossroads, supply roads, hills) as a ring with its name, the best way from each point to each neighbour (attacks across the front dashed, moves to defend dotted), the starting front (white: where blue's supply and red's are equally easy to reach), and each point's cheapest truck route back to its side's supply (arrows toward supply). Lines keep the same width on screen however far away
 /// they are, and show through hills. A button (top right) and F2 show and hide it; a key sits under the button.
 /// </summary>
 public partial class StrategyOverlay : Node3D
@@ -128,18 +128,20 @@ public partial class StrategyOverlay : Node3D
         MapView m = _net.Map;
         int n = m.W * m.H;
         Vector3 Ground(Vector3 p, float up) => new(p.X, _terrain.HeightAt(p.X, p.Z) + up, p.Z);
-        // the attacks across the front: each the approach that keeps most out of the defender's sight, dashed in the
-        // attacker's colour, with an arrowhead short of the point attacked
+        // every move from a point to its neighbour (attacks across the front dashed, moves to defend dotted): each the
+        // approach that keeps most out of sight of the point it goes to, in the mover's colour, with an arrowhead short of it
         foreach (StrategyAttackView at in _net.StrategyAttacks)
         {
             if (at.Side < 0 || at.Side > 1) continue;
-            Color col = AttackCol[at.Side];
+            bool attack = at.Kind == "attack";
+            Color col = attack ? AttackCol[at.Side] : AttackCol[at.Side] with { A = 0.7f };
+            (float from, float to, float px) = attack ? (0.1f, 0.6f, 3.5f) : (0.3f, 0.5f, 2.5f); // attacks dashed, defences dotted
             for (int i = 1; i < at.Path.Length; i++)
             {
                 int a = at.Path[i - 1], b = at.Path[i];
                 if (a < 0 || a >= n || b < 0 || b >= n) continue;
                 Vector3 ca = _terrain.HexCenter(a), cb = _terrain.HexCenter(b);
-                _paths.Add(([Ground(ca.Lerp(cb, 0.1f), 5), Ground(ca.Lerp(cb, 0.35f), 5), Ground(ca.Lerp(cb, 0.6f), 5)], col, 3.5f)); // a dash a hex
+                _paths.Add(([Ground(ca.Lerp(cb, from), 5), Ground(ca.Lerp(cb, (from + to) / 2), 5), Ground(ca.Lerp(cb, to), 5)], col, px)); // a dash a hex
                 if (i == Math.Max(1, at.Path.Length - 3)) _arrows.Add((Ground(ca.Lerp(cb, 0.5f), 5), (cb - ca).Normalized(), col));
             }
         }
@@ -214,14 +216,15 @@ public partial class StrategyOverlay : Node3D
         for (int i = _points.Count; i < _labels.Count; i++) _labels[i].Visible = false;
         Dictionary<string, int> kinds = _net.StrategyNodes.GroupBy(p => p.Kind).ToDictionary(g => g.Key, g => g.Count());
         int K(string k) => kinds.TryGetValue(k, out int c) ? c : 0;
-        _keyText.Text = $"STRATEGY LAYER   {_net.StrategyNodes.Length} points, {_net.StrategyAttacks.Length} attacks\n" +
+        _keyText.Text = $"STRATEGY LAYER   {_net.StrategyNodes.Length} points, {_net.StrategyAttacks.Count(a => a.Kind == "attack")} attacks, {_net.StrategyAttacks.Count(a => a.Kind != "attack")} defences\n" +
             $"towns {K("town")}   factories {K("factory")}   oil {K("oil")}   bridges {K("bridge")}\n" +
             $"crossroads {K("crossroads")}   supply roads {K("supply")}   hills {K("hill")}\n" +
             "white: the starting front (which side's supply is easier to reach)\n" +
             "blue / red: each point's cheapest truck route back to its side's supply\n" +
             "    (arrows toward supply); inner ring: the side a point starts on\n" +
-            "dashed cyan / orange: the best approach to attack each point across the front,\n" +
-            "    keeping out of its sight (behind ground, in forest, on high ground)";
+            "cyan / orange: the best way from each point to each neighbour, out of\n" +
+            "    its sight (behind ground, in forest, on high ground); dashed: attack\n" +
+            "    across the front, dotted: move up to defend";
     }
 
     /// <summary>How many metres one pixel of the screen covers at p.</summary>

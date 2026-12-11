@@ -93,10 +93,13 @@ the points worth holding, for ordering battalions where to attack and where to f
 fields, bridges, crossroads, the entry roads (supply), and hills (the highest ground within 300 m, at least 20 m above the
 ground 600 m around). Pathways join neighbouring points along the cheapest way across the ground (roads halve the effort,
 forest and climbs add to it, unbridged water stops it); a pathway that a third point lies on the way of is left out. In
-the client, the "Strategy layer" button (top right) or F2 draws it over the battlefield: the pathways faintly; the starting front
+the client, the "Strategy layer" button (top right) or F2 draws it over the battlefield: the starting front
 (`Front`, white): the border between ground nearer blue's supply and ground nearer red's, by truck effort (roads 0.4,
 off-road 1.6, forest slower, climbs costly); and each point's cheapest truck route over the ground back to the supply of
-the side it starts on (`SupplyPath`, `Lean`; arrows toward supply).
+the side it starts on (`SupplyPath`, `Lean`; arrows toward supply). Across the front, every pathway gets an attack
+each way (`Attacks`, dashed): the approach to the point that keeps most out of its sight, judged by line of sight from
+the point over ground and forest canopy, sight within 1 km costing most and none beyond 2 km, less in forest and on
+higher ground.
 In the overview (Tab), the mouse wheel zooms toward the cursor, dragging pans, and Home shows the whole battlefield again.
 
 The AI has no decision tick: units decide when something happens to them, in the frame it happens (every phase that raises

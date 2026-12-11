@@ -8,15 +8,18 @@
 //  Effort is metres: a road halves it, forest makes it 1.6 times, every metre climbed costs ClimbCost and descended
 //  DescentCost; water without a bridge cannot be crossed.
 //  Supply: for each side, every point's cheapest truck route over the ground back to one of that side's supply roads
-//  (SupplyPath), and the starting front (Front): the borders between ground nearer one side's supply and the other's.
+//  (SupplyPath), the starting front (Front): the borders between ground nearer one side's supply and the other's, and
+//  the attacks (Attacks): for each pathway across the front, both ways, the approach that keeps most out of the defender's
+//  sight (behind ground, in forest, on higher ground).
 StrategyMap BuildStrategy(HexMap m, float hm)
 {
     const float HillRadius = 300, HillRing = 600, HillProminence = 20, HillSpacing = 600, CrossSpacing = 300;
     const int MaxHills = 24;
     const float ClimbCost = 8, DescentCost = 2, DetourSlack = 1.12f;
     const float TruckRoad = 0.4f, TruckOff = 1.6f; // Config.RoadMult and LogOffroadMult
+    const float AttackNear = 1000, AttackFar = 2000, ExposeCost = 6, Canopy = 12;
     int n = m.N;
-    if (n == 0) return new StrategyMap(ImmutableArray<StratNode>.Empty, ImmutableArray<StratEdge>.Empty, ImmutableArray<int>.Empty);
+    if (n == 0) return new StrategyMap(ImmutableArray<StratNode>.Empty, ImmutableArray<StratEdge>.Empty, ImmutableArray<int>.Empty, ImmutableArray<StratAttack>.Empty);
     float[] h = new float[n];
     for (int t = 0; t < n; t++) h[t] = HexHeight(m, hm, t);
     bool Water(int t) => m.Lake[t] || (m.River[t] && !m.Bridge[t]);
@@ -196,6 +199,77 @@ StrategyMap BuildStrategy(HexMap m, float hm)
         nodes[i] = nodes[i] with { SupplyPath = [Route(0, t), Route(1, t)], SupplyCost = [Reached(far[0][t]), Reached(far[1][t])], Lean = lean };
     }
 
+    // attacks: for every pathway across the front, both ways, the approach that stays out of the defender's sight. A hex is
+    // in sight of the defended point when the line from its eye (2 m up) to the point clears the ground and forest canopy
+    // between; being in sight costs more the nearer it is (fully within AttackNear, nothing beyond AttackFar), less in
+    // forest (concealed) and on ground higher than the point.
+    int farHex = (int)MathF.Ceiling(AttackFar / hm);
+    bool InSight(int target, int x)
+    {
+        int steps = Hdist(m, target, x) * 2;
+        if (steps <= 2) return true;
+        Vector2 a = HexCenter(m, hm, target), b = HexCenter(m, hm, x);
+        float ea = h[target] + 2, eb = h[x] + 2;
+        for (int s = 1; s < steps; s++)
+        {
+            float f = s / (float)steps;
+            Vector2 p = Vector2.Lerp(a, b, f);
+            int at = HexAt(m, hm, p.X, p.Y);
+            if (at == target || at == x) continue;
+            float top = h[at] + (m.Forest[at] ? Canopy : 0);
+            if (top > ea + (eb - ea) * f) return false;
+        }
+        return true;
+    }
+    ImmutableArray<StratAttack>.Builder attacks = ImmutableArray.CreateBuilder<StratAttack>();
+    for (int target = 0; target < k; target++)
+    {
+        int tt = nodes[target].Tile;
+        System.Collections.Generic.List<int> from = new System.Collections.Generic.List<int>();
+        foreach (StratEdge e in edges)
+        {
+            int other = e.A == target ? e.B : e.B == target ? e.A : -1;
+            if (other >= 0 && nodes[other].Lean >= 0 && nodes[target].Lean >= 0 && nodes[other].Lean != nodes[target].Lean) from.Add(other);
+        }
+        if (from.Count == 0) continue;
+        float[] expose = new float[n]; // how much being in this hex shows to the target, 0..1, weighted by nearness
+        foreach (int x in InRadius(m, tt, farHex))
+        {
+            float d = Hdist(m, tt, x) * hm;
+            float near = d <= AttackNear ? 1 : Math.Max(0, (AttackFar - d) / (AttackFar - AttackNear));
+            if (near <= 0 || !InSight(tt, x)) continue;
+            expose[x] = near * (m.Forest[x] ? 0.15f : 1) * (h[x] > h[tt] + 5 ? 0.6f : 1);
+        }
+        // from the target outward: dist[x] is the cost of the way from x to the target (walking x -> toward the target)
+        float[] cost = new float[n];
+        int[] toward = new int[n];
+        for (int t = 0; t < n; t++) { cost[t] = float.PositiveInfinity; toward[t] = -1; }
+        System.Collections.Generic.PriorityQueue<int, float> q = new System.Collections.Generic.PriorityQueue<int, float>();
+        cost[tt] = 0;
+        q.Enqueue(tt, 0);
+        while (q.Count > 0)
+        {
+            q.TryDequeue(out int t, out float d);
+            if (d > cost[t]) continue;
+            foreach (int x in m.Nb[t])
+            {
+                if (Water(x)) continue;
+                float climb = h[t] - h[x]; // walking from x into t
+                float step = hm * (m.Forest[x] ? 1.3f : 1) * (1 + ExposeCost * expose[x]) + (climb > 0 ? climb * 3 : -climb);
+                if (d + step < cost[x]) { cost[x] = d + step; toward[x] = t; q.Enqueue(x, cost[x]); }
+            }
+        }
+        foreach (int f in from)
+        {
+            int ft = nodes[f].Tile;
+            if (!(cost[ft] < float.PositiveInfinity)) continue;
+            ImmutableArray<int>.Builder path = ImmutableArray.CreateBuilder<int>();
+            float exposed = 0;
+            for (int x = ft; x >= 0; x = toward[x]) { path.Add(x); if (expose[x] >= 0.5f) exposed += hm; }
+            attacks.Add(new StratAttack(f, target, nodes[f].Lean, cost[ft], exposed, path.ToImmutable()));
+        }
+    }
+
     // the starting front: every border between a hex nearer blue supply and one nearer red supply (by truck effort)
     ImmutableArray<int>.Builder front = ImmutableArray.CreateBuilder<int>();
     for (int t = 0; t < n; t++)
@@ -208,5 +282,5 @@ StrategyMap BuildStrategy(HexMap m, float hm)
             if (blue != (far[0][x] <= far[1][x])) { front.Add(t); front.Add(x); }
         }
     }
-    return new StrategyMap(nodes.ToImmutable(), edges.ToImmutable(), front.ToImmutable());
+    return new StrategyMap(nodes.ToImmutable(), edges.ToImmutable(), front.ToImmutable(), attacks.ToImmutable());
 }

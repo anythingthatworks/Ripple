@@ -112,6 +112,14 @@ public sealed class StrategyNodeView
     public float Height, Prominence;
 }
 
+/// <summary>The best approach for Side to attack point To from point From: hexes from From to To, out of To's sight where it can be.</summary>
+public sealed class StrategyAttackView
+{
+    public int From, To, Side;
+    public float Cost, Exposed;
+    public int[] Path = [];
+}
+
 public sealed class StrategyEdgeView
 {
     public int A, B;
@@ -167,6 +175,7 @@ public sealed class NetClient : INetEventListener
     public StrategyEdgeView[] StrategyEdges = [];
     /// <summary>The starting front: pairs of neighbouring hexes (a, b, a, b, ...) across the border between blue's ground and red's.</summary>
     public int[] StrategyFront = [];
+    public StrategyAttackView[] StrategyAttacks = [];
     public int StrategyVersion;
     public Dictionary<int, UnitView> Units = new();
     public Dictionary<int, PlayerView> Players = new();
@@ -303,6 +312,10 @@ public sealed class NetClient : INetEventListener
                 A = I(x, "A"), B = I(x, "B"), Kind = S(x, "Kind"), Meters = F(x, "Meters"), Cost = F(x, "Cost"), Path = Arr(x, "Path", p => p.GetInt32()),
             });
             StrategyFront = Arr(st, "Front", p => p.GetInt32());
+            StrategyAttacks = Arr(st, "Attacks", x => new StrategyAttackView
+            {
+                From = I(x, "From"), To = I(x, "To"), Side = I(x, "Side"), Cost = F(x, "Cost"), Exposed = F(x, "Exposed"), Path = Arr(x, "Path", p => p.GetInt32()),
+            });
             StrategyVersion++;
         }
         if (g.TryGetProperty("NetOwner", out JsonElement o) && o.ValueKind == JsonValueKind.Array)

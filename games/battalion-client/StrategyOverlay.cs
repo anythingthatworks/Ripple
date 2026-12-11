@@ -7,13 +7,12 @@ namespace Battalion;
 
 /// <summary>
 /// The strategy layer (the server's NetStrategy) drawn over the battlefield: every point worth holding (towns, factories, oil,
-/// bridges, crossroads, supply roads, hills) as a ring with its name, every pathway between two points draped faintly over
-/// the ground, the starting front (white: where blue's supply and red's are equally easy to reach), and each point's cheapest truck route back to its side's supply (arrows toward supply). Lines keep the same width on screen however far away
+/// bridges, crossroads, supply roads, hills) as a ring with its name, the best approaches to attack across the front (dashed), the starting front (white: where blue's supply and red's are equally easy to reach), and each point's cheapest truck route back to its side's supply (arrows toward supply). Lines keep the same width on screen however far away
 /// they are, and show through hills. A button (top right) and F2 show and hide it; a key sits under the button.
 /// </summary>
 public partial class StrategyOverlay : Node3D
 {
-    private static readonly Color LatticeCol = new(0.92f, 0.94f, 0.98f, 0.3f);
+    private static readonly Color[] AttackCol = [new(0.35f, 0.85f, 1f), new(1f, 0.55f, 0.1f)]; // cyan and orange: apart from the supply routes
     private static readonly Color FrontCol = new(1f, 1f, 1f, 0.95f);
     private static readonly Color[] SideCol = [new(0.15f, 0.4f, 1f), new(1f, 0.18f, 0.12f)];
 
@@ -55,7 +54,7 @@ public partial class StrategyOverlay : Node3D
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             MaterialOverride = new StandardMaterial3D
             {
-                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, NoDepthTest = true,
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, NoDepthTest = true,
                 CullMode = BaseMaterial3D.CullModeEnum.Disabled, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, RenderPriority = 5,
             },
         });
@@ -129,26 +128,20 @@ public partial class StrategyOverlay : Node3D
         MapView m = _net.Map;
         int n = m.W * m.H;
         Vector3 Ground(Vector3 p, float up) => new(p.X, _terrain.HeightAt(p.X, p.Z) + up, p.Z);
-        // every pathway draped over the ground, from its A end to its B end
-        Dictionary<(int, int), Vector3[]> drape = new();
-        foreach (StrategyEdgeView e in _net.StrategyEdges)
+        // the attacks across the front: each the approach that keeps most out of the defender's sight, dashed in the
+        // attacker's colour, with an arrowhead short of the point attacked
+        foreach (StrategyAttackView at in _net.StrategyAttacks)
         {
-            List<Vector3> pts = new();
-            for (int i = 0; i < e.Path.Length; i++)
+            if (at.Side < 0 || at.Side > 1) continue;
+            Color col = AttackCol[at.Side];
+            for (int i = 1; i < at.Path.Length; i++)
             {
-                if (e.Path[i] < 0 || e.Path[i] >= n) continue;
-                Vector3 c = _terrain.HexCenter(e.Path[i]);
-                if (pts.Count > 0)
-                {
-                    Vector3 a = pts[^1] with { Y = 0 };
-                    int steps = Math.Max(1, (int)(a.DistanceTo(c) / 12));
-                    for (int s = 1; s < steps; s++) pts.Add(Ground(a.Lerp(c, s / (float)steps), 3));
-                }
-                pts.Add(Ground(c, 3));
+                int a = at.Path[i - 1], b = at.Path[i];
+                if (a < 0 || a >= n || b < 0 || b >= n) continue;
+                Vector3 ca = _terrain.HexCenter(a), cb = _terrain.HexCenter(b);
+                _paths.Add(([Ground(ca.Lerp(cb, 0.1f), 5), Ground(ca.Lerp(cb, 0.35f), 5), Ground(ca.Lerp(cb, 0.6f), 5)], col, 3.5f)); // a dash a hex
+                if (i == Math.Max(1, at.Path.Length - 3)) _arrows.Add((Ground(ca.Lerp(cb, 0.5f), 5), (cb - ca).Normalized(), col));
             }
-            if (pts.Count < 2) continue;
-            drape[(e.A, e.B)] = pts.ToArray();
-            _paths.Add((pts.ToArray(), LatticeCol, 2f)); // the whole lattice, faint
         }
         // each point's cheapest truck route back to supply, for the side whose supply is easier to reach (the side it starts
         // on), in that side's colour, with arrowheads toward supply every 10 hexes; routes that share road are drawn once
@@ -221,13 +214,14 @@ public partial class StrategyOverlay : Node3D
         for (int i = _points.Count; i < _labels.Count; i++) _labels[i].Visible = false;
         Dictionary<string, int> kinds = _net.StrategyNodes.GroupBy(p => p.Kind).ToDictionary(g => g.Key, g => g.Count());
         int K(string k) => kinds.TryGetValue(k, out int c) ? c : 0;
-        _keyText.Text = $"STRATEGY LAYER   {_net.StrategyNodes.Length} points, {_net.StrategyEdges.Length} pathways\n" +
+        _keyText.Text = $"STRATEGY LAYER   {_net.StrategyNodes.Length} points, {_net.StrategyAttacks.Length} attacks\n" +
             $"towns {K("town")}   factories {K("factory")}   oil {K("oil")}   bridges {K("bridge")}\n" +
             $"crossroads {K("crossroads")}   supply roads {K("supply")}   hills {K("hill")}\n" +
             "white: the starting front (which side's supply is easier to reach)\n" +
             "blue / red: each point's cheapest truck route back to its side's supply\n" +
             "    (arrows toward supply); inner ring: the side a point starts on\n" +
-            "faint lines: every pathway between neighbouring points";
+            "dashed cyan / orange: the best approach to attack each point across the front,\n" +
+            "    keeping out of its sight (behind ground, in forest, on high ground)";
     }
 
     /// <summary>How many metres one pixel of the screen covers at p.</summary>

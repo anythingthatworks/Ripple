@@ -6,7 +6,9 @@
 //  of (forest less), and nearness (the best two always, more only if they score MinScore); Spread apart from the other
 //  positions on the same point, Spacing from any other.
 //  Assault points (Kind "assault", tier 2): from each 1st-order point, AssaultReach hexes out, the hex closest to it of each
-//  continuous forest and of each continuous stretch of higher ground (a terrain level, Elev, above it), with the shortest way in (Approach).
+//  continuous forest and of each continuous stretch of higher ground (a terrain level, Elev, above it), with the shortest
+//  way in (Approach). Shortest first, an assault whose way in comes within a hex of a kept one's to the same point
+//  (outside the point) is culled.
 //  3rd order (off for now: StagePerPoint 0): for each 2nd-order position, up to StagePerPoint positions to attack it from,
 //  picked the same way, StageNear to StageFar from it and farther out from its 1st-order point than it is.
 //  Supply: for each side, every 1st-order point's cheapest truck route over the ground back to one of that side's entry
@@ -121,6 +123,7 @@ StrategyMap BuildStrategy(HexMap m, float hm)
                 if (!Water(x) && steps[x] == int.MaxValue) { steps[x] = steps[t] + 1; toward[x] = t; q.Enqueue(x); }
         }
         bool Near(int x) => steps[x] != int.MaxValue && !body.Contains(x);
+        System.Collections.Generic.List<StratNode> found = new System.Collections.Generic.List<StratNode>();
         int level = m.Elev[tt]; // the hex's terrain level, not the rolling hills over it
         foreach ((string cover, Func<int, bool> kind) in new (string, Func<int, bool>)[] { ("forest", x => m.Forest[x]), ("high ground", x => m.Elev[x] > level) })
         {
@@ -142,9 +145,18 @@ StrategyMap BuildStrategy(HexMap m, float hm)
                 if (size < MinPatch) continue;
                 ImmutableArray<int>.Builder path = ImmutableArray.CreateBuilder<int>();
                 for (int y = best; y >= 0; y = toward[y]) path.Add(y);
-                nodes.Add(new StratNode(nodes.Count, "assault", 2, best, size, h[best], -1, -1, target, h[best] - h[tt], cover)
+                found.Add(new StratNode(0, "assault", 2, best, size, h[best], -1, -1, target, h[best] - h[tt], cover)
                     with { Approach = path.ToImmutable() });
             }
+        }
+        // shortest first, an assault whose way in comes within a hex of a kept one's (outside the point) is culled
+        System.Collections.Generic.List<int[]> kept = new System.Collections.Generic.List<int[]>();
+        foreach (StratNode a in found.OrderBy(a => a.Approach.Length).ThenBy(a => a.Tile))
+        {
+            int[] way = a.Approach.Where(x => !body.Contains(x)).ToArray();
+            if (kept.Any(k => k.Any(x => way.Any(y => Hdist(m, x, y) <= 1)))) continue;
+            kept.Add(way);
+            nodes.Add(a with { Id = nodes.Count });
         }
     }
     int secondEnd = nodes.Count;

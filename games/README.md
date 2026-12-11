@@ -96,7 +96,8 @@ Its points:
    ground and forest canopy), scored for height above it, a forest edge to shoot out of, and (a little) nearness, 500 m
    apart, so a mountain a few km off can be the place to shell a town from;
    and its assault points: searching 20 hexes out from it, the hex closest to it of each continuous forest and of each
-   continuous stretch of higher ground (a terrain level up, `Elev`), with the shortest way in (`Approach`);
+   continuous stretch of higher ground (a terrain level up, `Elev`), with the shortest way in (`Approach`); shortest
+   first, an assault whose way in comes within a hex of a kept one's (outside the point) is culled;
 3. (off for now) for each of those, up to 2 positions to attack it from.
 
 Each 1st-order point has its cheapest truck route to each side's supply (`SupplyPath`; roads 0.4, off-road 1.6, forest

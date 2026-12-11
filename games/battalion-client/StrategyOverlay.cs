@@ -214,7 +214,7 @@ public partial class StrategyOverlay : Node3D
             $"1st: towns {K("town")}   factories {K("factory")}   oil {K("oil")}   bridges {K("bridge")}   crossroads {K("crossroads")}\n" +
             "2nd (yellow, height above the point): positions to shoot at a point from,\n" +
             "    a thin line to the point\n" +
-            "green: assault points: the closest hex of each forest and each stretch of\n    higher ground within 30 hexes, with the shortest way in\n" +
+            "green: assault points: the closest hex of each forest and each stretch of\n    ground a terrain level up, within 20 hexes, with the shortest way in\n" +
             "blue / red: each point's cheapest truck route to each side's supply\n" +
             "    (arrows toward supply)";
     }

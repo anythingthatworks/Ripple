@@ -6,7 +6,7 @@
 //  of (forest less), and nearness (the best two always, more only if they score MinScore); Spread apart from the other
 //  positions on the same point, Spacing from any other.
 //  Assault points (Kind "assault", tier 2): from each 1st-order point, AssaultReach hexes out, the hex closest to it of each
-//  continuous forest and of each continuous stretch of higher ground (HigherBy over it), with the shortest way in (Approach).
+//  continuous forest and of each continuous stretch of higher ground (a terrain level, Elev, above it), with the shortest way in (Approach).
 //  3rd order (off for now: StagePerPoint 0): for each 2nd-order position, up to StagePerPoint positions to attack it from,
 //  picked the same way, StageNear to StageFar from it and farther out from its 1st-order point than it is.
 //  Supply: for each side, every 1st-order point's cheapest truck route over the ground back to one of that side's entry
@@ -17,8 +17,7 @@ StrategyMap BuildStrategy(HexMap m, float hm)
     const float CrossSpacing = 300, Spacing = 200, Spread = 500, Canopy = 12;
     const float FireNear = 150, FireFar = 4000, StageNear = 150, StageFar = 600;
     const int FirePerPoint = 4, StagePerPoint = 0; // no 3rd order for now
-    const int AssaultReach = 30, MinPatch = 2; // hexes
-    const float HigherBy = 5;
+    const int AssaultReach = 20, MinPatch = 2; // hexes
     const float MinScore = 5;
     const float ClimbCost = 8, DescentCost = 2;
     const float TruckRoad = 0.4f, TruckOff = 1.6f; // Config.RoadMult and LogOffroadMult
@@ -101,7 +100,7 @@ StrategyMap BuildStrategy(HexMap m, float hm)
         if (nodes[i].Tier == 1) Positions(i, 2, FirePerPoint, FireNear, FireFar, _ => true);
     // assault points: from each 1st-order point (its hexes, and buildings spilling over), the ground AssaultReach hexes out.
     // Each continuous forest there gives one assault point, its hex closest to the point; so does each continuous stretch of
-    // higher ground (HigherBy metres over the point's centre). Approach: the shortest way in from there to the point.
+    // higher ground (a terrain level, Elev, over the point's centre). Approach: the shortest way in from there to the point.
     for (int target = 0; target < firstEnd; target++)
     {
         if (nodes[target].Tier != 1) continue;
@@ -122,8 +121,8 @@ StrategyMap BuildStrategy(HexMap m, float hm)
                 if (!Water(x) && steps[x] == int.MaxValue) { steps[x] = steps[t] + 1; toward[x] = t; q.Enqueue(x); }
         }
         bool Near(int x) => steps[x] != int.MaxValue && !body.Contains(x);
-        float top = h[tt] + HigherBy;
-        foreach ((string cover, Func<int, bool> kind) in new (string, Func<int, bool>)[] { ("forest", x => m.Forest[x]), ("high ground", x => h[x] >= top) })
+        int level = m.Elev[tt]; // the hex's terrain level, not the rolling hills over it
+        foreach ((string cover, Func<int, bool> kind) in new (string, Func<int, bool>)[] { ("forest", x => m.Forest[x]), ("high ground", x => m.Elev[x] > level) })
         {
             System.Collections.Generic.HashSet<int> seen = new System.Collections.Generic.HashSet<int>();
             foreach (int s in InRadius(m, tt, AssaultReach + 8))

@@ -101,9 +101,11 @@ Its points:
 3. (off for now) for each of those, up to 2 positions to attack it from.
 
 Each 1st-order point has its cheapest truck route to each side's supply (`SupplyPath`; roads 0.4, off-road 1.6, forest
-slower, climbs costly). In the client, F2 draws it all over the battlefield:
-the points, a thin line from each 2nd-order position to its point, each assault point's walk in (green), and the
-supply routes in blue and red.
+slower, climbs costly). The map is split into territory (`Territory`): each hex goes to the side whose supply a truck
+reaches more easily, and each point and fire position to the side whose ground it stands on (`Owner`). In the client,
+F2 draws it all over the battlefield: the territory washed blue and red with the front in white, the points and fire
+positions in their side's colour, a thin line from each fire position to its point, each assault point's walk in
+(green), and the supply routes in blue and red.
 In the overview (Tab), the mouse wheel zooms toward the cursor, dragging pans, and Home shows the whole battlefield again.
 
 The AI has no decision tick: units decide when something happens to them, in the frame it happens (every phase that raises

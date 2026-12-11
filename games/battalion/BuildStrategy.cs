@@ -13,7 +13,8 @@
 //  picked the same way, StageNear to StageFar from it and farther out from its 1st-order point than it is.
 //  Supply: for each side, every 1st-order point's cheapest truck route over the ground back to one of that side's entry
 //  roads (SupplyPath; trucks go TruckRoad on roads and TruckOff off them, forest slower, climbs cost). Water without a
-//  bridge cannot be crossed.
+//  bridge cannot be crossed. Territory: each hex goes to the side whose supply a truck reaches more easily, and each point
+//  and position to the side its hex is on (Owner).
 StrategyMap BuildStrategy(HexMap m, float hm)
 {
     const float CrossSpacing = 300, Spacing = 200, Spread = 500, Canopy = 12;
@@ -24,7 +25,7 @@ StrategyMap BuildStrategy(HexMap m, float hm)
     const float ClimbCost = 8, DescentCost = 2;
     const float TruckRoad = 0.4f, TruckOff = 1.6f; // Config.RoadMult and LogOffroadMult
     int n = m.N;
-    if (n == 0) return new StrategyMap(ImmutableArray<StratNode>.Empty);
+    if (n == 0) return new StrategyMap(ImmutableArray<StratNode>.Empty, ImmutableArray<int>.Empty);
     float[] h = new float[n];
     for (int t = 0; t < n; t++) h[t] = HexHeight(m, hm, t);
     bool Water(int t) => m.Lake[t] || (m.River[t] && !m.Bridge[t]);
@@ -212,5 +213,15 @@ StrategyMap BuildStrategy(HexMap m, float hm)
         nodes[i] = nodes[i] with { SupplyPath = [Route(0, t), Route(1, t)], SupplyCost = [Reached(far[0][t]), Reached(far[1][t])] };
     }
 
-    return new StrategyMap(nodes.ToImmutable());
+    // the territory: each hex belongs to the side whose supply a truck reaches more easily (-1: neither reaches it); each
+    // point and position belongs to the side its hex does (an entry road to its own side)
+    ImmutableArray<int>.Builder territory = ImmutableArray.CreateBuilder<int>(n);
+    for (int t = 0; t < n; t++)
+    {
+        bool a = far[0][t] < float.PositiveInfinity, b = far[1][t] < float.PositiveInfinity;
+        territory.Add(a && (!b || far[0][t] <= far[1][t]) ? 0 : b ? 1 : -1);
+    }
+    for (int i = 0; i < k; i++) nodes[i] = nodes[i] with { Owner = nodes[i].Tier == 0 ? nodes[i].Side : territory[nodes[i].Tile] };
+
+    return new StrategyMap(nodes.ToImmutable(), territory.ToImmutable());
 }

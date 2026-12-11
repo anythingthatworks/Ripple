@@ -27,6 +27,8 @@ public partial class StrategyOverlay : Node3D
     }
 
     private ImmediateMesh _mesh;
+    private MeshInstance3D _tint; // the territory: each hex washed in its side's colour, built once per strategy layer
+    private static readonly Color FrontCol = new(1f, 1f, 1f, 0.95f);
     private readonly List<Label3D> _labels = new();
     private readonly List<(Vector3[] Line, Color Col, float Px)> _paths = new();
     private readonly List<(Vector3 Tip, Vector3 Dir, Color Col)> _arrows = new();
@@ -58,6 +60,16 @@ public partial class StrategyOverlay : Node3D
                 CullMode = BaseMaterial3D.CullModeEnum.Disabled, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, RenderPriority = 5,
             },
         });
+        _tint = new MeshInstance3D
+        {
+            Visible = false, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            MaterialOverride = new StandardMaterial3D
+            {
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true,
+                CullMode = BaseMaterial3D.CullModeEnum.Disabled, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, RenderPriority = 4,
+            },
+        };
+        AddChild(_tint);
         CanvasLayer layer = new CanvasLayer { Layer = 7 };
         AddChild(layer);
         _key = new PanelContainer { AnchorLeft = 1, AnchorRight = 1, OffsetLeft = -560, OffsetRight = -12, OffsetTop = 12, Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -74,6 +86,7 @@ public partial class StrategyOverlay : Node3D
     {
         Shown = on;
         _key.Visible = on;
+        _tint.Visible = on;
         if (!on)
         {
             _mesh.ClearSurfaces();
@@ -120,6 +133,7 @@ public partial class StrategyOverlay : Node3D
         MapView m = _net.Map;
         int n = m.W * m.H;
         Vector3 Ground(Vector3 p, float up) => new(p.X, _terrain.HeightAt(p.X, p.Z) + up, p.Z);
+        BuildTerritory(m, n, Ground);
         // each 1st-order point's cheapest truck route back to each side's supply, in that side's colour, a little to the left
         // going toward supply (so blue and red on one road run side by side), with arrowheads toward supply every 10 hexes;
         // where routes of one side share road it is drawn once
@@ -164,7 +178,8 @@ public partial class StrategyOverlay : Node3D
         foreach (StrategyNodeView p in _net.StrategyNodes)
         {
             if (p.Kind != "fire" || !byId.TryGetValue(p.Target, out StrategyNodeView t) || p.Tile < 0 || p.Tile >= n || t.Tile < 0 || t.Tile >= n) continue;
-            _paths.Add(([Ground(_terrain.HexCenter(p.Tile), 4), Ground(_terrain.HexCenter(t.Tile), 4)], FireLineCol, 1.5f));
+            Color lc = p.Owner >= 0 ? SideCol[p.Owner] with { A = 0.6f } : FireLineCol; // in its owner's colour
+            _paths.Add(([Ground(_terrain.HexCenter(p.Tile), 4), Ground(_terrain.HexCenter(t.Tile), 4)], lc, 1.5f));
         }
         foreach (StrategyNodeView p in _net.StrategyNodes)
         {
@@ -184,6 +199,7 @@ public partial class StrategyOverlay : Node3D
                 "assault" => (AssaultCol, $"assault: {p.Cover}", hexR * 0.9f),
                 _ => (Colors.White, p.Kind.ToUpperInvariant(), hexR),
             };
+            if ((p.Tier == 1 || p.Kind == "fire") && p.Owner >= 0) col = SideCol[p.Owner].Lightened(0.25f); // its owner's
             Vector3 c = _terrain.HexCenter(p.Tile);
             _points.Add(new Point { At = Ground(c, 3), Radius = Math.Max(r, p.Tier >= 2 ? 12 : 20), Col = col, Text = text, Tier = p.Tier });
         }
@@ -212,11 +228,63 @@ public partial class StrategyOverlay : Node3D
         int K(string k) => kinds.TryGetValue(k, out int c) ? c : 0;
         _keyText.Text = $"STRATEGY LAYER   {_net.StrategyNodes.Count(p => p.Tier == 1)} points, {K("fire")} fire positions, {K("assault")} assault points\n" +
             $"1st: towns {K("town")}   factories {K("factory")}   oil {K("oil")}   bridges {K("bridge")}   crossroads {K("crossroads")}\n" +
-            "2nd (yellow, height above the point): positions to shoot at a point from,\n" +
+            "territory: blue and red, each hex to the side whose supply a truck reaches more\n    easily; white: the front. Points and fire positions in their side's colour\n" +
+            "2nd (height above the point): positions to shoot at a point from,\n" +
             "    a thin line to the point\n" +
             "green: assault points: the closest hex of each forest and each stretch of\n    ground a terrain level up, within 20 hexes, with the shortest way in\n" +
             "blue / red: each point's cheapest truck route to each side's supply\n" +
             "    (arrows toward supply)";
+    }
+
+    /// <summary>The territory: each hex washed in its side's colour (a mesh draped over the ground, built once), and the
+    /// front, a white line along every hex edge where blue territory meets red.</summary>
+    private void BuildTerritory(MapView m, int n, Func<Vector3, float, Vector3> ground)
+    {
+        int[] terr = _net.StrategyTerritory;
+        if (terr.Length != n) { _tint.Mesh = null; return; }
+        float hm = m.HexMeters, r = hm / MathF.Sqrt(3); // pointy-top hexes: a corner every 60 degrees from +z
+        List<Vector3> verts = new List<Vector3>(n * 18);
+        List<Color> cols = new List<Color>(n * 18);
+        Vector3[] corner = new Vector3[6];
+        for (int t = 0; t < n; t++)
+        {
+            if (terr[t] < 0) continue;
+            Color col = SideCol[terr[t]] with { A = 0.11f };
+            Vector3 c = _terrain.HexCenter(t), mid = ground(c, 3);
+            for (int k = 0; k < 6; k++) corner[k] = ground(c + new Vector3(MathF.Sin(k * MathF.PI / 3), 0, MathF.Cos(k * MathF.PI / 3)) * r, 3);
+            for (int k = 0; k < 6; k++)
+            {
+                verts.Add(mid); verts.Add(corner[k]); verts.Add(corner[(k + 1) % 6]);
+                cols.Add(col); cols.Add(col); cols.Add(col);
+            }
+        }
+        ArrayMesh mesh = new ArrayMesh();
+        if (verts.Count > 0)
+        {
+            Godot.Collections.Array arrays = new Godot.Collections.Array();
+            arrays.Resize((int)Mesh.ArrayType.Max);
+            arrays[(int)Mesh.ArrayType.Vertex] = verts.ToArray();
+            arrays[(int)Mesh.ArrayType.Color] = cols.ToArray();
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        }
+        _tint.Mesh = mesh;
+        // the front: the edge two hexes share wherever their sides differ (each pair once: east, and the row below)
+        for (int t = 0; t < n; t++)
+        {
+            if (terr[t] < 0) continue;
+            int col0 = m.Col(t), row = m.Row(t);
+            int[] next = [col0 + 1 < m.W ? t + 1 : -1, row + 1 < m.H && col0 > 0 ? t + m.W - 1 : -1, row + 1 < m.H ? t + m.W : -1,
+                row + 1 < m.H && col0 + 1 < m.W ? t + m.W + 1 : -1];
+            Vector3 a = _terrain.HexCenter(t);
+            foreach (int u in next)
+            {
+                if (u < 0 || terr[u] < 0 || terr[u] == terr[t]) continue;
+                Vector3 b = _terrain.HexCenter(u);
+                if (a.DistanceTo(b) > hm * 1.1f) continue; // not a neighbour (odd-r rows)
+                Vector3 half = new Vector3(-(b - a).Z, 0, (b - a).X).Normalized() * r / 2, mid = (a + b) / 2;
+                _paths.Add(([ground(mid - half, 5), ground(mid + half, 5)], FrontCol, 5f));
+            }
+        }
     }
 
     /// <summary>How many metres one pixel of the screen covers at p.</summary>

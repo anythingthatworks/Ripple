@@ -114,6 +114,8 @@ public sealed class StrategyNodeView
     public string Cover = "";
     /// <summary>An assault point's shortest walk in to its Target (hexes).</summary>
     public int[] Approach = [];
+    /// <summary>The side whose territory it stands in (-1: neither).</summary>
+    public int Owner = -1;
 }
 
 public sealed class FxView
@@ -160,6 +162,8 @@ public sealed class NetClient : INetEventListener
     public DecisionView[] Decisions = [];
     /// <summary>The server's strategy layer (NetStrategy): the points worth holding and the pathways between them.</summary>
     public StrategyNodeView[] StrategyNodes = [];
+    /// <summary>Per hex: the side whose supply a truck reaches more easily (-1: neither).</summary>
+    public int[] StrategyTerritory = [];
     public int StrategyVersion;
     public Dictionary<int, UnitView> Units = new();
     public Dictionary<int, PlayerView> Players = new();
@@ -288,9 +292,10 @@ public sealed class NetClient : INetEventListener
         {
             StrategyNodes = Arr(st, "Nodes", x => new StrategyNodeView
             {
-                Id = I(x, "Id"), Kind = S(x, "Kind"), Tile = I(x, "Tile"), Size = I(x, "Size"), Height = F(x, "Height"), Tier = I(x, "Tier"), Target = I(x, "Target"), Above = F(x, "Above"), Cover = S(x, "Cover"), Approach = Arr(x, "Approach", p => p.GetInt32()), Side = x.TryGetProperty("Side", out JsonElement sd) ? sd.GetInt32() : -1,
+                Id = I(x, "Id"), Kind = S(x, "Kind"), Tile = I(x, "Tile"), Size = I(x, "Size"), Height = F(x, "Height"), Tier = I(x, "Tier"), Target = I(x, "Target"), Above = F(x, "Above"), Cover = S(x, "Cover"), Approach = Arr(x, "Approach", p => p.GetInt32()), Owner = x.TryGetProperty("Owner", out JsonElement ow) ? ow.GetInt32() : -1, Side = x.TryGetProperty("Side", out JsonElement sd) ? sd.GetInt32() : -1,
                 SupplyPath = Arr(x, "SupplyPath", p => System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(p.EnumerateArray(), h => h.GetInt32()))), SupplyCost = Arr(x, "SupplyCost", p => p.GetSingle()),
             });
+            StrategyTerritory = Arr(st, "Territory", p => p.GetInt32());
             StrategyVersion++;
         }
         if (g.TryGetProperty("NetOwner", out JsonElement o) && o.ValueKind == JsonValueKind.Array)

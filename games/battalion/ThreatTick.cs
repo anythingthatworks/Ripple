@@ -1,7 +1,7 @@
 // Phase 2, every other tick: both sides' threat maps.
 void ThreatTick(Rising ThreatNow)
 {
-    if (Winner >= 0 || Map.N == 0 || Tick % 2 != 0) return;
+    if (Winner >= 0 || Map.N == 0 || Tick % 2 != 0 || AiPaused) return;
     World w = MakeWorld(Map, Settings, Battle, AllUnits);
     UpdateThreat(w, 0);
     UpdateThreat(w, 1);

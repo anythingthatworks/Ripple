@@ -1,7 +1,7 @@
 // Phase 7: cooldowns, suppression, recovery, supply, digging in, trucks loading and delivering; downed players come back.
 void UpkeepTick(Rising UpkeepNow)
 {
-    if (Winner >= 0 || Map.N == 0 || Economy.Length < 2) return;
+    if (Winner >= 0 || Map.N == 0 || Sides.Length < 2 || AiPaused) return;
     World w = MakeWorld(Map, Settings, Battle, AllUnits);
     UpkeepPhase(w);
     foreach (UnitState u in w.U)
@@ -22,7 +22,7 @@ void UpkeepTick(Rising UpkeepNow)
         Plan[e] = u.P;
         Mind[e] = MindOf(u);
     }
-    Economy = [w.F[0].E, w.F[1].E];
+    Sides = [w.F[0].S, w.F[1].S];
     Trench = Keep(Trench, w.Trench);
     Events = MergeEvents(Events, w.Log);
 }

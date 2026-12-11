@@ -38,6 +38,7 @@ Controls:
 - Tab toggles the overview: the whole battlefield with every platoon labelled. Esc frees the mouse, and a click captures it again.
 - Rifles do nothing to armour (tanks, SPGs, the IFV); use the IFV's cannon. Players inside the IFV can only be hurt through it.
 - Every shot is a round that flies (rifle 800 m/s, cannon 1100 m/s) and drops under gravity: aim a little high far off.
+- **F2** (or the "Strategy layer" button, top right) draws the strategy layer: the points worth holding and the pathways between them.
 - **F3** draws every hit box: soldiers are upright capsules, vehicles boxes the size of their models.
 - **F1** toggles the debug camera (`RippleSpectator.cs`, which knows nothing about Battalion). WASD fly, E/Q up and down,
   Shift fast, hold the right mouse button to look. Left click selects a soldier, vehicle or player: it is ringed here, and
@@ -57,7 +58,7 @@ Controls:
 
 Playtesting with bots: add `--bot driver|gunner|rifle|lase|pilot|rider|jumper` after `--` on a client's command line (plus `--log file.txt`,
 `--shot-every 30 --shot-prefix path/name`, `--quit-after 420`; `--watch-fight 1` points the camera along the nearest firefight,
-`--hitboxes 1` starts with F3 on, `--spectate s` enters the debug camera at s seconds near the fight, `--pick s` clicks the
+`--hitboxes 1` starts with F3 on, `--strategy 1` with the strategy layer shown, `--spectate s` enters the debug camera at s seconds near the fight, `--pick s` clicks the
 nearest red body). The driver takes the IFV toward the nearest enemy and holds at
 gun range, the gunner shoots, and the rifleman walks to the front. The pilot boards the Heron, walks to the cockpit, waits
 for others to board, then flies to the middle of the battlefield and circles it; the rider walks around the bay, then takes
@@ -67,10 +68,10 @@ the left door gun; the jumper rides for 20 s and steps out of a door. They use t
 
 `games/battalion` ports the testbed's whole battle with AI v3 on both sides. That covers:
 - the map generator, vision and contacts, threat maps, triggers and response chains, and objective choice;
-- movement, direct and artillery fire, sound ranging, logistics, the economy and capture.
+- movement, direct and artillery fire, sound ranging, logistics and capture.
 
-The battlefield is 80 × 52 hexes of 100 m (8 × 4.5 km); unit speeds, ranges and AI radii are in hexes, doubled when the hexes
-halved, and the generator scales its own distances (`MapCfg.Scale`) so towns, lakes and forests keep their size on the ground.
+The battlefield is 160 × 104 hexes of 50 m (8 × 4.5 km); unit speeds, ranges and AI radii are in hexes, doubled each time the hexes
+halved (200 m, 100 m, 50 m), and the generator scales its own distances (`MapCfg.Scale`) so towns, lakes and forests keep their size on the ground.
 The ground has small bumps (half a metre every 15 to 25 m: they rock a vehicle but hide nobody), none on roads (`RoadFlat`).
 Trees and buildings stop rounds (`Obstacles`) and movement: buildings and tree trunks are physics bodies on clients, and AI
 bodies keep clear of them (`ClearOf`).
@@ -81,7 +82,18 @@ the battalion: what its other squads see or suffer becomes the lead's trigger (`
 in formation around where it is going (`FollowLead`, `FollowDest`, `SquadHex`). When the lead squad is lost the next one
 takes over, with the battalion's one supply truck. The battle opens on an established front (`Deploy`): each side holds the
 ground nearer its entry roads, with 4 infantry battalions dug in behind the line, 2 tank and 2 artillery battalions behind
-them, all holding a while before they act. Reinforcements arrive at the entry roads as whole battalions (up to `UnitCap`).
+them, all holding a while before they act. There is no economy: nothing is built after the opening, and supply is unlimited at
+each side's entry roads; trucks carry it from there to their battalions (`LogiTick`).
+
+For now the AI is paused (`AiPaused`, true): the Vision to Upkeep phases skip, so no unit sees, decides, moves or fires.
+The battle clock runs, the opening battalions deploy, and players can still move and shoot.
+
+The strategy layer (`Strategy`, built once per map by `BuildStrategy`, sent to clients as `NetStrategy`) is a network of
+the points worth holding, for ordering battalions where to attack and where to fall back to: towns, factories and oil
+fields, bridges, crossroads, the entry roads (supply), and hills (the highest ground within 300 m, at least 20 m above the
+ground 600 m around). Pathways join neighbouring points along the cheapest way across the ground (roads halve the effort,
+forest and climbs add to it, unbridged water stops it); a pathway that a third point lies on the way of is left out. In
+the client, the "Strategy layer" button (top right) or F2 draws it over the battlefield.
 
 The AI has no decision tick: units decide when something happens to them, in the frame it happens (every phase that raises
 triggers ends with `DecidePhase`). Each trigger runs its response chain (`Responses`), and the first node that makes a plan wins:
@@ -114,9 +126,9 @@ them (`NetFx`: the rounds that went off in the last half second, each drawn once
 Players hit bodies, so each rifle hit takes damage ÷ bodies off its platoon. Damage the AI deals to a player or the IFV is
 scaled up from squad damage to one body (×9 for infantry, ×2 for guns).
 
-Each phase of the testbed's tick runs as a Ripple reaction on its own frame (`Rising EconomyNow`, `EconomyNow => Phase == 0`). At 20 frames a second, a tick is 10 frames
+Each phase of the testbed's tick runs as a Ripple reaction on its own frame (`Rising TimeNow`, `TimeNow => Phase == 0`). At 20 frames a second, a tick is 10 frames
 (0.5 s), so every phase sees the previous phase's results, as in the testbed. In order:
-1. Economy
+1. Time (the opening deployment)
 2. Vision
 3. Threat
 4. Perception

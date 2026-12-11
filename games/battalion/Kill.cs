@@ -19,8 +19,8 @@ void Kill(World w, ref UnitState u, int byId)
     if (IsPlayerT(u.Type)) u.DownUntil = w.T + (u.Type == UnitType.Player ? w.C.RespawnSeconds : 30) / 1;
     if (u.Type != UnitType.Log)
     {
-        w.F[u.Side].E = w.F[u.Side].E with { Losses = w.F[u.Side].E.Losses + 1 };
-        if (by.Id > 0) w.F[by.Side].E = w.F[by.Side].E with { Kills = w.F[by.Side].E.Kills + 1 };
+        w.F[u.Side].S = w.F[u.Side].S with { Losses = w.F[u.Side].S.Losses + 1 };
+        if (by.Id > 0) w.F[by.Side].S = w.F[by.Side].S with { Kills = w.F[by.Side].S.Kills + 1 };
     }
     LogEvent(w, $"{SideName(u.Side)} {u.Type} #{u.Id} destroyed{(by.Id > 0 ? $" by {by.Type} #{by.Id}" : "")}");
 }

@@ -1,7 +1,7 @@
 // Phase 5: every AI unit moves along its plan.
 void MoveTick(Rising MoveNow)
 {
-    if (Winner >= 0 || Map.N == 0 || Economy.Length < 2) return;
+    if (Winner >= 0 || Map.N == 0 || Sides.Length < 2 || AiPaused) return;
     World w = MakeWorld(Map, Settings, Battle, AllUnits);
     MovePhase(w);
     foreach (UnitState u in w.U)

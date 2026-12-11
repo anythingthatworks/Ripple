@@ -1,14 +1,14 @@
-// Phase 0: the tick starts (battle time advances); income, production, and new battalions (squads with their bodies, and a truck each battalion).
-void EconomyTick(Rising EconomyNow)
+// Phase 0: the tick starts (battle time advances); on the first tick the starting battalions deploy (squads with their bodies, and a truck each battalion).
+void TimeTick(Rising TimeNow)
 {
-    if (Winner >= 0 || Map.N == 0 || Economy.Length < 2) return;
+    if (Winner >= 0 || Map.N == 0 || Sides.Length < 2) return;
     Config c = Settings;
     World w = MakeWorld(Map, c, Battle, AllUnits);
     w.T = SimTime + c.TickDt;
-    EconomyPhase(w);
+    OpenPhase(w);
     SimTime = w.T;
     Tick += 1;
-    Economy = [w.F[0].E, w.F[1].E];
+    Sides = [w.F[0].S, w.F[1].S];
     Events = MergeEvents(Events, w.Log);
     int[] ids = new int[w.Spawns.Count];
     for (int i = 0; i < w.Spawns.Count; i++)

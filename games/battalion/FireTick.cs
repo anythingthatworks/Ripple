@@ -2,7 +2,7 @@
 // and go off one by one over the next seconds: Clock). The destroyed are removed (players and the vehicle are only downed).
 void FireTick(Rising FireNow)
 {
-    if (Winner >= 0 || Map.N == 0 || Economy.Length < 2) return;
+    if (Winner >= 0 || Map.N == 0 || Sides.Length < 2 || AiPaused) return;
     World w = MakeWorld(Map, Settings, Battle, AllUnits);
     System.Collections.Generic.SortedDictionary<int, float> lost = new System.Collections.Generic.SortedDictionary<int, float>();
     foreach ((int body, float hp) in FirePhase(w, Shots, ShotsDone, Impacts, ImpactsDone)) lost[body] = (lost.TryGetValue(body, out float hadB) ? hadB : 0) + hp;
@@ -40,7 +40,7 @@ void FireTick(Rising FireNow)
     }
     Contacts = [w.F[0].Contacts.ToImmutable(), w.F[1].Contacts.ToImmutable()];
     Pins = [w.F[0].Pin.ToImmutable(), w.F[1].Pin.ToImmutable()];
-    Economy = [w.F[0].E, w.F[1].E];
+    Sides = [w.F[0].S, w.F[1].S];
     Scar = Keep(Scar, w.Scar);
     VegHP = Keep(VegHP, w.VegHP);
     ImmutableArray<bool> forest = Keep(Forest, w.Forest);

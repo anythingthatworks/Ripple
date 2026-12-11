@@ -1,7 +1,7 @@
 // Phase 3: perception triggers (a new enemy spotted; a friendly seen that sees an enemy; a target lost), answered at once.
 void PerceiveTick(Rising PerceiveNow)
 {
-    if (Winner >= 0 || Map.N == 0 || Economy.Length < 2) return;
+    if (Winner >= 0 || Map.N == 0 || Sides.Length < 2 || AiPaused) return;
     World w = MakeWorld(Map, Settings, Battle, AllUnits);
     Perceive(w);
     foreach (UnitState u in w.U)

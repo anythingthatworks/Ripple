@@ -99,6 +99,21 @@ public sealed class MapView
     public float StartX, StartZ;
 }
 
+public sealed class StrategyNodeView
+{
+    public int Id, Tile, Size;
+    public string Kind = "";
+    public float Height, Prominence;
+}
+
+public sealed class StrategyEdgeView
+{
+    public int A, B;
+    public string Kind = "";
+    public float Meters, Cost;
+    public int[] Path = [];
+}
+
 public sealed class FxView
 {
     public long Seq;
@@ -131,7 +146,7 @@ public sealed class NetClient : INetEventListener
     public float SimTime;
     public int Winner = -1;
     public string[] Events = Array.Empty<string>();
-    public (float Supply, int Kills, int Losses, int Caps)[] Sides = Array.Empty<(float, int, int, int)>();
+    public (int Kills, int Losses, int Caps)[] Sides = Array.Empty<(int, int, int)>();
     public readonly List<FxView> NewFx = new();
     public readonly ServerClock Clock = new();
     public int ClockVersion;
@@ -141,6 +156,10 @@ public sealed class NetClient : INetEventListener
 
     public Dictionary<int, BodyView> Bodies = new();
     public DecisionView[] Decisions = [];
+    /// <summary>The server's strategy layer (NetStrategy): the points worth holding and the pathways between them.</summary>
+    public StrategyNodeView[] StrategyNodes = [];
+    public StrategyEdgeView[] StrategyEdges = [];
+    public int StrategyVersion;
     public Dictionary<int, UnitView> Units = new();
     public Dictionary<int, PlayerView> Players = new();
     public Dictionary<int, VehicleView> Vehicles = new();
@@ -264,6 +283,18 @@ public sealed class NetClient : INetEventListener
             };
             MapVersion++;
         }
+        if (g.TryGetProperty("NetStrategy", out JsonElement st) && st.ValueKind == JsonValueKind.Object)
+        {
+            StrategyNodes = Arr(st, "Nodes", x => new StrategyNodeView
+            {
+                Id = I(x, "Id"), Kind = S(x, "Kind"), Tile = I(x, "Tile"), Size = I(x, "Size"), Height = F(x, "Height"), Prominence = F(x, "Prominence"),
+            });
+            StrategyEdges = Arr(st, "Edges", x => new StrategyEdgeView
+            {
+                A = I(x, "A"), B = I(x, "B"), Kind = S(x, "Kind"), Meters = F(x, "Meters"), Cost = F(x, "Cost"), Path = Arr(x, "Path", p => p.GetInt32()),
+            });
+            StrategyVersion++;
+        }
         if (g.TryGetProperty("NetOwner", out JsonElement o) && o.ValueKind == JsonValueKind.Array)
         {
             Owner = Arr(g, "NetOwner", x => x.GetInt32());
@@ -286,7 +317,7 @@ public sealed class NetClient : INetEventListener
             SimTime = F(s, "SimTime");
             Winner = I(s, "Winner");
             Events = Arr(s, "Events", x => x.GetString());
-            Sides = Arr(s, "Sides", x => (F(x, "Supply"), I(x, "Kills"), I(x, "Losses"), I(x, "Caps")));
+            Sides = Arr(s, "Sides", x => (I(x, "Kills"), I(x, "Losses"), I(x, "Caps")));
         }
         if (g.TryGetProperty("NetFx", out JsonElement fx) && fx.ValueKind == JsonValueKind.Array)
         {

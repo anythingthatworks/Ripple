@@ -1,4 +1,4 @@
-// A new map starts a new battle: every unit gone, both sides back to their starting economy and their halves of the map (their battalions deploy on the front line on the first tick: Deploy), and the players'
+// A new map starts a new battle: every unit gone, both sides back to their halves of the map (their battalions deploy on the front line on the first tick: Deploy), and the players'
 // vehicle and dropship parked at the start. Players rejoin at the start on the next frame.
 void NewBattle(HexMap Map)
 {
@@ -11,7 +11,7 @@ void NewBattle(HexMap Map)
     Winner = -1;
     WonFor = 0;
     Events = ["New battle on a new battlefield"];
-    Economy = [new Econ { Supply = c.StartSupply, Prod = c.StartProd }, new Econ { Supply = c.StartSupply, Prod = c.StartProd }];
+    Sides = [new SideStats(), new SideStats()];
     Contacts = [ImmutableSortedDictionary<int, Contact>.Empty, ImmutableSortedDictionary<int, Contact>.Empty];
     ImmutableArray<int> zerosI = ImmutableArray.Create(new int[n]);
     ImmutableArray<float> zerosF = ImmutableArray.Create(new float[n]);

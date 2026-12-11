@@ -13,7 +13,7 @@ World MakeWorld(HexMap m, Config c, BattleState b, ImmutableArray<UnitState> uni
         facs[f] = new FacW
         {
             F = f,
-            E = b.Economy.Length > f ? b.Economy[f] : new Econ(),
+            S = b.Sides.Length > f ? b.Sides[f] : new SideStats(),
             Contacts = (b.Contacts.Length > f ? b.Contacts[f] : ImmutableSortedDictionary<int, Contact>.Empty).ToBuilder(),
             VisCnt = b.Sight.Length > f ? b.Sight[f].ToArray() : new int[n],
             Th = th is null ? new float[n] : th.Th.ToArray(),

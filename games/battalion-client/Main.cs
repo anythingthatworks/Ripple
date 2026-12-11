@@ -36,6 +36,7 @@ public partial class Main : Node3D
     private Camera3D _overview;
     private RippleTools.RippleSpectator _spectator;
     private DecisionOverlay _decisions;
+    private StrategyOverlay _strategy;
     private int _inspectSent = -1;
     private Godot.Environment _env;
     private Label _hud, _center, _events, _cross;
@@ -123,6 +124,11 @@ public partial class Main : Node3D
         AddChild(_spectator);
         _decisions = new DecisionOverlay();
         AddChild(_decisions);
+        // F2 or the button (top right): the strategy layer, the points worth holding and the pathways between them
+        _strategy = new StrategyOverlay();
+        AddChild(_strategy);
+        _strategy.Init(_net, _terrain);
+        if (_strategyAtStart) _strategy.CallDeferred(StrategyOverlay.MethodName.Toggle);
         _overview = new Camera3D { Far = 9000, Fov = 60 };
         AddChild(_overview);
         _overview.Current = true;
@@ -186,6 +192,7 @@ public partial class Main : Node3D
     public override void _UnhandledInput(InputEvent e)
     {
         if (e is InputEventKey f1 && f1.Pressed && !f1.Echo && f1.Keycode == Key.F1) { ToggleSpectator(); return; }
+        if (e is InputEventKey f2 && f2.Pressed && !f2.Echo && f2.Keycode == Key.F2) { _strategy.Toggle(); return; }
         if (_spectator.Active) return; // the debug camera has the mouse and keys
         if (e is InputEventMouseButton mb && mb.Pressed && Input.MouseMode != Input.MouseModeEnum.Captured && _bot == "")
         {
@@ -445,7 +452,7 @@ public partial class Main : Node3D
         PlayerView me = _net.Me();
         VehicleView v = _net.Vehicles.Values.FirstOrDefault();
         CraftView k = _net.Crafts.Values.FirstOrDefault();
-        ImmutableArray<SideInfo> sides = _net.Sides.Select((s, i) => new SideInfo(s.Supply, s.Kills, s.Losses, s.Caps, _net.Units.Values.Count(u => u.Side == i && u.Kind != "Log"))).ToImmutableArray();
+        ImmutableArray<SideInfo> sides = _net.Sides.Select((s, i) => new SideInfo(s.Kills, s.Losses, s.Caps, _net.Units.Values.Count(u => u.Side == i && u.Kind != "Log"))).ToImmutableArray();
         ImmutableArray<EnemyBody> enemies = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1)
             .Select(b => new EnemyBody(b.Id, b.Kind, new V3(b.X, _terrain.HeightAt(b.X, b.Z) + (b.Kind == "Inf" ? 1.1f : 1.6f), b.Z))).ToImmutableArray();
         MapView m = _net.Map;

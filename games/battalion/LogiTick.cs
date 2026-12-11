@@ -1,15 +1,12 @@
-// A truck loads at its own entry roads, hands supply to every squad of its battalion next to it, and disbands at an entry road when told.
+// A truck loads at its own entry roads (as much as it holds: supply there is unlimited), hands supply to every squad of its battalion next to it, and disbands at an entry road when told.
 // Loading full (loaded) and handing out all it can (delivered) end its plan.
 void LogiTick(World w, ref UnitState u, float dt)
 {
     Config c = w.C;
-    FacW f = w.F[u.Side];
     UnitState me = u;
     if (u.Cargo < c.LogCapacity && OwnEntries(w, u.Side).Any(e => Hdist(w.M, e, me.Tile) <= 1))
     {
-        float a = Math.Min(Math.Min(c.LogLoadRate * dt, c.LogCapacity - u.Cargo), f.E.Supply);
-        u.Cargo += a;
-        f.E = f.E with { Supply = f.E.Supply - a };
+        u.Cargo = Math.Min(c.LogCapacity, u.Cargo + c.LogLoadRate * dt); // supply at the entry roads is unlimited
         if (u.P.Kind == "resupply" && u.Cargo >= c.LogCapacity - 0.01f) PlanOver(w, ref u, "loaded", $"cargo {u.Cargo:0}");
     }
     if (HasUnit(w, u.Owner))
@@ -31,7 +28,6 @@ void LogiTick(World w, ref UnitState u, float dt)
     }
     if (u.P.Kind == "disband" && Hdist(w.M, u.Tile, u.P.Dest) <= 1)
     {
-        f.E = f.E with { Supply = f.E.Supply + u.Cargo };
         u.Cargo = 0;
         u.Alive = false;
         u.Strength = 0;

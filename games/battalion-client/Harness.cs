@@ -23,6 +23,7 @@ public partial class Main
     private float _watchT;
     private float _spectateAt = -1, _pickAt = -1;
     private float _vistaAt = -1;
+    private bool _strategyAtStart;
     private string _lastEvent = "";
 
     private void HarnessArgs(string[] args)
@@ -44,6 +45,7 @@ public partial class Main
             if (args[i] == "--spectate") _spectateAt = F();
             if (args[i] == "--pick") _pickAt = F();
             if (args[i] == "--vista") _vistaAt = F();
+            if (args[i] == "--strategy") _strategyAtStart = v == "1";
         }
         if (_logPath != null) File.WriteAllText(_logPath, $"client {_name} bot '{_bot}'\n");
     }
@@ -74,7 +76,7 @@ public partial class Main
             Vector3 pos = me.Seat == 0 ? _player.GlobalPosition : me.Seat >= 3 ? _craft.GlobalPosition : _vehicle.GlobalPosition;
             (string Kind, float D) nearest = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1)
                 .Select(b => (b.Kind, D: new Vector2(b.X - pos.X, b.Z - pos.Z).Length())).OrderBy(x => x.D).FirstOrDefault();
-            (float Supply, int Kills, int Losses, int Caps)[] s = _net.Sides;
+            (int Kills, int Losses, int Caps)[] s = _net.Sides;
             string[] seats = ["foot", "driver", "gunner", "pilot", "gunL", "gunR", "aboard", "bench"];
             string craft = _craft.Visible ? $" craft ({_craft.GlobalPosition.X:0},{_craft.GlobalPosition.Y:0},{_craft.GlobalPosition.Z:0}) agl {_craft.Agl:0} v {_craft.Velocity.Length():0} inside ({(_inCraft ? _player.GlobalPosition - CraftController.ProxyOrigin : Vector3.Zero).X:0.0},{(_inCraft ? _player.GlobalPosition - CraftController.ProxyOrigin : Vector3.Zero).Z:0.0})" : "";
             Log($"seat {seats[Math.Clamp(me.Seat, 0, 7)]}{craft} pos ({pos.X:0},{pos.Y:0},{pos.Z:0}) hp {me.Health:0}{(me.Down ? " DOWN" : "")} " +

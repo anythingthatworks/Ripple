@@ -19,7 +19,7 @@ public sealed record BodyReport(V3 Player, V3 PlayerVelocity, bool OnFloor, V3 E
 public sealed record PlayerInfo(bool Exists, int Seat, float Health, bool Down);
 public sealed record VehicleInfo(bool Exists, int Id, V3 Position, float Yaw, float Health, bool Down, int Driver, int Gunner);
 public sealed record CraftInfo(bool Exists, int Id, V3 Position, float Yaw, int Pilot, int GunL, int GunR);
-public sealed record SideInfo(float Supply, int Kills, int Losses, int Caps, int Platoons);
+public sealed record SideInfo(int Kills, int Losses, int Caps, int Platoons);
 public sealed record EnemyBody(int Id, string Kind, V3 Position);
 
 public sealed record ServerView(bool Connected, int MyId, int MapSeed, float StartX, float StartZ, float Width, float Depth, float SimTime, int Winner,

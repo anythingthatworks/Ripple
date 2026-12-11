@@ -2,7 +2,7 @@
 // on the next map seed.
 void CaptureTick(Rising CaptureNow)
 {
-    if (Map.N == 0 || Economy.Length < 2) return;
+    if (Map.N == 0 || Sides.Length < 2 || AiPaused) return;
     if (Winner >= 0)
     {
         WonFor += Settings.TickDt;
@@ -24,6 +24,6 @@ void CaptureTick(Rising CaptureNow)
     CapF = Keep(CapF, w.CapF);
     CapT = Keep(CapT, w.CapT);
     Winner = w.Winner;
-    Economy = [w.F[0].E, w.F[1].E];
+    Sides = [w.F[0].S, w.F[1].S];
     Events = MergeEvents(Events, w.Log);
 }

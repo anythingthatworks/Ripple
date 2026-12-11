@@ -27,7 +27,7 @@ void CapturePhase(World w)
                     w.CapT[p] = 0;
                     w.CapF[p] = -1;
                     FacW f = w.F[u.Side];
-                    f.E = f.E with { Caps = f.E.Caps + 1 };
+                    f.S = f.S with { Caps = f.S.Caps + 1 };
                     LogEvent(w, $"{SideName(u.Side)} captured {m.Feat[p]} {Tn(w, p)}");
                     int oid = m.ObjAt[p];
                     if (oid >= 0 && ObjControl(w, u.Side, m.Objs[oid]) == "ours")

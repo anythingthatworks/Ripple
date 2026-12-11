@@ -24,8 +24,7 @@ void Upkeep(World w, ref UnitState u, float dt)
     }
     if (t.MaxSupply > 0 && NearDepot(w, u.Side, u.Tile))
     {
-        FacW f = w.F[u.Side];
-        float a = Math.Min(Math.Min(t.MaxSupply - u.Supply, c.DepotRate * dt), f.E.Supply);
-        if (a > 0) { u.Supply += a; f.E = f.E with { Supply = f.E.Supply - a }; SupplyRose(w, u); }
+        float a = Math.Min(t.MaxSupply - u.Supply, c.DepotRate * dt); // unlimited at the depot
+        if (a > 0) { u.Supply += a; SupplyRose(w, u); }
     }
 }

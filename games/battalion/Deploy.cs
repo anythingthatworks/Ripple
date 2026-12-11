@@ -6,9 +6,9 @@ void Deploy(World w, int f)
     HexMap m = w.M;
     (UnitType Type, int Lane, int Lanes, int Lo, int Hi)[] order =
     [
-        (UnitType.Inf, 0, 4, -12, -8), (UnitType.Inf, 1, 4, -12, -8), (UnitType.Inf, 2, 4, -12, -8), (UnitType.Inf, 3, 4, -12, -8),
-        (UnitType.Tank, 0, 2, -22, -16), (UnitType.Tank, 1, 2, -22, -16),
-        (UnitType.Art, 0, 2, -28, -22), (UnitType.Art, 1, 2, -28, -22),
+        (UnitType.Inf, 0, 4, -24, -16), (UnitType.Inf, 1, 4, -24, -16), (UnitType.Inf, 2, 4, -24, -16), (UnitType.Inf, 3, 4, -24, -16),
+        (UnitType.Tank, 0, 2, -44, -32), (UnitType.Tank, 1, 2, -44, -32),
+        (UnitType.Art, 0, 2, -56, -44), (UnitType.Art, 1, 2, -56, -44),
     ];
     foreach ((UnitType type, int lane, int lanes, int lo, int hi) in order)
     {
@@ -25,8 +25,8 @@ void Deploy(World w, int f)
         }
         if (best < 0) continue;
         int[] back = HexLine(m, best, w.F[f].Base).Where(x => x >= 0).ToArray();
-        int truck = back[Math.Min(4, back.Length - 1)];
-        truck = NearestWhere(w, truck, 3, x => w.Occ[x] == 0 && Passable(w, UnitType.Log, x));
+        int truck = back[Math.Min(8, back.Length - 1)];
+        truck = NearestWhere(w, truck, 6, x => w.Occ[x] == 0 && Passable(w, UnitType.Log, x));
         AddBattalion(w, type, f, best, truck, true);
         LogEvent(w, $"{SideName(f)} {type} battalion holds the line at {Tn(w, best)}");
     }

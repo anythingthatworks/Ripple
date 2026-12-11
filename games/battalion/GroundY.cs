@@ -1,8 +1,8 @@
 // Ground height at (x, z) metres, as clients draw it (Terrain.HeightAt): hex levels blended over a
-// grid of HexMeters/20 cells, plus the rolling hills (Hills) and the same small bumps (none on roads: RoadFlat). Rounds stop where they meet it.
+// grid of 5 m cells (whatever the hex size), plus the rolling hills (Hills) and the same small bumps (none on roads: RoadFlat). Rounds stop where they meet it.
 float GroundY(HexMap m, float hm, float x, float z)
 {
-    float cell = hm / 20;
+    float cell = 5f;
     int gw = (int)MathF.Ceiling(hm * (m.W + 0.5f) / cell) + 1;
     int gd = (int)MathF.Ceiling(hm * 0.8660254f * (m.H - 1) / cell) + 2;
     float fx = Math.Clamp(x / cell, 0, gw - 1.001f);

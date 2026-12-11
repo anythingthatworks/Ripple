@@ -38,7 +38,7 @@ public partial class Terrain : Node3D
         _flagList.Clear();
         Map = map;
         _hm = map.HexMeters;
-        Cell = _hm / 20;
+        Cell = 5f; // the ground grid stays 5 m whatever the hex size (the server's GroundY matches)
         LevelHeight = map.LevelMeters;
         int n = map.W * map.H;
         _centerH = new float[n];

@@ -1,7 +1,6 @@
 // One unit type's constants (testbed C.inf / C.tank / C.art / C.log / C.pinf / C.ifv). Bodies: soldiers, tanks or guns it fields.
 record TypeCfg
 {
-    public float Cost { get; init; }
     public float Speed { get; init; }
     public float Range { get; init; }
     public float FireCooldown { get; init; }

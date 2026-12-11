@@ -4,7 +4,7 @@
 // fell.
 void BodiesTick(Rising BodiesNow)
 {
-    if (Map.N == 0 || Economy.Length < 2) return;
+    if (Map.N == 0 || Sides.Length < 2) return;
     Config c = Settings;
     float hm = c.HexMeters;
     float dt = c.TickDt;

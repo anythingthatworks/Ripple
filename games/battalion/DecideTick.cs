@@ -2,7 +2,7 @@
 // triggers come in, see DecidePhase.)
 void DecideTick(Rising DecideNow)
 {
-    if (Winner >= 0 || Map.N == 0 || Economy.Length < 2) return;
+    if (Winner >= 0 || Map.N == 0 || Sides.Length < 2 || AiPaused) return;
     if (Inspecting.Count == 0)
     {
         if (NetDecisions.Length > 0) NetDecisions = ImmutableArray<NetDecision>.Empty;

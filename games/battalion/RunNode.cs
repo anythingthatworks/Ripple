@@ -51,7 +51,7 @@
             int goal = u.Objective >= 0 ? u.Objective : NearestEntry(w, u.Side, u.Tile);
             int best = SearchHex(w, u, k, goal, h =>
             {
-                if (Hdist(w.M, h, me.Tile) < 4) return false;
+                if (Hdist(w.M, h, me.Tile) < 8) return false;
                 foreach (Contact e in k.CombatKnown) if (Hdist(w.M, h, e.Tile) < Hdist(w.M, me.Tile, e.Tile) - 2) return false;
                 return true;
             }, -1);
@@ -65,7 +65,7 @@
             string note = $"hit by artillery {hit}, volleys {u.Volleys}, enemy batteries known {bats}";
             if (!ok) return (false, null, note);
             int goal = u.Objective >= 0 ? u.Objective : u.Tile;
-            int best = SearchHex(w, u, k, goal, h => Hdist(w.M, h, me.Tile) >= 4 && !Exposed(w, h, k), -1);
+            int best = SearchHex(w, u, k, goal, h => Hdist(w.M, h, me.Tile) >= 8 && !Exposed(w, h, k), -1);
             if (best < 0) return (true, null, note);
             u.Volleys = 0;
             return (true, new PlanState { Kind = "relocate", Dest = best, Why = $"shoot and scoot to {Tn(w, best)}" }, note);

@@ -2,7 +2,7 @@
 record FacW
 {
     public int F { get; set; }
-    public Econ E { get; set; }
+    public SideStats S { get; set; }
     public ImmutableSortedDictionary<int, Contact>.Builder Contacts { get; set; }
     public int[] VisCnt { get; set; }
     public float[] Th { get; set; }

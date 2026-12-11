@@ -8,7 +8,7 @@
     get
     {
         HexMap m = Map;
-        if (m.N == 0 || Economy.Length < 2) return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 20\"><text x=\"2\" y=\"14\" fill=\"#888\" font-size=\"10\">no battle yet</text></svg>";
+        if (m.N == 0 || Sides.Length < 2) return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 20\"><text x=\"2\" y=\"14\" fill=\"#888\" font-size=\"10\">no battle yet</text></svg>";
         World wd = MakeWorld(m, Settings, Battle, AllUnits);
         const float r = 10f, w = 17.320508f;
         System.Globalization.CultureInfo inv = System.Globalization.CultureInfo.InvariantCulture;
@@ -143,7 +143,7 @@
         {
             px = 8 + f * mapW / 2;
             py = top;
-            Line($"{sideName[f]}: {leads.Count(l => l.Side == f)} battalions, supply {F(Economy[f].Supply)}, production {F(Economy[f].Prod)}", sideColor[f], 10, true);
+            Line($"{sideName[f]}: {leads.Count(l => l.Side == f)} battalions", sideColor[f], 10, true);
             foreach (UnitState l in leads.Where(l => l.Side == f))
             {
                 int squads = units.Count(u => u.Lead == l.Id && u.Type != UnitType.Log);

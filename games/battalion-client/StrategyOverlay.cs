@@ -158,10 +158,14 @@ public partial class StrategyOverlay : Node3D
                 }
             }
         }
+        Dictionary<int, StrategyNodeView> byId = _net.StrategyNodes.ToDictionary(p => p.Id);
+        // a position aimed at a point its own side holds is faded: nothing to take there
+        bool Friendly(StrategyNodeView p) => p.Owner >= 0 && byId.TryGetValue(p.Target, out StrategyNodeView t) && t.Owner == p.Owner;
         // each assault point: its shortest walk in to its point, green, with an arrowhead short of the point
         foreach (StrategyNodeView p in _net.StrategyNodes)
         {
             if (p.Kind != "assault") continue;
+            Color ac = Friendly(p) ? AssaultCol with { A = 0.12f } : AssaultCol;
             for (int i = 1; i < p.Approach.Length; i++)
             {
                 int a = p.Approach[i - 1], b = p.Approach[i];
@@ -169,16 +173,16 @@ public partial class StrategyOverlay : Node3D
                 Vector3 ca = _terrain.HexCenter(a), cb = _terrain.HexCenter(b);
                 Vector3[] seg = new Vector3[5];
                 for (int s = 0; s < seg.Length; s++) seg[s] = Ground(ca.Lerp(cb, s / 4f), 4);
-                _paths.Add((seg, AssaultCol, 3f));
-                if (i == Math.Max(1, p.Approach.Length - 2)) _arrows.Add((Ground(ca.Lerp(cb, 0.5f), 4), (cb - ca).Normalized(), AssaultCol));
+                _paths.Add((seg, ac, 3f));
+                if (i == Math.Max(1, p.Approach.Length - 2)) _arrows.Add((Ground(ca.Lerp(cb, 0.5f), 4), (cb - ca).Normalized(), ac));
             }
         }
         // each 2nd-order position: a thin straight line to the point it shoots at
-        Dictionary<int, StrategyNodeView> byId = _net.StrategyNodes.ToDictionary(p => p.Id);
         foreach (StrategyNodeView p in _net.StrategyNodes)
         {
             if (p.Kind != "fire" || !byId.TryGetValue(p.Target, out StrategyNodeView t) || p.Tile < 0 || p.Tile >= n || t.Tile < 0 || t.Tile >= n) continue;
             Color lc = p.Owner >= 0 ? SideCol[p.Owner] with { A = 0.6f } : FireLineCol; // in its owner's colour
+            if (Friendly(p)) lc.A = 0.1f;
             _paths.Add(([Ground(_terrain.HexCenter(p.Tile), 4), Ground(_terrain.HexCenter(t.Tile), 4)], lc, 1.5f));
         }
         foreach (StrategyNodeView p in _net.StrategyNodes)
@@ -200,6 +204,7 @@ public partial class StrategyOverlay : Node3D
                 _ => (Colors.White, p.Kind.ToUpperInvariant(), hexR),
             };
             if ((p.Tier == 1 || p.Kind == "fire") && p.Owner >= 0) col = SideCol[p.Owner].Lightened(0.25f); // its owner's
+            if ((p.Kind == "fire" || p.Kind == "assault") && Friendly(p)) col.A = 0.2f;
             Vector3 c = _terrain.HexCenter(p.Tile);
             _points.Add(new Point { At = Ground(c, 3), Radius = Math.Max(r, p.Tier >= 2 ? 12 : 20), Col = col, Text = text, Tier = p.Tier });
         }
@@ -222,13 +227,14 @@ public partial class StrategyOverlay : Node3D
             lab.FontSize = _points[i].Tier >= 2 ? 15 : 22;
             lab.Text = _points[i].Text;
             lab.Modulate = _points[i].Col;
+            lab.OutlineModulate = Colors.Black with { A = _points[i].Col.A }; // a faded point's label fades whole
         }
         for (int i = _points.Count; i < _labels.Count; i++) _labels[i].Visible = false;
         Dictionary<string, int> kinds = _net.StrategyNodes.GroupBy(p => p.Kind).ToDictionary(g => g.Key, g => g.Count());
         int K(string k) => kinds.TryGetValue(k, out int c) ? c : 0;
         _keyText.Text = $"STRATEGY LAYER   {_net.StrategyNodes.Count(p => p.Tier == 1)} points, {K("fire")} fire positions, {K("assault")} assault points\n" +
             $"1st: towns {K("town")}   factories {K("factory")}   oil {K("oil")}   bridges {K("bridge")}   crossroads {K("crossroads")}\n" +
-            "territory: blue and red, each hex to the side whose supply a truck reaches more\n    easily; white: the front. Points and fire positions in their side's colour\n" +
+            "territory: blue and red, each hex to the side whose supply a truck reaches more\n    easily; white: the front. Points and fire positions in their side's colour\n    (positions aimed at their own side's points are faded)\n" +
             "2nd (height above the point): positions to shoot at a point from,\n" +
             "    a thin line to the point\n" +
             "green: assault points: the closest hex of each forest and each stretch of\n    ground a terrain level up, within 20 hexes, with the shortest way in\n" +

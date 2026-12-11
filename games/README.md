@@ -104,7 +104,7 @@ Each 1st-order point has its cheapest truck route to each side's supply (`Supply
 slower, climbs costly). The map is split into territory (`Territory`): each hex goes to the side whose supply a truck
 reaches more easily, and each point and fire position to the side whose ground it stands on (`Owner`). In the client,
 F2 draws it all over the battlefield: the territory washed blue and red with the front in white, the points and fire
-positions in their side's colour, a thin line from each fire position to its point, each assault point's walk in
+positions in their side's colour, a thin line from each fire position to its point, (positions aimed at their own side's points faded), each assault point's walk in
 (green), and the supply routes in blue and red.
 In the overview (Tab), the mouse wheel zooms toward the cursor, dragging pans, and Home shows the whole battlefield again.
 

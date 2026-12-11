@@ -103,8 +103,10 @@ public sealed class StrategyNodeView
 {
     public int Id, Tile, Size;
     public int Side = -1;
-    /// <summary>Per side: the next point on the best way back to that side's supply (-1 at its supply, or none), and the effort of the whole way (-1: none).</summary>
-    public int[] SupplyNext = [];
+    /// <summary>Per side: the hexes of the cheapest truck route back to that side's supply (empty: none), and its effort (-1: none).</summary>
+    public int[][] SupplyPath = [];
+    /// <summary>The side whose supply is easier to reach: the side it starts on (-1: neither).</summary>
+    public int Lean = -1;
     public float[] SupplyCost = [];
     public string Kind = "";
     public float Height, Prominence;
@@ -163,6 +165,8 @@ public sealed class NetClient : INetEventListener
     /// <summary>The server's strategy layer (NetStrategy): the points worth holding and the pathways between them.</summary>
     public StrategyNodeView[] StrategyNodes = [];
     public StrategyEdgeView[] StrategyEdges = [];
+    /// <summary>The starting front: pairs of neighbouring hexes (a, b, a, b, ...) across the border between blue's ground and red's.</summary>
+    public int[] StrategyFront = [];
     public int StrategyVersion;
     public Dictionary<int, UnitView> Units = new();
     public Dictionary<int, PlayerView> Players = new();
@@ -292,12 +296,13 @@ public sealed class NetClient : INetEventListener
             StrategyNodes = Arr(st, "Nodes", x => new StrategyNodeView
             {
                 Id = I(x, "Id"), Kind = S(x, "Kind"), Tile = I(x, "Tile"), Size = I(x, "Size"), Height = F(x, "Height"), Prominence = F(x, "Prominence"), Side = x.TryGetProperty("Side", out JsonElement sd) ? sd.GetInt32() : -1,
-                SupplyNext = Arr(x, "SupplyNext", p => p.GetInt32()), SupplyCost = Arr(x, "SupplyCost", p => p.GetSingle()),
+                SupplyPath = Arr(x, "SupplyPath", p => System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(p.EnumerateArray(), h => h.GetInt32()))), Lean = x.TryGetProperty("Lean", out JsonElement ln) ? ln.GetInt32() : -1, SupplyCost = Arr(x, "SupplyCost", p => p.GetSingle()),
             });
             StrategyEdges = Arr(st, "Edges", x => new StrategyEdgeView
             {
                 A = I(x, "A"), B = I(x, "B"), Kind = S(x, "Kind"), Meters = F(x, "Meters"), Cost = F(x, "Cost"), Path = Arr(x, "Path", p => p.GetInt32()),
             });
+            StrategyFront = Arr(st, "Front", p => p.GetInt32());
             StrategyVersion++;
         }
         if (g.TryGetProperty("NetOwner", out JsonElement o) && o.ValueKind == JsonValueKind.Array)

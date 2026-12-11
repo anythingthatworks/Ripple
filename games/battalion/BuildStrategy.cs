@@ -7,14 +7,16 @@
 //  that a detour through a third point makes barely longer (DetourSlack) is left out: that point lies on the way.
 //  Effort is metres: a road halves it, forest makes it 1.6 times, every metre climbed costs ClimbCost and descended
 //  DescentCost; water without a bridge cannot be crossed.
-//  Supply: for each side, every point's best way back along the pathways to one of that side's supply roads (SupplyNext).
+//  Supply: for each side, every point's cheapest truck route over the ground back to one of that side's supply roads
+//  (SupplyPath), and the starting front (Front): the borders between ground nearer one side's supply and the other's.
 StrategyMap BuildStrategy(HexMap m, float hm)
 {
     const float HillRadius = 300, HillRing = 600, HillProminence = 20, HillSpacing = 600, CrossSpacing = 300;
     const int MaxHills = 24;
     const float ClimbCost = 8, DescentCost = 2, DetourSlack = 1.12f;
+    const float TruckRoad = 0.4f, TruckOff = 1.6f; // Config.RoadMult and LogOffroadMult
     int n = m.N;
-    if (n == 0) return new StrategyMap(ImmutableArray<StratNode>.Empty, ImmutableArray<StratEdge>.Empty);
+    if (n == 0) return new StrategyMap(ImmutableArray<StratNode>.Empty, ImmutableArray<StratEdge>.Empty, ImmutableArray<int>.Empty);
     float[] h = new float[n];
     for (int t = 0; t < n; t++) h[t] = HexHeight(m, hm, t);
     bool Water(int t) => m.Lake[t] || (m.River[t] && !m.Bridge[t]);
@@ -149,34 +151,62 @@ StrategyMap BuildStrategy(HexMap m, float hm)
             edges.Add(new StratEdge(a, b, kind, steps * hm, c, path));
         }
 
-    // the way back to supply: for each side, the cheapest way along the pathways from every point to one of its supply roads
-    int[][] next = new int[2][];
+    // the way back to supply, for each side: the cheapest truck route over the ground (not along the pathways) from every hex
+    // to one of its supply roads. Trucks go RoadMult on roads and LogOffroadMult off them, forest slower still, climbs cost.
+    float TruckStep(int a, int b)
+    {
+        if (Water(b)) return float.PositiveInfinity;
+        float c = RoadLink(a, b) ? hm * TruckRoad : m.Forest[b] ? hm * TruckOff * 1.6f : hm * TruckOff;
+        float d = h[b] - h[a];
+        return c + (d > 0 ? d * ClimbCost : -d * DescentCost);
+    }
     float[][] far = new float[2][];
+    int[][] back = new int[2][];
     for (int side = 0; side < 2; side++)
     {
-        next[side] = new int[k];
-        far[side] = new float[k];
+        far[side] = new float[n];
+        back[side] = new int[n];
         System.Collections.Generic.PriorityQueue<int, float> q = new System.Collections.Generic.PriorityQueue<int, float>();
-        for (int i = 0; i < k; i++)
-        {
-            next[side][i] = -1;
-            far[side][i] = nodes[i].Kind == "supply" && nodes[i].Side == side ? 0 : float.PositiveInfinity;
-            if (far[side][i] == 0) q.Enqueue(i, 0);
-        }
+        for (int t = 0; t < n; t++) { far[side][t] = float.PositiveInfinity; back[side][t] = -1; }
+        foreach (StratNode p in nodes)
+            if (p.Kind == "supply" && p.Side == side) { far[side][p.Tile] = 0; q.Enqueue(p.Tile, 0); }
         while (q.Count > 0)
         {
-            q.TryDequeue(out int i, out float d);
-            if (d > far[side][i]) continue;
-            foreach (StratEdge e in edges)
+            q.TryDequeue(out int t, out float d);
+            if (d > far[side][t]) continue;
+            foreach (int x in m.Nb[t])
             {
-                if (e.A != i && e.B != i) continue;
-                int j = e.A == i ? e.B : e.A;
-                if (d + e.Cost < far[side][j]) { far[side][j] = d + e.Cost; next[side][j] = i; q.Enqueue(j, far[side][j]); }
+                float nd = d + TruckStep(x, t); // the truck's way runs from x back to t
+                if (nd < far[side][x]) { far[side][x] = nd; back[side][x] = t; q.Enqueue(x, nd); }
             }
         }
     }
-    for (int i = 0; i < k; i++)
-        nodes[i] = nodes[i] with { SupplyNext = [next[0][i], next[1][i]], SupplyCost = [Reached(far[0][i]), Reached(far[1][i])] };
+    ImmutableArray<int> Route(int side, int t)
+    {
+        ImmutableArray<int>.Builder p = ImmutableArray.CreateBuilder<int>();
+        if (far[side][t] < float.PositiveInfinity)
+            for (int x = t; x >= 0; x = back[side][x]) p.Add(x);
+        return p.ToImmutable();
+    }
     float Reached(float c) => c < float.PositiveInfinity ? c : -1; // JSON has no infinity
-    return new StrategyMap(nodes.ToImmutable(), edges.ToImmutable());
+    for (int i = 0; i < k; i++)
+    {
+        int t = nodes[i].Tile;
+        int lean = far[0][t] < far[1][t] ? 0 : far[1][t] < far[0][t] ? 1 : -1;
+        nodes[i] = nodes[i] with { SupplyPath = [Route(0, t), Route(1, t)], SupplyCost = [Reached(far[0][t]), Reached(far[1][t])], Lean = lean };
+    }
+
+    // the starting front: every border between a hex nearer blue supply and one nearer red supply (by truck effort)
+    ImmutableArray<int>.Builder front = ImmutableArray.CreateBuilder<int>();
+    for (int t = 0; t < n; t++)
+    {
+        if (!(far[0][t] < float.PositiveInfinity && far[1][t] < float.PositiveInfinity)) continue;
+        bool blue = far[0][t] <= far[1][t];
+        foreach (int x in m.Nb[t])
+        {
+            if (x < t || !(far[0][x] < float.PositiveInfinity && far[1][x] < float.PositiveInfinity)) continue;
+            if (blue != (far[0][x] <= far[1][x])) { front.Add(t); front.Add(x); }
+        }
+    }
+    return new StrategyMap(nodes.ToImmutable(), edges.ToImmutable(), front.ToImmutable());
 }

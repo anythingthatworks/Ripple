@@ -8,13 +8,13 @@ namespace Battalion;
 /// <summary>
 /// The strategy layer (the server's NetStrategy) drawn over the battlefield: every point worth holding (towns, factories, oil,
 /// bridges, crossroads, supply roads, hills) as a ring with its name, every pathway between two points draped faintly over
-/// the ground, and over it each point's best way back to each side's supply (blue and red, arrows toward supply). Lines keep the same width on screen however far away
+/// the ground, the starting front (white: where blue's supply and red's are equally easy to reach), and each point's cheapest truck route back to its side's supply (arrows toward supply). Lines keep the same width on screen however far away
 /// they are, and show through hills. A button (top right) and F2 show and hide it; a key sits under the button.
 /// </summary>
 public partial class StrategyOverlay : Node3D
 {
     private static readonly Color LatticeCol = new(0.92f, 0.94f, 0.98f, 0.3f);
-    private const float RouteGap = 7; // metres beside the pathway a supply route runs
+    private static readonly Color FrontCol = new(1f, 1f, 1f, 0.95f);
     private static readonly Color[] SideCol = [new(0.15f, 0.4f, 1f), new(1f, 0.18f, 0.12f)];
 
     private sealed class Point
@@ -23,6 +23,7 @@ public partial class StrategyOverlay : Node3D
         public float Radius;
         public Color Col;
         public string Text = "";
+        public int Lean = -1;
     }
 
     private ImmediateMesh _mesh;
@@ -68,7 +69,7 @@ public partial class StrategyOverlay : Node3D
         _button.AddThemeFontSizeOverride("font_size", 16);
         _button.Toggled += on => SetShown(on);
         layer.AddChild(_button);
-        _key = new PanelContainer { AnchorLeft = 1, AnchorRight = 1, OffsetLeft = -430, OffsetRight = -12, OffsetTop = 52, Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
+        _key = new PanelContainer { AnchorLeft = 1, AnchorRight = 1, OffsetLeft = -560, OffsetRight = -12, OffsetTop = 52, Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
         _key.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = new Color(0.06f, 0.07f, 0.09f, 0.82f), ContentMarginLeft = 12, ContentMarginRight = 12, ContentMarginTop = 8, ContentMarginBottom = 8, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6, CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6 });
         _keyText = new Label();
         _keyText.AddThemeFontSizeOverride("font_size", 14);
@@ -111,6 +112,7 @@ public partial class StrategyOverlay : Node3D
         foreach (Point p in _points)
         {
             Ring(cam, p.At, p.Radius, p.Col, 4);
+            if (p.Lean >= 0) Ring(cam, p.At, p.Radius * 0.6f, SideCol[p.Lean], 5); // the side it starts on
             Line(cam, p.At, p.At + Vector3.Up * 30, p.Col, 3);
         }
         _mesh.SurfaceEnd();
@@ -148,23 +150,36 @@ public partial class StrategyOverlay : Node3D
             drape[(e.A, e.B)] = pts.ToArray();
             _paths.Add((pts.ToArray(), LatticeCol, 2f)); // the whole lattice, faint
         }
-        // each point's best way back to each side's supply: the pathway to its next point, in the side's colour, beside
-        // the pathway (blue on its left, red on its right, going from A to B), with an arrowhead toward supply
+        // each point's cheapest truck route back to supply, for the side whose supply is easier to reach (the side it starts
+        // on), in that side's colour, with arrowheads toward supply every 10 hexes; routes that share road are drawn once
+        HashSet<(int, int)> drawn = new();
+        HashSet<int> arrowAt = new();
         foreach (StrategyNodeView p in _net.StrategyNodes)
-            for (int side = 0; side < 2 && side < p.SupplyNext.Length; side++)
+        {
+            if (p.Lean < 0 || p.Lean >= p.SupplyPath.Length) continue;
+            int[] path = p.SupplyPath[p.Lean];
+            Color col = SideCol[p.Lean];
+            for (int i = 1; i < path.Length; i++)
             {
-                int to = p.SupplyNext[side];
-                bool forward = drape.TryGetValue((p.Id, to), out Vector3[] line);
-                if (!forward && !drape.TryGetValue((to, p.Id), out line)) continue;
-                Vector3[] route = Beside(line, side == 0 ? -RouteGap : RouteGap);
-                if (!forward) Array.Reverse(route);
-                _paths.Add((route, SideCol[side], 4.5f));
-                int mid = route.Length / 2;
-                Vector3 dir = (route[Math.Min(route.Length - 1, mid + 1)] - route[Math.Max(0, mid - 1)]) with { Y = 0 };
-                if (dir.LengthSquared() < 1e-4f) continue;
-                dir = dir.Normalized();
-                _arrows.Add((route[mid], dir, SideCol[side]));
+                int a = path[i - 1], b = path[i];
+                if (a < 0 || a >= n || b < 0 || b >= n || !drawn.Add((a, b))) continue;
+                Vector3 ca = _terrain.HexCenter(a), cb = _terrain.HexCenter(b);
+                Vector3[] seg = new Vector3[5];
+                for (int s = 0; s < seg.Length; s++) seg[s] = Ground(ca.Lerp(cb, s / 4f), 4);
+                _paths.Add((seg, col, 4.5f));
+                if (i % 10 == 5 && arrowAt.Add(a)) _arrows.Add((Ground(ca.Lerp(cb, 0.5f), 4), (cb - ca).Normalized(), col));
             }
+        }
+        // the starting front: the hex edges between ground nearer blue's supply and ground nearer red's
+        float edgeHalf = m.HexMeters / (2 * MathF.Sqrt(3));
+        int[] front = _net.StrategyFront;
+        for (int i = 0; i + 1 < front.Length; i += 2)
+        {
+            if (front[i] < 0 || front[i] >= n || front[i + 1] < 0 || front[i + 1] >= n) continue;
+            Vector3 ca = _terrain.HexCenter(front[i]), cb = _terrain.HexCenter(front[i + 1]);
+            Vector3 mid = (ca + cb) / 2, along = (cb - ca).Normalized(), across = new Vector3(-along.Z, 0, along.X);
+            _paths.Add(([Ground(mid - across * edgeHalf, 5), Ground(mid, 5), Ground(mid + across * edgeHalf, 5)], FrontCol, 6f));
+        }
         foreach (StrategyNodeView p in _net.StrategyNodes)
         {
             if (p.Tile < 0 || p.Tile >= n) continue;
@@ -182,7 +197,7 @@ public partial class StrategyOverlay : Node3D
                 _ => (Colors.White, p.Kind.ToUpperInvariant(), hexR),
             };
             Vector3 c = _terrain.HexCenter(p.Tile);
-            _points.Add(new Point { At = Ground(c, 3), Radius = Math.Max(r, 20), Col = col, Text = text });
+            _points.Add(new Point { At = Ground(c, 3), Radius = Math.Max(r, 20), Col = col, Text = text, Lean = p.Lean });
         }
         // labels: one per point, above its stem
         for (int i = 0; i < _points.Count; i++)
@@ -209,22 +224,10 @@ public partial class StrategyOverlay : Node3D
         _keyText.Text = $"STRATEGY LAYER   {_net.StrategyNodes.Length} points, {_net.StrategyEdges.Length} pathways\n" +
             $"towns {K("town")}   factories {K("factory")}   oil {K("oil")}   bridges {K("bridge")}\n" +
             $"crossroads {K("crossroads")}   supply roads {K("supply")}   hills {K("hill")}\n" +
-            "faint lines: every pathway between neighbouring points\n" +
-            "blue / red: each point's best way back to that side's supply,\n" +
-            "    arrows pointing toward supply";
-    }
-
-    /// <summary>The line moved sideways by d metres (positive: to the right going along it).</summary>
-    private static Vector3[] Beside(Vector3[] line, float d)
-    {
-        Vector3[] r = new Vector3[line.Length];
-        for (int i = 0; i < line.Length; i++)
-        {
-            Vector3 dir = (line[Math.Min(line.Length - 1, i + 1)] - line[Math.Max(0, i - 1)]) with { Y = 0 };
-            Vector3 right = dir.LengthSquared() < 1e-6f ? Vector3.Zero : new Vector3(-dir.Z, 0, dir.X).Normalized();
-            r[i] = line[i] + right * d;
-        }
-        return r;
+            "white: the starting front (which side's supply is easier to reach)\n" +
+            "blue / red: each point's cheapest truck route back to its side's supply\n" +
+            "    (arrows toward supply); inner ring: the side a point starts on\n" +
+            "faint lines: every pathway between neighbouring points";
     }
 
     /// <summary>How many metres one pixel of the screen covers at p.</summary>

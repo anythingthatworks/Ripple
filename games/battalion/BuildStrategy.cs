@@ -1,30 +1,25 @@
-// The strategy layer of a map: the points worth fighting over, the positions to fight for them from, and the ways between.
+// The strategy layer of a map: the points worth fighting over, the positions to shoot at them from, and the supply lines.
 //  1st order (Tier 1): the objectives: towns, factories and oil fields (buildings), bridges and crossroads, and every other
 //  road junction CrossSpacing from the rest. (Entry roads are points too, tier 0: where supply comes from.)
 //  2nd order: for each 1st-order point, up to FirePerPoint positions to shoot at it from: hexes FireNear to FireFar from
 //  it that see it (line of sight over ground and forest canopy), scored for height above it, a forest edge to shoot out
-//  of (forest less), and nearness (the best two always, more only if they score MinScore); none closer than Spacing to
-//  another position.
-//  3rd order (off for now: StagePerPoint 0): for each 2nd-order position, up to StagePerPoint positions to attack it from, picked the same way, StageNear
-//  to StageFar from it and farther out from its 1st-order point than it is.
-//  Attacks (Attacks) flow inward: from each 3rd-order position to its 2nd-order one, and from each 2nd-order position to
-//  its 1st-order point, each the approach that keeps most out of sight of where it goes (behind ground, in forest, on
-//  higher ground): being seen costs most within AttackNear, nothing beyond AttackFar, less in forest and on higher ground.
-//  Supply: for each side, every point's cheapest truck route over the ground back to one of that side's entry roads
-//  (SupplyPath; trucks go TruckRoad on roads and TruckOff off them, forest slower, climbs cost), the side whose supply is
-//  easier to reach (Lean), and the starting front (Front): the borders between ground nearer one side's supply and the
-//  other's. Water without a bridge cannot be crossed.
+//  of (forest less), and nearness (the best two always, more only if they score MinScore); Spread apart from the other
+//  positions on the same point, Spacing from any other.
+//  3rd order (off for now: StagePerPoint 0): for each 2nd-order position, up to StagePerPoint positions to attack it from,
+//  picked the same way, StageNear to StageFar from it and farther out from its 1st-order point than it is.
+//  Supply: for each side, every 1st-order point's cheapest truck route over the ground back to one of that side's entry
+//  roads (SupplyPath; trucks go TruckRoad on roads and TruckOff off them, forest slower, climbs cost). Water without a
+//  bridge cannot be crossed.
 StrategyMap BuildStrategy(HexMap m, float hm)
 {
-    const float CrossSpacing = 300, Spacing = 200, Canopy = 12;
-    const float FireNear = 150, FireFar = 2000, StageNear = 150, StageFar = 600;
+    const float CrossSpacing = 300, Spacing = 200, Spread = 500, Canopy = 12;
+    const float FireNear = 150, FireFar = 4000, StageNear = 150, StageFar = 600;
     const int FirePerPoint = 4, StagePerPoint = 0; // no 3rd order for now
     const float MinScore = 5;
     const float ClimbCost = 8, DescentCost = 2;
     const float TruckRoad = 0.4f, TruckOff = 1.6f; // Config.RoadMult and LogOffroadMult
-    const float AttackNear = 1000, AttackFar = 2000, ExposeCost = 6;
     int n = m.N;
-    if (n == 0) return new StrategyMap(ImmutableArray<StratNode>.Empty, ImmutableArray<int>.Empty, ImmutableArray<StratAttack>.Empty);
+    if (n == 0) return new StrategyMap(ImmutableArray<StratNode>.Empty);
     float[] h = new float[n];
     for (int t = 0; t < n; t++) h[t] = HexHeight(m, hm, t);
     bool Water(int t) => m.Lake[t] || (m.River[t] && !m.Bridge[t]);
@@ -72,6 +67,7 @@ StrategyMap BuildStrategy(HexMap m, float hm)
 
     // 2nd and 3rd order: the best positions to shoot at a point from
     int gap = (int)MathF.Ceiling(Spacing / hm);
+    int spread = (int)MathF.Ceiling(Spread / hm); // between the positions on one point
     void Positions(int target, int tier, int count, float near, float far, Func<int, bool> allowed)
     {
         int tt = nodes[target].Tile;
@@ -79,18 +75,19 @@ StrategyMap BuildStrategy(HexMap m, float hm)
         foreach (int x in InRadius(m, tt, (int)MathF.Ceiling(far / hm)))
         {
             float d = Hdist(m, tt, x) * hm;
-            if (d < near || d > far || Water(x) || taken[x] || !allowed(x) || !InSight(tt, x)) continue;
+            if (d < near || d > far || Water(x) || taken[x] || !allowed(x)) continue;
             float above = h[x] - h[tt];
             bool edge = m.Forest[x] && m.Nb[x].Any(y => !m.Forest[y] && !Water(y));
             string cover = edge ? "forest edge" : above >= 10 ? "high ground" : m.Forest[x] ? "forest" : "open";
-            float score = Math.Clamp(above, -20, 40) + (edge ? 30 : m.Forest[x] ? 12 : 0) - d / 200;
+            float score = Math.Clamp(above, -20, 100) + (edge ? 30 : m.Forest[x] ? 12 : 0) - d / 250;
             found.Add((x, score, above, cover));
         }
         int added = 0;
         foreach ((int x, float score, float above, string cover) in found.OrderByDescending(f => f.Score).ThenBy(f => f.Tile))
         {
             if (added >= count || (added >= 2 && score < MinScore)) break; // the best two whatever their score, then only good ones
-            if (nodes.Any(p => Hdist(m, p.Tile, x) < gap)) continue;
+            if (nodes.Any(p => Hdist(m, p.Tile, x) < (p.Target == target ? spread : gap))) continue;
+            if (!InSight(tt, x)) continue; // the costly test, only for the best
             nodes.Add(new StratNode(nodes.Count, tier == 2 ? "fire" : "staging", tier, x, 1, h[x], -1, -1, target, above, cover));
             added++;
         }
@@ -145,68 +142,10 @@ StrategyMap BuildStrategy(HexMap m, float hm)
     float Reached(float c) => c < float.PositiveInfinity ? c : -1; // JSON has no infinity
     for (int i = 0; i < k; i++)
     {
+        if (nodes[i].Tier != 1) { nodes[i] = nodes[i] with { SupplyPath = [], SupplyCost = [] }; continue; } // never default: JSON can't write it
         int t = nodes[i].Tile;
-        int lean = far[0][t] < far[1][t] ? 0 : far[1][t] < far[0][t] ? 1 : -1;
-        nodes[i] = nodes[i] with { SupplyPath = [Route(0, t), Route(1, t)], SupplyCost = [Reached(far[0][t]), Reached(far[1][t])], Lean = lean };
+        nodes[i] = nodes[i] with { SupplyPath = [Route(0, t), Route(1, t)], SupplyCost = [Reached(far[0][t]), Reached(far[1][t])] };
     }
 
-    // attacks, inward: 3rd order to 2nd, 2nd to 1st, each out of sight of where it goes as much as it can be
-    int farHex = (int)MathF.Ceiling(AttackFar / hm);
-    ImmutableArray<StratAttack>.Builder attacks = ImmutableArray.CreateBuilder<StratAttack>();
-    for (int target = 0; target < k; target++)
-    {
-        int tt = nodes[target].Tile;
-        System.Collections.Generic.List<int> from = new System.Collections.Generic.List<int>();
-        for (int i = 0; i < k; i++) if (nodes[i].Target == target) from.Add(i);
-        if (from.Count == 0) continue;
-        float[] expose = new float[n]; // how much being in this hex shows to the target, 0..1, weighted by nearness
-        foreach (int x in InRadius(m, tt, farHex))
-        {
-            float d = Hdist(m, tt, x) * hm;
-            float near = d <= AttackNear ? 1 : Math.Max(0, (AttackFar - d) / (AttackFar - AttackNear));
-            if (near <= 0 || !InSight(tt, x)) continue;
-            expose[x] = near * (m.Forest[x] ? 0.15f : 1) * (h[x] > h[tt] + 5 ? 0.6f : 1);
-        }
-        float[] cost = new float[n]; // the effort of the way from a hex to the target
-        int[] toward = new int[n];
-        for (int t = 0; t < n; t++) { cost[t] = float.PositiveInfinity; toward[t] = -1; }
-        System.Collections.Generic.PriorityQueue<int, float> q = new System.Collections.Generic.PriorityQueue<int, float>();
-        cost[tt] = 0;
-        q.Enqueue(tt, 0);
-        while (q.Count > 0)
-        {
-            q.TryDequeue(out int t, out float d);
-            if (d > cost[t]) continue;
-            foreach (int x in m.Nb[t])
-            {
-                if (Water(x)) continue;
-                float climb = h[t] - h[x]; // walking from x into t
-                float step = hm * (m.Forest[x] ? 1.3f : 1) * (1 + ExposeCost * expose[x]) + (climb > 0 ? climb * 3 : -climb);
-                if (d + step < cost[x]) { cost[x] = d + step; toward[x] = t; q.Enqueue(x, cost[x]); }
-            }
-        }
-        foreach (int f in from)
-        {
-            int ft = nodes[f].Tile;
-            if (!(cost[ft] < float.PositiveInfinity)) continue;
-            ImmutableArray<int>.Builder path = ImmutableArray.CreateBuilder<int>();
-            float exposed = 0;
-            for (int x = ft; x >= 0; x = toward[x]) { path.Add(x); if (expose[x] >= 0.5f) exposed += hm; }
-            attacks.Add(new StratAttack(f, target, nodes[f].Lean, nodes[f].Tier == 3 ? "approach" : "assault", cost[ft], exposed, path.ToImmutable()));
-        }
-    }
-
-    // the starting front: every border between a hex nearer blue supply and one nearer red supply (by truck effort)
-    ImmutableArray<int>.Builder front = ImmutableArray.CreateBuilder<int>();
-    for (int t = 0; t < n; t++)
-    {
-        if (!(far[0][t] < float.PositiveInfinity && far[1][t] < float.PositiveInfinity)) continue;
-        bool blue = far[0][t] <= far[1][t];
-        foreach (int x in m.Nb[t])
-        {
-            if (x < t || !(far[0][x] < float.PositiveInfinity && far[1][x] < float.PositiveInfinity)) continue;
-            if (blue != (far[0][x] <= far[1][x])) { front.Add(t); front.Add(x); }
-        }
-    }
-    return new StrategyMap(nodes.ToImmutable(), front.ToImmutable(), attacks.ToImmutable());
+    return new StrategyMap(nodes.ToImmutable());
 }

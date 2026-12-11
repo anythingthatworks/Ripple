@@ -411,6 +411,7 @@ public partial class Main : Node3D
             }
             if (b.ButtonIndex is MouseButton.Left or MouseButton.Right or MouseButton.Middle) { _ovDrag = b.Pressed; return true; }
         }
+        if (_ovDrag && !Input.IsMouseButtonPressed(MouseButton.Left) && !Input.IsMouseButtonPressed(MouseButton.Right) && !Input.IsMouseButtonPressed(MouseButton.Middle)) _ovDrag = false; // a release that went elsewhere
         if (e is InputEventMouseMotion mm && _ovDrag)
         {
             _ovFocus += OverviewGround(mm.Position - mm.Relative) - OverviewGround(mm.Position);

@@ -89,19 +89,17 @@ For now the AI is paused (`AiPaused`, true): the Vision to Upkeep phases skip, s
 The battle clock runs, the opening battalions deploy, and players can still move and shoot.
 
 The strategy layer (`Strategy`, built once per map by `BuildStrategy`, sent to clients as `NetStrategy`) is for ordering
-battalions where to attack and where to fall back to. Its points come in three orders:
+battalions where to attack and where to fall back to. For now it has no sides: nobody owns a point and there is no front.
+Its points:
 1. the points worth fighting over: towns, factories and oil fields, bridges, and crossroads;
-2. for each of those, up to 4 positions to shoot at it from: hexes 150 m to 2 km away that see it (line of sight over ground
-   and forest canopy), scored for height above it, a forest edge to shoot out of, and nearness;
-3. (off for now) for each of those, up to 2 positions to attack it from, picked the same way, 150 to 600 m from it and
-   farther out.
+2. for each of those, up to 4 positions to shoot at it from: hexes 150 m to 4 km away that see it (line of sight over
+   ground and forest canopy), scored for height above it, a forest edge to shoot out of, and (a little) nearness, 500 m
+   apart, so a mountain a few km off can be the place to shell a town from;
+3. (off for now) for each of those, up to 2 positions to attack it from.
 
-Attacks (`Attacks`) flow inward, 3rd order to 2nd to 1st, each the approach that keeps most out of sight of where it goes
-(sight within 1 km costing most and none beyond 2 km, less in forest and on higher ground). The starting front (`Front`)
-is the border between ground nearer blue's supply and ground nearer red's, by truck effort (roads 0.4, off-road 1.6,
-forest slower, climbs costly); each point leans to the side whose supply is easier to reach (`Lean`) and has its cheapest
-truck route back to it (`SupplyPath`). In the client, the "Strategy layer" button (top right) or F2 draws it all over the
-battlefield: the front in white, supply routes in blue and red, the attacks dotted (3rd to 2nd) and dashed (2nd to 1st).
+Each 1st-order point has its cheapest truck route to each side's supply (`SupplyPath`; roads 0.4, off-road 1.6, forest
+slower, climbs costly). In the client, the "Strategy layer" button (top right) or F2 draws it all over the battlefield:
+the points, a thin line from each 2nd-order position to its point, and the supply routes in blue and red.
 In the overview (Tab), the mouse wheel zooms toward the cursor, dragging pans, and Home shows the whole battlefield again.
 
 The AI has no decision tick: units decide when something happens to them, in the frame it happens (every phase that raises

@@ -105,8 +105,6 @@ public sealed class StrategyNodeView
     public int Side = -1;
     /// <summary>Per side: the hexes of the cheapest truck route back to that side's supply (empty: none), and its effort (-1: none).</summary>
     public int[][] SupplyPath = [];
-    /// <summary>The side whose supply is easier to reach: the side it starts on (-1: neither).</summary>
-    public int Lean = -1;
     public float[] SupplyCost = [];
     public string Kind = "";
     /// <summary>1: a point worth fighting over; 2 ("fire"): a position to shoot at Target from; 3 ("staging"): a position
@@ -114,15 +112,6 @@ public sealed class StrategyNodeView
     public int Tier, Target = -1;
     public float Height, Above;
     public string Cover = "";
-}
-
-/// <summary>The way from point From to the point it targets, To (Kind "approach" from a 3rd-order position to its 2nd, "assault" from a 2nd to its 1st): hexes from From to To, out of To's sight where it can be.</summary>
-public sealed class StrategyAttackView
-{
-    public int From, To, Side;
-    public string Kind = "";
-    public float Cost, Exposed;
-    public int[] Path = [];
 }
 
 public sealed class FxView
@@ -169,9 +158,6 @@ public sealed class NetClient : INetEventListener
     public DecisionView[] Decisions = [];
     /// <summary>The server's strategy layer (NetStrategy): the points worth holding and the pathways between them.</summary>
     public StrategyNodeView[] StrategyNodes = [];
-    /// <summary>The starting front: pairs of neighbouring hexes (a, b, a, b, ...) across the border between blue's ground and red's.</summary>
-    public int[] StrategyFront = [];
-    public StrategyAttackView[] StrategyAttacks = [];
     public int StrategyVersion;
     public Dictionary<int, UnitView> Units = new();
     public Dictionary<int, PlayerView> Players = new();
@@ -301,12 +287,7 @@ public sealed class NetClient : INetEventListener
             StrategyNodes = Arr(st, "Nodes", x => new StrategyNodeView
             {
                 Id = I(x, "Id"), Kind = S(x, "Kind"), Tile = I(x, "Tile"), Size = I(x, "Size"), Height = F(x, "Height"), Tier = I(x, "Tier"), Target = I(x, "Target"), Above = F(x, "Above"), Cover = S(x, "Cover"), Side = x.TryGetProperty("Side", out JsonElement sd) ? sd.GetInt32() : -1,
-                SupplyPath = Arr(x, "SupplyPath", p => System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(p.EnumerateArray(), h => h.GetInt32()))), Lean = x.TryGetProperty("Lean", out JsonElement ln) ? ln.GetInt32() : -1, SupplyCost = Arr(x, "SupplyCost", p => p.GetSingle()),
-            });
-            StrategyFront = Arr(st, "Front", p => p.GetInt32());
-            StrategyAttacks = Arr(st, "Attacks", x => new StrategyAttackView
-            {
-                From = I(x, "From"), To = I(x, "To"), Side = I(x, "Side"), Kind = S(x, "Kind"), Cost = F(x, "Cost"), Exposed = F(x, "Exposed"), Path = Arr(x, "Path", p => p.GetInt32()),
+                SupplyPath = Arr(x, "SupplyPath", p => System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(p.EnumerateArray(), h => h.GetInt32()))), SupplyCost = Arr(x, "SupplyCost", p => p.GetSingle()),
             });
             StrategyVersion++;
         }

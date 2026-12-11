@@ -7,13 +7,12 @@ namespace Battalion;
 
 /// <summary>
 /// The strategy layer (the server's NetStrategy) drawn over the battlefield: every point worth holding (towns, factories, oil,
-/// bridges, crossroads, supply roads, hills) as a ring with its name, its positions to shoot at them from (2nd order) and to attack those from (3rd order), the attacks flowing inward, the starting front (white: where blue's supply and red's are equally easy to reach), and each point's cheapest truck route back to its side's supply (arrows toward supply). Lines keep the same width on screen however far away
+/// bridges, crossroads, supply roads, hills) as a ring with its name, the positions to shoot at them from (2nd order, each with a thin line to its point), and each point's cheapest truck route to each side's supply (arrows toward supply). Lines keep the same width on screen however far away
 /// they are, and show through hills. A button (top right) and F2 show and hide it; a key sits under the button.
 /// </summary>
 public partial class StrategyOverlay : Node3D
 {
-    private static readonly Color[] AttackCol = [new(0.35f, 0.85f, 1f), new(1f, 0.55f, 0.1f)]; // cyan and orange: apart from the supply routes
-    private static readonly Color FrontCol = new(1f, 1f, 1f, 0.95f);
+    private static readonly Color FireLineCol = new(1f, 0.95f, 0.55f, 0.6f);
     private static readonly Color FireCol = new(1f, 0.95f, 0.55f), StagingCol = new(0.8f, 0.82f, 0.88f);
     private static readonly Color[] SideCol = [new(0.15f, 0.4f, 1f), new(1f, 0.18f, 0.12f)];
 
@@ -23,7 +22,6 @@ public partial class StrategyOverlay : Node3D
         public float Radius;
         public Color Col;
         public string Text = "";
-        public int Lean = -1;
         public int Tier;
     }
 
@@ -114,7 +112,6 @@ public partial class StrategyOverlay : Node3D
         {
             float stem = p.Tier >= 2 ? 0 : 30;
             Ring(cam, p.At, p.Radius, p.Col, p.Tier >= 2 ? 3 : 4);
-            if (p.Lean >= 0) Ring(cam, p.At, p.Radius * 0.6f, SideCol[p.Lean], p.Tier >= 2 ? 3 : 5); // the side it starts on
             if (stem > 0) Line(cam, p.At, p.At + Vector3.Up * stem, p.Col, 3);
         }
         _mesh.SurfaceEnd();
@@ -131,53 +128,36 @@ public partial class StrategyOverlay : Node3D
         MapView m = _net.Map;
         int n = m.W * m.H;
         Vector3 Ground(Vector3 p, float up) => new(p.X, _terrain.HeightAt(p.X, p.Z) + up, p.Z);
-        // the attacks, flowing inward: from each staging position to its fire position (dotted), from each fire position to
-        // its point (dashed); each the approach that keeps most out of sight of where it goes, in the colour of the side it
-        // starts on, with an arrowhead short of it
-        foreach (StrategyAttackView at in _net.StrategyAttacks)
-        {
-            if (at.Side < 0 || at.Side > 1) continue;
-            bool assault = at.Kind == "assault";
-            Color col = assault ? AttackCol[at.Side] : AttackCol[at.Side] with { A = 0.75f };
-            (float from, float to, float px) = assault ? (0.1f, 0.6f, 3.5f) : (0.3f, 0.5f, 2.5f); // assaults dashed, approaches dotted
-            for (int i = 1; i < at.Path.Length; i++)
-            {
-                int a = at.Path[i - 1], b = at.Path[i];
-                if (a < 0 || a >= n || b < 0 || b >= n) continue;
-                Vector3 ca = _terrain.HexCenter(a), cb = _terrain.HexCenter(b);
-                _paths.Add(([Ground(ca.Lerp(cb, from), 5), Ground(ca.Lerp(cb, (from + to) / 2), 5), Ground(ca.Lerp(cb, to), 5)], col, px)); // a dash a hex
-                if (i == Math.Max(1, at.Path.Length - 3)) _arrows.Add((Ground(ca.Lerp(cb, 0.5f), 5), (cb - ca).Normalized(), col));
-            }
-        }
-        // each 1st-order point's cheapest truck route back to supply, for the side whose supply is easier to reach (the side it starts
-        // on), in that side's colour, with arrowheads toward supply every 10 hexes; routes that share road are drawn once
-        HashSet<(int, int)> drawn = new();
-        HashSet<int> arrowAt = new();
+        // each 1st-order point's cheapest truck route back to each side's supply, in that side's colour, a little to the left
+        // going toward supply (so blue and red on one road run side by side), with arrowheads toward supply every 10 hexes;
+        // where routes of one side share road it is drawn once
+        HashSet<(int, int, int)> drawn = new();
+        HashSet<(int, int)> arrowAt = new();
         foreach (StrategyNodeView p in _net.StrategyNodes)
         {
-            if (p.Tier != 1 || p.Lean < 0 || p.Lean >= p.SupplyPath.Length) continue;
-            int[] path = p.SupplyPath[p.Lean];
-            Color col = SideCol[p.Lean];
-            for (int i = 1; i < path.Length; i++)
+            if (p.Tier != 1) continue;
+            for (int side = 0; side < 2 && side < p.SupplyPath.Length; side++)
             {
-                int a = path[i - 1], b = path[i];
-                if (a < 0 || a >= n || b < 0 || b >= n || !drawn.Add((a, b))) continue;
-                Vector3 ca = _terrain.HexCenter(a), cb = _terrain.HexCenter(b);
-                Vector3[] seg = new Vector3[5];
-                for (int s = 0; s < seg.Length; s++) seg[s] = Ground(ca.Lerp(cb, s / 4f), 4);
-                _paths.Add((seg, col, 4.5f));
-                if (i % 10 == 5 && arrowAt.Add(a)) _arrows.Add((Ground(ca.Lerp(cb, 0.5f), 4), (cb - ca).Normalized(), col));
+                int[] path = p.SupplyPath[side];
+                for (int i = 1; i < path.Length; i++)
+                {
+                    int a = path[i - 1], b = path[i];
+                    if (a < 0 || a >= n || b < 0 || b >= n || !drawn.Add((a, b, side))) continue;
+                    Vector3 ca = _terrain.HexCenter(a), cb = _terrain.HexCenter(b);
+                    Vector3 left = new Vector3((cb - ca).Z, 0, -(cb - ca).X).Normalized() * 5;
+                    Vector3[] seg = new Vector3[5];
+                    for (int s = 0; s < seg.Length; s++) seg[s] = Ground(ca.Lerp(cb, s / 4f) + left, 4);
+                    _paths.Add((seg, SideCol[side], 4f));
+                    if (i % 10 == 5 && arrowAt.Add((a, side))) _arrows.Add((Ground(ca.Lerp(cb, 0.5f) + left, 4), (cb - ca).Normalized(), SideCol[side]));
+                }
             }
         }
-        // the starting front: the hex edges between ground nearer blue's supply and ground nearer red's
-        float edgeHalf = m.HexMeters / (2 * MathF.Sqrt(3));
-        int[] front = _net.StrategyFront;
-        for (int i = 0; i + 1 < front.Length; i += 2)
+        // each 2nd-order position: a thin straight line to the point it shoots at
+        Dictionary<int, StrategyNodeView> byId = _net.StrategyNodes.ToDictionary(p => p.Id);
+        foreach (StrategyNodeView p in _net.StrategyNodes)
         {
-            if (front[i] < 0 || front[i] >= n || front[i + 1] < 0 || front[i + 1] >= n) continue;
-            Vector3 ca = _terrain.HexCenter(front[i]), cb = _terrain.HexCenter(front[i + 1]);
-            Vector3 mid = (ca + cb) / 2, along = (cb - ca).Normalized(), across = new Vector3(-along.Z, 0, along.X);
-            _paths.Add(([Ground(mid - across * edgeHalf, 5), Ground(mid, 5), Ground(mid + across * edgeHalf, 5)], FrontCol, 6f));
+            if (p.Tier != 2 || !byId.TryGetValue(p.Target, out StrategyNodeView t) || p.Tile < 0 || p.Tile >= n || t.Tile < 0 || t.Tile >= n) continue;
+            _paths.Add(([Ground(_terrain.HexCenter(p.Tile), 4), Ground(_terrain.HexCenter(t.Tile), 4)], FireLineCol, 1.5f));
         }
         foreach (StrategyNodeView p in _net.StrategyNodes)
         {
@@ -197,7 +177,7 @@ public partial class StrategyOverlay : Node3D
                 _ => (Colors.White, p.Kind.ToUpperInvariant(), hexR),
             };
             Vector3 c = _terrain.HexCenter(p.Tile);
-            _points.Add(new Point { At = Ground(c, 3), Radius = Math.Max(r, p.Tier >= 2 ? 12 : 20), Col = col, Text = text, Lean = p.Lean, Tier = p.Tier });
+            _points.Add(new Point { At = Ground(c, 3), Radius = Math.Max(r, p.Tier >= 2 ? 12 : 20), Col = col, Text = text, Tier = p.Tier });
         }
         // labels: one per point, above its stem
         for (int i = 0; i < _points.Count; i++)
@@ -222,15 +202,12 @@ public partial class StrategyOverlay : Node3D
         for (int i = _points.Count; i < _labels.Count; i++) _labels[i].Visible = false;
         Dictionary<string, int> kinds = _net.StrategyNodes.GroupBy(p => p.Kind).ToDictionary(g => g.Key, g => g.Count());
         int K(string k) => kinds.TryGetValue(k, out int c) ? c : 0;
-        _keyText.Text = $"STRATEGY LAYER   {_net.StrategyNodes.Count(p => p.Tier == 1)} points, {K("fire")} fire positions{(K("staging") > 0 ? $", {K("staging")} staging positions" : "")}\n" +
+        _keyText.Text = $"STRATEGY LAYER   {_net.StrategyNodes.Count(p => p.Tier == 1)} points, {K("fire")} fire positions\n" +
             $"1st: towns {K("town")}   factories {K("factory")}   oil {K("oil")}   bridges {K("bridge")}   crossroads {K("crossroads")}\n" +
-            "2nd (yellow, height above the point): positions to shoot at a point from\n" +
-            (K("staging") > 0 ? "3rd (grey): positions to attack a 2nd-order position from\n" : "") +
-            "cyan / orange: attacks flowing inward, out of sight where they can be;\n" +
-            (K("staging") > 0 ? "    dotted 3rd to 2nd, dashed 2nd to 1st\n" : "    dashed 2nd to 1st\n") +
-            "white: the starting front (which side's supply is easier to reach)\n" +
-            "blue / red: each point's cheapest truck route back to its side's supply\n" +
-            "    (arrows toward supply); inner ring: the side a point starts on";
+            "2nd (yellow, height above the point): positions to shoot at a point from,\n" +
+            "    a thin line to the point\n" +
+            "blue / red: each point's cheapest truck route to each side's supply\n" +
+            "    (arrows toward supply)";
     }
 
     /// <summary>How many metres one pixel of the screen covers at p.</summary>

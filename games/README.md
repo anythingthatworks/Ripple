@@ -88,19 +88,19 @@ each side's entry roads; trucks carry it from there to their battalions (`LogiTi
 For now the AI is paused (`AiPaused`, true): the Vision to Upkeep phases skip, so no unit sees, decides, moves or fires.
 The battle clock runs, the opening battalions deploy, and players can still move and shoot.
 
-The strategy layer (`Strategy`, built once per map by `BuildStrategy`, sent to clients as `NetStrategy`) is a network of
-the points worth holding, for ordering battalions where to attack and where to fall back to: towns, factories and oil
-fields, bridges, crossroads, the entry roads (supply), and hills (the highest ground within 300 m, at least 20 m above the
-ground 600 m around). Pathways join neighbouring points along the cheapest way across the ground (roads halve the effort,
-forest and climbs add to it, unbridged water stops it); a pathway that a third point lies on the way of is left out. In
-the client, the "Strategy layer" button (top right) or F2 draws it over the battlefield: the starting front
-(`Front`, white): the border between ground nearer blue's supply and ground nearer red's, by truck effort (roads 0.4,
-off-road 1.6, forest slower, climbs costly); and each point's cheapest truck route over the ground back to the supply of
-the side it starts on (`SupplyPath`, `Lean`; arrows toward supply). Every pathway between neighbouring points gets a
-move each way (`Attacks`; dashed where it attacks across the front, dotted where it moves up to defend): the approach
-to the point that keeps most out of its sight, judged by line of sight from
-the point over ground and forest canopy, sight within 1 km costing most and none beyond 2 km, less in forest and on
-higher ground.
+The strategy layer (`Strategy`, built once per map by `BuildStrategy`, sent to clients as `NetStrategy`) is for ordering
+battalions where to attack and where to fall back to. Its points come in three orders:
+1. the points worth fighting over: towns, factories and oil fields, bridges, and crossroads;
+2. for each of those, up to 4 positions to shoot at it from: hexes 150 to 800 m away that see it (line of sight over ground
+   and forest canopy), scored for height above it, a forest edge to shoot out of, and nearness;
+3. for each of those, up to 2 positions to attack it from, picked the same way, 150 to 600 m from it and farther out.
+
+Attacks (`Attacks`) flow inward, 3rd order to 2nd to 1st, each the approach that keeps most out of sight of where it goes
+(sight within 1 km costing most and none beyond 2 km, less in forest and on higher ground). The starting front (`Front`)
+is the border between ground nearer blue's supply and ground nearer red's, by truck effort (roads 0.4, off-road 1.6,
+forest slower, climbs costly); each point leans to the side whose supply is easier to reach (`Lean`) and has its cheapest
+truck route back to it (`SupplyPath`). In the client, the "Strategy layer" button (top right) or F2 draws it all over the
+battlefield: the front in white, supply routes in blue and red, the attacks dotted (3rd to 2nd) and dashed (2nd to 1st).
 In the overview (Tab), the mouse wheel zooms toward the cursor, dragging pans, and Home shows the whole battlefield again.
 
 The AI has no decision tick: units decide when something happens to them, in the frame it happens (every phase that raises

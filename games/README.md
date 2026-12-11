@@ -95,11 +95,14 @@ Its points:
 2. for each of those, up to 4 positions to shoot at it from: hexes 150 m to 4 km away that see it (line of sight over
    ground and forest canopy), scored for height above it, a forest edge to shoot out of, and (a little) nearness, 500 m
    apart, so a mountain a few km off can be the place to shell a town from;
+   and up to 3 assault points: places 100 to 600 m away that start in cover (in forest, or out of its sight) with the
+   shortest walk in to it (`Approach`), 250 m apart;
 3. (off for now) for each of those, up to 2 positions to attack it from.
 
 Each 1st-order point has its cheapest truck route to each side's supply (`SupplyPath`; roads 0.4, off-road 1.6, forest
 slower, climbs costly). In the client, the "Strategy layer" button (top right) or F2 draws it all over the battlefield:
-the points, a thin line from each 2nd-order position to its point, and the supply routes in blue and red.
+the points, a thin line from each 2nd-order position to its point, each assault point's walk in (green), and the
+supply routes in blue and red.
 In the overview (Tab), the mouse wheel zooms toward the cursor, dragging pans, and Home shows the whole battlefield again.
 
 The AI has no decision tick: units decide when something happens to them, in the frame it happens (every phase that raises

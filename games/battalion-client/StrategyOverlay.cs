@@ -13,6 +13,7 @@ namespace Battalion;
 public partial class StrategyOverlay : Node3D
 {
     private static readonly Color FireLineCol = new(1f, 0.95f, 0.55f, 0.6f);
+    private static readonly Color AssaultCol = new(0.35f, 1f, 0.45f);
     private static readonly Color FireCol = new(1f, 0.95f, 0.55f), StagingCol = new(0.8f, 0.82f, 0.88f);
     private static readonly Color[] SideCol = [new(0.15f, 0.4f, 1f), new(1f, 0.18f, 0.12f)];
 
@@ -152,11 +153,26 @@ public partial class StrategyOverlay : Node3D
                 }
             }
         }
+        // each assault point: its shortest walk in to its point, green, with an arrowhead short of the point
+        foreach (StrategyNodeView p in _net.StrategyNodes)
+        {
+            if (p.Kind != "assault") continue;
+            for (int i = 1; i < p.Approach.Length; i++)
+            {
+                int a = p.Approach[i - 1], b = p.Approach[i];
+                if (a < 0 || a >= n || b < 0 || b >= n) continue;
+                Vector3 ca = _terrain.HexCenter(a), cb = _terrain.HexCenter(b);
+                Vector3[] seg = new Vector3[5];
+                for (int s = 0; s < seg.Length; s++) seg[s] = Ground(ca.Lerp(cb, s / 4f), 4);
+                _paths.Add((seg, AssaultCol, 3f));
+                if (i == Math.Max(1, p.Approach.Length - 2)) _arrows.Add((Ground(ca.Lerp(cb, 0.5f), 4), (cb - ca).Normalized(), AssaultCol));
+            }
+        }
         // each 2nd-order position: a thin straight line to the point it shoots at
         Dictionary<int, StrategyNodeView> byId = _net.StrategyNodes.ToDictionary(p => p.Id);
         foreach (StrategyNodeView p in _net.StrategyNodes)
         {
-            if (p.Tier != 2 || !byId.TryGetValue(p.Target, out StrategyNodeView t) || p.Tile < 0 || p.Tile >= n || t.Tile < 0 || t.Tile >= n) continue;
+            if (p.Kind != "fire" || !byId.TryGetValue(p.Target, out StrategyNodeView t) || p.Tile < 0 || p.Tile >= n || t.Tile < 0 || t.Tile >= n) continue;
             _paths.Add(([Ground(_terrain.HexCenter(p.Tile), 4), Ground(_terrain.HexCenter(t.Tile), 4)], FireLineCol, 1.5f));
         }
         foreach (StrategyNodeView p in _net.StrategyNodes)
@@ -174,6 +190,7 @@ public partial class StrategyOverlay : Node3D
                 "supply" => (side >= 0 ? SideCol[side] : Colors.White, side == 0 ? "BLUE SUPPLY" : side == 1 ? "RED SUPPLY" : "SUPPLY", hexR * 1.6f),
                 "fire" => (FireCol, p.Cover == "forest edge" ? "forest edge" : $"{p.Above:+0;-0}m", hexR * 0.9f),
                 "staging" => (StagingCol, "", hexR * 0.6f),
+                "assault" => (AssaultCol, "assault", hexR * 0.9f),
                 _ => (Colors.White, p.Kind.ToUpperInvariant(), hexR),
             };
             Vector3 c = _terrain.HexCenter(p.Tile);
@@ -202,10 +219,11 @@ public partial class StrategyOverlay : Node3D
         for (int i = _points.Count; i < _labels.Count; i++) _labels[i].Visible = false;
         Dictionary<string, int> kinds = _net.StrategyNodes.GroupBy(p => p.Kind).ToDictionary(g => g.Key, g => g.Count());
         int K(string k) => kinds.TryGetValue(k, out int c) ? c : 0;
-        _keyText.Text = $"STRATEGY LAYER   {_net.StrategyNodes.Count(p => p.Tier == 1)} points, {K("fire")} fire positions\n" +
+        _keyText.Text = $"STRATEGY LAYER   {_net.StrategyNodes.Count(p => p.Tier == 1)} points, {K("fire")} fire positions, {K("assault")} assault points\n" +
             $"1st: towns {K("town")}   factories {K("factory")}   oil {K("oil")}   bridges {K("bridge")}   crossroads {K("crossroads")}\n" +
             "2nd (yellow, height above the point): positions to shoot at a point from,\n" +
             "    a thin line to the point\n" +
+            "green: assault points, starting in cover, with the shortest walk in\n" +
             "blue / red: each point's cheapest truck route to each side's supply\n" +
             "    (arrows toward supply)";
     }

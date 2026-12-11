@@ -112,6 +112,8 @@ public sealed class StrategyNodeView
     public int Tier, Target = -1;
     public float Height, Above;
     public string Cover = "";
+    /// <summary>An assault point's shortest walk in to its Target (hexes).</summary>
+    public int[] Approach = [];
 }
 
 public sealed class FxView
@@ -286,7 +288,7 @@ public sealed class NetClient : INetEventListener
         {
             StrategyNodes = Arr(st, "Nodes", x => new StrategyNodeView
             {
-                Id = I(x, "Id"), Kind = S(x, "Kind"), Tile = I(x, "Tile"), Size = I(x, "Size"), Height = F(x, "Height"), Tier = I(x, "Tier"), Target = I(x, "Target"), Above = F(x, "Above"), Cover = S(x, "Cover"), Side = x.TryGetProperty("Side", out JsonElement sd) ? sd.GetInt32() : -1,
+                Id = I(x, "Id"), Kind = S(x, "Kind"), Tile = I(x, "Tile"), Size = I(x, "Size"), Height = F(x, "Height"), Tier = I(x, "Tier"), Target = I(x, "Target"), Above = F(x, "Above"), Cover = S(x, "Cover"), Approach = Arr(x, "Approach", p => p.GetInt32()), Side = x.TryGetProperty("Side", out JsonElement sd) ? sd.GetInt32() : -1,
                 SupplyPath = Arr(x, "SupplyPath", p => System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(p.EnumerateArray(), h => h.GetInt32()))), SupplyCost = Arr(x, "SupplyCost", p => p.GetSingle()),
             });
             StrategyVersion++;

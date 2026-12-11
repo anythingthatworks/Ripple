@@ -5,6 +5,9 @@
 //  it that see it (line of sight over ground and forest canopy), scored for height above it, a forest edge to shoot out
 //  of (forest less), and nearness (the best two always, more only if they score MinScore); Spread apart from the other
 //  positions on the same point, Spacing from any other.
+//  Assault points (Kind "assault", tier 2): for each 1st-order point, up to AssaultPerPoint places AssaultNear to
+//  AssaultFar from it that start in cover (forest, or out of its sight) with the shortest walk in (Approach), AssaultSpread
+//  apart.
 //  3rd order (off for now: StagePerPoint 0): for each 2nd-order position, up to StagePerPoint positions to attack it from,
 //  picked the same way, StageNear to StageFar from it and farther out from its 1st-order point than it is.
 //  Supply: for each side, every 1st-order point's cheapest truck route over the ground back to one of that side's entry
@@ -15,6 +18,8 @@ StrategyMap BuildStrategy(HexMap m, float hm)
     const float CrossSpacing = 300, Spacing = 200, Spread = 500, Canopy = 12;
     const float FireNear = 150, FireFar = 4000, StageNear = 150, StageFar = 600;
     const int FirePerPoint = 4, StagePerPoint = 0; // no 3rd order for now
+    const float AssaultNear = 100, AssaultFar = 600, AssaultSpread = 250;
+    const int AssaultPerPoint = 3;
     const float MinScore = 5;
     const float ClimbCost = 8, DescentCost = 2;
     const float TruckRoad = 0.4f, TruckOff = 1.6f; // Config.RoadMult and LogOffroadMult
@@ -95,6 +100,47 @@ StrategyMap BuildStrategy(HexMap m, float hm)
     int firstEnd = nodes.Count;
     for (int i = 0; i < firstEnd; i++)
         if (nodes[i].Tier == 1) Positions(i, 2, FirePerPoint, FireNear, FireFar, _ => true);
+    // assault points: for each 1st-order point, up to AssaultPerPoint places AssaultNear to AssaultFar from it that start in
+    // cover (in forest, or out of its sight) with the shortest walk in, AssaultSpread apart; each with that walk (Approach)
+    int assaultSpread = (int)MathF.Ceiling(AssaultSpread / hm);
+    for (int target = 0; target < firstEnd; target++)
+    {
+        if (nodes[target].Tier != 1) continue;
+        int tt = nodes[target].Tile;
+        float[] walk = new float[n]; // the walk from a hex in to the point
+        int[] toward = new int[n];
+        for (int t = 0; t < n; t++) { walk[t] = float.PositiveInfinity; toward[t] = -1; }
+        System.Collections.Generic.PriorityQueue<int, float> q = new System.Collections.Generic.PriorityQueue<int, float>();
+        walk[tt] = 0;
+        q.Enqueue(tt, 0);
+        while (q.Count > 0)
+        {
+            q.TryDequeue(out int t, out float d);
+            if (d > walk[t] || d > AssaultFar * 3) continue;
+            foreach (int x in m.Nb[t])
+            {
+                if (Water(x)) continue;
+                float climb = h[t] - h[x]; // walking from x into t
+                float step = hm * (m.Forest[x] ? 1.3f : 1) + (climb > 0 ? climb * 3 : -climb);
+                if (d + step < walk[x]) { walk[x] = d + step; toward[x] = t; q.Enqueue(x, walk[x]); }
+            }
+        }
+        int added = 0;
+        foreach (int x in InRadius(m, tt, (int)MathF.Ceiling(AssaultFar / hm)).Where(x => walk[x] < float.PositiveInfinity).OrderBy(x => walk[x]).ThenBy(x => x))
+        {
+            if (added >= AssaultPerPoint) break;
+            float d = Hdist(m, tt, x) * hm;
+            if (d < AssaultNear || d > AssaultFar || taken[x]) continue;
+            if (nodes.Any(p => Hdist(m, p.Tile, x) < (p.Kind == "assault" && p.Target == target ? assaultSpread : gap))) continue;
+            bool forest = m.Forest[x];
+            if (!forest && InSight(tt, x)) continue; // not in cover
+            ImmutableArray<int>.Builder path = ImmutableArray.CreateBuilder<int>();
+            for (int y = x; y >= 0; y = toward[y]) path.Add(y);
+            nodes.Add(new StratNode(nodes.Count, "assault", 2, x, 1, h[x], -1, -1, target, h[x] - h[tt], forest ? "forest" : "out of sight")
+                with { Approach = path.ToImmutable() });
+            added++;
+        }
+    }
     int secondEnd = nodes.Count;
     for (int i = firstEnd; i < secondEnd && StagePerPoint > 0; i++)
     {
@@ -142,6 +188,7 @@ StrategyMap BuildStrategy(HexMap m, float hm)
     float Reached(float c) => c < float.PositiveInfinity ? c : -1; // JSON has no infinity
     for (int i = 0; i < k; i++)
     {
+        if (nodes[i].Approach.IsDefault) nodes[i] = nodes[i] with { Approach = [] };
         if (nodes[i].Tier != 1) { nodes[i] = nodes[i] with { SupplyPath = [], SupplyCost = [] }; continue; } // never default: JSON can't write it
         int t = nodes[i].Tile;
         nodes[i] = nodes[i] with { SupplyPath = [Route(0, t), Route(1, t)], SupplyCost = [Reached(far[0][t]), Reached(far[1][t])] };

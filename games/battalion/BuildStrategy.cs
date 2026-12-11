@@ -5,9 +5,8 @@
 //  it that see it (line of sight over ground and forest canopy), scored for height above it, a forest edge to shoot out
 //  of (forest less), and nearness (the best two always, more only if they score MinScore); Spread apart from the other
 //  positions on the same point, Spacing from any other.
-//  Assault points (Kind "assault", tier 2): for each 1st-order point, where each patch of cover (forest, or ground out of
-//  sight of its edge) within AssaultFar of a walk comes closest to it, the walk in to its edge (Approach); patches whose
-//  assault comes in where another's does, from much the same way, are redundant, so the ground decides how many.
+//  Assault points (Kind "assault", tier 2): from each 1st-order point, AssaultReach hexes out, the hex closest to it of each
+//  continuous forest and of each continuous stretch of higher ground (HigherBy over it), with the shortest way in (Approach).
 //  3rd order (off for now: StagePerPoint 0): for each 2nd-order position, up to StagePerPoint positions to attack it from,
 //  picked the same way, StageNear to StageFar from it and farther out from its 1st-order point than it is.
 //  Supply: for each side, every 1st-order point's cheapest truck route over the ground back to one of that side's entry
@@ -18,8 +17,8 @@ StrategyMap BuildStrategy(HexMap m, float hm)
     const float CrossSpacing = 300, Spacing = 200, Spread = 500, Canopy = 12;
     const float FireNear = 150, FireFar = 4000, StageNear = 150, StageFar = 600;
     const int FirePerPoint = 4, StagePerPoint = 0; // no 3rd order for now
-    const float AssaultFar = 600, AssaultSame = 150, AssaultAngle = 45, DefiladeMargin = 3;
-    const int MinPatch = 2;
+    const int AssaultReach = 30, MinPatch = 2; // hexes
+    const float HigherBy = 5;
     const float MinScore = 5;
     const float ClimbCost = 8, DescentCost = 2;
     const float TruckRoad = 0.4f, TruckOff = 1.6f; // Config.RoadMult and LogOffroadMult
@@ -45,25 +44,6 @@ StrategyMap BuildStrategy(HexMap m, float hm)
             if (top > ea + (eb - ea) * f) return false;
         }
         return true;
-    }
-
-    // how far the line of sight from 2 m over hex a to 2 m over hex x is blocked by ground and canopy (m; below 0: clear)
-    float SightBlock(int a, int x)
-    {
-        int steps = Hdist(m, a, x) * 2;
-        float block = float.NegativeInfinity;
-        if (steps <= 2) return block;
-        Vector2 pa = HexCenter(m, hm, a), px = HexCenter(m, hm, x);
-        float ea = h[a] + 2, ex = h[x] + 2;
-        for (int s = 1; s < steps; s++)
-        {
-            float f = s / (float)steps;
-            Vector2 p = Vector2.Lerp(pa, px, f);
-            int at = HexAt(m, hm, p.X, p.Y);
-            if (at == a || at == x) continue;
-            block = Math.Max(block, h[at] + (m.Forest[at] ? Canopy : 0) - (ea + (ex - ea) * f));
-        }
-        return block;
     }
 
     // 1st order: the objectives, and the other crossroads
@@ -119,13 +99,9 @@ StrategyMap BuildStrategy(HexMap m, float hm)
     int firstEnd = nodes.Count;
     for (int i = 0; i < firstEnd; i++)
         if (nodes[i].Tier == 1) Positions(i, 2, FirePerPoint, FireNear, FireFar, _ => true);
-    // assault points: for each 1st-order point, the places to assault it from. The walk in is measured to its edge (the
-    // nearest hex of it: where the assault enters), from every hex around. Cover is forest, or ground that hides a man
-    // standing (the point's edge, where the walk enters, can't see him by DefiladeMargin metres); the cover around a point
-    // falls into patches, and each patch's hex with the shortest walk in is where an assault from that patch starts: the
-    // last cover before the dash. Patches farther than AssaultFar to walk are too far; of the rest, nearest first, a patch
-    // whose assault comes in on the same stretch of edge (AssaultSame metres) from much the same direction (AssaultAngle) as
-    // one already taken is redundant. So the ground decides how many assaults a point has.
+    // assault points: from each 1st-order point (its hexes, and buildings spilling over), the ground AssaultReach hexes out.
+    // Each continuous forest there gives one assault point, its hex closest to the point; so does each continuous stretch of
+    // higher ground (HigherBy metres over the point's centre). Approach: the shortest way in from there to the point.
     for (int target = 0; target < firstEnd; target++)
     {
         if (nodes[target].Tier != 1) continue;
@@ -134,66 +110,42 @@ StrategyMap BuildStrategy(HexMap m, float hm)
         int obj = nodes[target].Obj;
         if (obj >= 0) foreach (int t in m.Objs[obj].Tiles) body.Add(t); else body.Add(tt);
         foreach (int t in body.ToArray()) foreach (int x in m.Nb[t]) if (m.Feat[x] != Feature.None) body.Add(x); // buildings spill over
-        float[] walk = new float[n];
-        int[] toward = new int[n], entry = new int[n];
-        for (int t = 0; t < n; t++) { walk[t] = float.PositiveInfinity; toward[t] = -1; entry[t] = -1; }
-        System.Collections.Generic.PriorityQueue<int, float> q = new System.Collections.Generic.PriorityQueue<int, float>();
-        foreach (int t in body) { walk[t] = 0; entry[t] = t; q.Enqueue(t, 0); }
+        int[] steps = new int[n], toward = new int[n];
+        for (int t = 0; t < n; t++) { steps[t] = int.MaxValue; toward[t] = -1; }
+        System.Collections.Generic.Queue<int> q = new System.Collections.Generic.Queue<int>();
+        foreach (int t in body) { steps[t] = 0; q.Enqueue(t); }
         while (q.Count > 0)
         {
-            q.TryDequeue(out int t, out float d);
-            if (d > walk[t] || d > AssaultFar) continue;
+            int t = q.Dequeue();
+            if (steps[t] >= AssaultReach) continue;
             foreach (int x in m.Nb[t])
-            {
-                if (Water(x)) continue;
-                float climb = h[t] - h[x]; // walking from x into t
-                float step = hm * (m.Forest[x] ? 1.3f : 1) + (climb > 0 ? climb * 3 : -climb);
-                if (d + step < walk[x]) { walk[x] = d + step; toward[x] = t; entry[x] = entry[t]; q.Enqueue(x, walk[x]); }
-            }
+                if (!Water(x) && steps[x] == int.MaxValue) { steps[x] = steps[t] + 1; toward[x] = t; q.Enqueue(x); }
         }
-        // cover: hexes outside the point, one hex clear of it, in reach
-        bool Cover(int x) => !body.Contains(x) && !m.Nb[x].Any(body.Contains) && walk[x] <= AssaultFar && !Water(x)
-            && (m.Forest[x] || SightBlock(entry[x], x) >= DefiladeMargin);
-        System.Collections.Generic.Dictionary<int, bool> cover = new System.Collections.Generic.Dictionary<int, bool>();
-        bool IsCover(int x) { if (!cover.TryGetValue(x, out bool c)) { c = walk[x] <= AssaultFar && Cover(x); cover[x] = c; } return c; }
-        System.Collections.Generic.HashSet<int> seen = new System.Collections.Generic.HashSet<int>();
-        System.Collections.Generic.List<(int Start, int Size, bool Forest)> patches = new System.Collections.Generic.List<(int Start, int Size, bool Forest)>();
-        foreach (int s in InRadius(m, tt, (int)MathF.Ceiling(AssaultFar / hm) + 8))
+        bool Near(int x) => steps[x] != int.MaxValue && !body.Contains(x);
+        float top = h[tt] + HigherBy;
+        foreach ((string cover, Func<int, bool> kind) in new (string, Func<int, bool>)[] { ("forest", x => m.Forest[x]), ("high ground", x => h[x] >= top) })
         {
-            if (seen.Contains(s) || !(walk[s] <= AssaultFar) || !IsCover(s)) continue;
-            int best = s, size = 0;
-            bool forest = false;
-            System.Collections.Generic.Stack<int> stack = new System.Collections.Generic.Stack<int>();
-            stack.Push(s);
-            seen.Add(s);
-            while (stack.Count > 0)
+            System.Collections.Generic.HashSet<int> seen = new System.Collections.Generic.HashSet<int>();
+            foreach (int s in InRadius(m, tt, AssaultReach + 8))
             {
-                int x = stack.Pop();
-                size++;
-                forest |= m.Forest[x];
-                if (walk[x] < walk[best]) best = x;
-                foreach (int y in m.Nb[x]) if (!seen.Contains(y) && walk[y] <= AssaultFar && IsCover(y)) { seen.Add(y); stack.Push(y); }
+                if (seen.Contains(s) || !Near(s) || !kind(s)) continue;
+                int best = s, size = 0;
+                System.Collections.Generic.Stack<int> stack = new System.Collections.Generic.Stack<int>();
+                stack.Push(s);
+                seen.Add(s);
+                while (stack.Count > 0)
+                {
+                    int x = stack.Pop();
+                    size++;
+                    if (steps[x] < steps[best] || (steps[x] == steps[best] && x < best)) best = x;
+                    foreach (int y in m.Nb[x]) if (!seen.Contains(y) && Near(y) && kind(y)) { seen.Add(y); stack.Push(y); }
+                }
+                if (size < MinPatch) continue;
+                ImmutableArray<int>.Builder path = ImmutableArray.CreateBuilder<int>();
+                for (int y = best; y >= 0; y = toward[y]) path.Add(y);
+                nodes.Add(new StratNode(nodes.Count, "assault", 2, best, size, h[best], -1, -1, target, h[best] - h[tt], cover)
+                    with { Approach = path.ToImmutable() });
             }
-            if (size >= MinPatch) patches.Add((best, size, forest));
-        }
-        System.Collections.Generic.List<(int Start, int Entry)> taken2 = new System.Collections.Generic.List<(int Start, int Entry)>();
-        foreach ((int start, int size, bool forest) in patches.OrderBy(p => walk[p.Start]).ThenBy(p => p.Start))
-        {
-            int e = entry[start];
-            Vector2 dir = HexCenter(m, hm, start) - HexCenter(m, hm, e);
-            bool redundant = taken2.Any(a =>
-            {
-                if (Hdist(m, a.Entry, e) * hm > AssaultSame) return false;
-                Vector2 other = HexCenter(m, hm, a.Start) - HexCenter(m, hm, a.Entry);
-                float cos = Vector2.Dot(Vector2.Normalize(dir), Vector2.Normalize(other));
-                return cos >= MathF.Cos(AssaultAngle * MathF.PI / 180) || Hdist(m, a.Start, start) * hm < AssaultSame;
-            });
-            if (redundant) continue;
-            taken2.Add((start, e));
-            ImmutableArray<int>.Builder path = ImmutableArray.CreateBuilder<int>();
-            for (int y = start; y >= 0; y = toward[y]) path.Add(y);
-            nodes.Add(new StratNode(nodes.Count, "assault", 2, start, size, h[start], -1, -1, target, h[start] - h[tt], forest ? "forest" : "dead ground")
-                with { Approach = path.ToImmutable() });
         }
     }
     int secondEnd = nodes.Count;

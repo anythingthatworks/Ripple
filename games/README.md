@@ -95,10 +95,8 @@ Its points:
 2. for each of those, up to 4 positions to shoot at it from: hexes 150 m to 4 km away that see it (line of sight over
    ground and forest canopy), scored for height above it, a forest edge to shoot out of, and (a little) nearness, 500 m
    apart, so a mountain a few km off can be the place to shell a town from;
-   and its assault points: the cover around it (forest, or dead ground its edge can't see a standing man in) falls into
-   patches, and each patch within a 600 m walk gives one assault, from its hex with the shortest walk in to the point's
-   edge (`Approach`); a patch whose assault comes in on the same stretch of edge from much the same way as a nearer one
-   is redundant, so the ground decides how many;
+   and its assault points: searching 30 hexes out from it, the hex closest to it of each continuous forest and of each
+   continuous stretch of higher ground (5 m over it), with the shortest way in (`Approach`);
 3. (off for now) for each of those, up to 2 positions to attack it from.
 
 Each 1st-order point has its cheapest truck route to each side's supply (`SupplyPath`; roads 0.4, off-road 1.6, forest

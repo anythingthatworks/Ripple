@@ -38,7 +38,7 @@ Controls:
 - Tab toggles the overview: the whole battlefield with every platoon labelled. Esc frees the mouse, and a click captures it again.
 - Rifles do nothing to armour (tanks, SPGs, the IFV); use the IFV's cannon. Players inside the IFV can only be hurt through it.
 - Every shot is a round that flies (rifle 800 m/s, cannon 1100 m/s) and drops under gravity: aim a little high far off.
-- **F2** (or the "Strategy layer" button, top right) draws the strategy layer: the points worth holding and the pathways between them.
+- **F2** draws the strategy layer: the points worth holding and the pathways between them.
 - **F3** draws every hit box: soldiers are upright capsules, vehicles boxes the size of their models.
 - **F1** toggles the debug camera (`RippleSpectator.cs`, which knows nothing about Battalion). WASD fly, E/Q up and down,
   Shift fast, hold the right mouse button to look. Left click selects a soldier, vehicle or player: it is ringed here, and
@@ -95,12 +95,14 @@ Its points:
 2. for each of those, up to 4 positions to shoot at it from: hexes 150 m to 4 km away that see it (line of sight over
    ground and forest canopy), scored for height above it, a forest edge to shoot out of, and (a little) nearness, 500 m
    apart, so a mountain a few km off can be the place to shell a town from;
-   and up to 3 assault points: places 100 to 600 m away that start in cover (in forest, or out of its sight) with the
-   shortest walk in to it (`Approach`), 250 m apart;
+   and its assault points: the cover around it (forest, or dead ground its edge can't see a standing man in) falls into
+   patches, and each patch within a 600 m walk gives one assault, from its hex with the shortest walk in to the point's
+   edge (`Approach`); a patch whose assault comes in on the same stretch of edge from much the same way as a nearer one
+   is redundant, so the ground decides how many;
 3. (off for now) for each of those, up to 2 positions to attack it from.
 
 Each 1st-order point has its cheapest truck route to each side's supply (`SupplyPath`; roads 0.4, off-road 1.6, forest
-slower, climbs costly). In the client, the "Strategy layer" button (top right) or F2 draws it all over the battlefield:
+slower, climbs costly). In the client, F2 draws it all over the battlefield:
 the points, a thin line from each 2nd-order position to its point, each assault point's walk in (green), and the
 supply routes in blue and red.
 In the overview (Tab), the mouse wheel zooms toward the cursor, dragging pans, and Home shows the whole battlefield again.

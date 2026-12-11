@@ -127,7 +127,7 @@ public partial class Main : Node3D
         AddChild(_spectator);
         _decisions = new DecisionOverlay();
         AddChild(_decisions);
-        // F2 or the button (top right): the strategy layer, the points worth holding and the pathways between them
+        // F2: the strategy layer, the points worth fighting over and the positions around them
         _strategy = new StrategyOverlay();
         AddChild(_strategy);
         _strategy.Init(_net, _terrain);
@@ -379,7 +379,7 @@ public partial class Main : Node3D
         if (_terrain.Width <= 0) return;
         Vector3 home = new Vector3(_terrain.Width / 2, 0, _terrain.Depth / 2 + Math.Max(_terrain.Width / 1.7f, _terrain.Depth) * 0.05f);
         float reach = Math.Max(_terrain.Width / 1.7f, _terrain.Depth);
-        if (!_ovSet) { _ovFocus = home; _ovZoom = 1; _ovSet = true; }
+        if (!_ovSet) { _ovFocus = _ovStartHex >= 0 ? _terrain.HexCenter(_ovStartHex) : home; _ovZoom = _ovStartZoom; _ovSet = true; } // --ov-hex, --ov-zoom: where a test starts
         _ovZoom = Math.Clamp(_ovZoom, 0.03f, 1.6f);
         _ovFocus = new Vector3(Math.Clamp(_ovFocus.X, 0, _terrain.Width), 0, Math.Clamp(_ovFocus.Z, 0, _terrain.Depth));
         _overview.GlobalPosition = _ovFocus + new Vector3(0, reach * 0.95f, reach * 0.5f) * _ovZoom;

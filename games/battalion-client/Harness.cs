@@ -24,6 +24,8 @@ public partial class Main
     private float _spectateAt = -1, _pickAt = -1;
     private float _vistaAt = -1;
     private bool _strategyAtStart;
+    private float _ovStartZoom = 1;
+    private int _ovStartHex = -1;
     private string _lastEvent = "";
 
     private void HarnessArgs(string[] args)
@@ -46,6 +48,8 @@ public partial class Main
             if (args[i] == "--pick") _pickAt = F();
             if (args[i] == "--vista") _vistaAt = F();
             if (args[i] == "--strategy") _strategyAtStart = v == "1";
+            if (args[i] == "--ov-zoom") _ovStartZoom = F();
+            if (args[i] == "--ov-hex") _ovStartHex = int.Parse(v);
         }
         if (_logPath != null) File.WriteAllText(_logPath, $"client {_name} bot '{_bot}'\n");
     }

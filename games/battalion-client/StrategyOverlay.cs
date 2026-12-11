@@ -8,7 +8,7 @@ namespace Battalion;
 /// <summary>
 /// The strategy layer (the server's NetStrategy) drawn over the battlefield: every point worth holding (towns, factories, oil,
 /// bridges, crossroads, supply roads, hills) as a ring with its name, the positions to shoot at them from (2nd order, each with a thin line to its point), and each point's cheapest truck route to each side's supply (arrows toward supply). Lines keep the same width on screen however far away
-/// they are, and show through hills. A button (top right) and F2 show and hide it; a key sits under the button.
+/// they are, and show through hills. F2 shows and hides it, with a key at the top right.
 /// </summary>
 public partial class StrategyOverlay : Node3D
 {
@@ -34,7 +34,6 @@ public partial class StrategyOverlay : Node3D
     private int _builtVersion = -1, _builtMap = -1;
     private NetClient _net;
     private Terrain _terrain;
-    private Button _button;
     private PanelContainer _key;
     private Label _keyText;
 
@@ -61,15 +60,7 @@ public partial class StrategyOverlay : Node3D
         });
         CanvasLayer layer = new CanvasLayer { Layer = 7 };
         AddChild(layer);
-        _button = new Button
-        {
-            Text = "Strategy layer (F2)", ToggleMode = true, FocusMode = Control.FocusModeEnum.None,
-            AnchorLeft = 1, AnchorRight = 1, OffsetLeft = -200, OffsetRight = -12, OffsetTop = 12, OffsetBottom = 44,
-        };
-        _button.AddThemeFontSizeOverride("font_size", 16);
-        _button.Toggled += on => SetShown(on);
-        layer.AddChild(_button);
-        _key = new PanelContainer { AnchorLeft = 1, AnchorRight = 1, OffsetLeft = -560, OffsetRight = -12, OffsetTop = 52, Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
+        _key = new PanelContainer { AnchorLeft = 1, AnchorRight = 1, OffsetLeft = -560, OffsetRight = -12, OffsetTop = 12, Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
         _key.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = new Color(0.06f, 0.07f, 0.09f, 0.82f), ContentMarginLeft = 12, ContentMarginRight = 12, ContentMarginTop = 8, ContentMarginBottom = 8, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6, CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6 });
         _keyText = new Label();
         _keyText.AddThemeFontSizeOverride("font_size", 14);
@@ -77,7 +68,7 @@ public partial class StrategyOverlay : Node3D
         layer.AddChild(_key);
     }
 
-    public void Toggle() => _button.ButtonPressed = !_button.ButtonPressed; // its Toggled signal does the rest
+    public void Toggle() => SetShown(!Shown);
 
     private void SetShown(bool on)
     {
@@ -190,7 +181,7 @@ public partial class StrategyOverlay : Node3D
                 "supply" => (side >= 0 ? SideCol[side] : Colors.White, side == 0 ? "BLUE SUPPLY" : side == 1 ? "RED SUPPLY" : "SUPPLY", hexR * 1.6f),
                 "fire" => (FireCol, p.Cover == "forest edge" ? "forest edge" : $"{p.Above:+0;-0}m", hexR * 0.9f),
                 "staging" => (StagingCol, "", hexR * 0.6f),
-                "assault" => (AssaultCol, "assault", hexR * 0.9f),
+                "assault" => (AssaultCol, $"assault: {p.Cover}", hexR * 0.9f),
                 _ => (Colors.White, p.Kind.ToUpperInvariant(), hexR),
             };
             Vector3 c = _terrain.HexCenter(p.Tile);
@@ -223,7 +214,7 @@ public partial class StrategyOverlay : Node3D
             $"1st: towns {K("town")}   factories {K("factory")}   oil {K("oil")}   bridges {K("bridge")}   crossroads {K("crossroads")}\n" +
             "2nd (yellow, height above the point): positions to shoot at a point from,\n" +
             "    a thin line to the point\n" +
-            "green: assault points, starting in cover, with the shortest walk in\n" +
+            "green: assault points, starting in cover (forest or dead ground), with the\n    shortest walk in to the edge; as many as the ground gives\n" +
             "blue / red: each point's cheapest truck route to each side's supply\n" +
             "    (arrows toward supply)";
     }

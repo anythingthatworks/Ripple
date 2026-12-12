@@ -4,7 +4,8 @@
 //  2nd order: for each 1st-order point, up to FirePerPoint positions to shoot at it from: hexes FireNear to FireFar from
 //  it that see it (line of sight over ground and forest canopy), scored for height above it, a forest edge to shoot out
 //  of (forest less), and nearness (the best two always, more only if they score MinScore); Spread apart from the other
-//  positions on the same point, Spacing from any other.
+//  positions on the same point, Spacing from any other. Of those within SameAngle of each other, seen from the point, only
+//  the nearest stays.
 //  Assault points (Kind "assault", tier 2): from each 1st-order point, AssaultReach hexes out, the hex closest to it of each
 //  continuous forest and of each continuous stretch of higher ground (a terrain level, Elev, above it), with the shortest
 //  way in (Approach). Shortest first, an assault whose way in comes within a hex of a kept one's to the same point
@@ -22,6 +23,7 @@ StrategyMap BuildStrategy(HexMap m, float hm)
     const int FirePerPoint = 4, StagePerPoint = 0; // no 3rd order for now
     const int AssaultReach = 20, MinPatch = 2; // hexes
     const float MinScore = 5;
+    const float SameAngle = 20; // degrees
     const float ClimbCost = 8, DescentCost = 2;
     const float TruckRoad = 0.4f, TruckOff = 1.6f; // Config.RoadMult and LogOffroadMult
     int n = m.N;
@@ -96,6 +98,18 @@ StrategyMap BuildStrategy(HexMap m, float hm)
             if (!InSight(tt, x)) continue; // the costly test, only for the best
             nodes.Add(new StratNode(nodes.Count, tier == 2 ? "fire" : "staging", tier, x, 1, h[x], -1, -1, target, above, cover));
             added++;
+        }
+        // nearest first, a position within SameAngle of a kept one, seen from the point, is culled (and not replaced)
+        StratNode[] picked = nodes.Skip(nodes.Count - added).ToArray();
+        nodes.Count -= added;
+        Vector2 at = HexCenter(m, hm, tt);
+        System.Collections.Generic.List<Vector2> kept = new System.Collections.Generic.List<Vector2>();
+        foreach (StratNode p in picked.OrderBy(p => Vector2.Distance(HexCenter(m, hm, p.Tile), at)).ThenBy(p => p.Tile))
+        {
+            Vector2 way = Vector2.Normalize(HexCenter(m, hm, p.Tile) - at);
+            if (kept.Any(k => Vector2.Dot(k, way) >= MathF.Cos(SameAngle * MathF.PI / 180))) continue;
+            kept.Add(way);
+            nodes.Add(p with { Id = nodes.Count });
         }
     }
     int firstEnd = nodes.Count;

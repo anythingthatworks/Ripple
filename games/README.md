@@ -94,7 +94,8 @@ Its points:
 1. the points worth fighting over: towns, factories and oil fields, bridges, and crossroads;
 2. for each of those, up to 4 positions to shoot at it from: hexes 150 m to 4 km away that see it (line of sight over
    ground and forest canopy), scored for height above it, a forest edge to shoot out of, and (a little) nearness, 500 m
-   apart, so a mountain a few km off can be the place to shell a town from;
+   apart, so a mountain a few km off can be the place to shell a town from; of those within 20 degrees of each other,
+   seen from the point, only the nearest stays;
    and its assault points: searching 20 hexes out from it, the hex closest to it of each continuous forest and of each
    continuous stretch of higher ground (a terrain level up, `Elev`), with the shortest way in (`Approach`); shortest
    first, an assault whose way in comes within a hex of a kept one's (outside the point) is culled;

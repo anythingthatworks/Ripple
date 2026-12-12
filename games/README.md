@@ -85,10 +85,10 @@ ground nearer its entry roads, with 4 infantry battalions dug in behind the line
 them, all holding a while before they act. There is no economy: nothing is built after the opening, and supply is unlimited at
 each side's entry roads; trucks carry it from there to their battalions (`LogiTick`).
 
-Before those, each side posts squads on the strategy layer's positions in its own territory (`DeployPosts`): two infantry
-squads in each town it holds, an infantry squad on each assault point, and on each barrage point, by the distance to its
-point, infantry (up to 600 m), a tank (up to 1 km) or artillery (further). Neighbouring posts of one type form battalions of
-that type's full size, each with its own truck; spare squads stand beside the battalion's first. A battery posted against
+Before those, each side posts battalions on the strategy layer (`DeployPosts`), one whole battalion to a node, its squads in
+formation on it, each with its own truck: infantry in each town it holds, and one on each position in its own territory
+against an enemy point (positions aimed at its own points stay empty): infantry on an assault point; on a barrage point,
+by the distance to its point, infantry (up to 600 m), tanks (up to 1 km) or artillery (further). A battery posted against
 an enemy point shells it (`Plan.Aim`) at any range; everyone else shoots at what it sees in reach.
 
 For now squads hold still and shots are harmless: `Config.SquadsHold` (squads see, shoot and use supply, but never move or

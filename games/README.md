@@ -85,8 +85,15 @@ ground nearer its entry roads, with 4 infantry battalions dug in behind the line
 them, all holding a while before they act. There is no economy: nothing is built after the opening, and supply is unlimited at
 each side's entry roads; trucks carry it from there to their battalions (`LogiTick`).
 
-For now the AI is paused (`AiPaused`, true): the Vision to Upkeep phases skip, so no unit sees, decides, moves or fires.
-The battle clock runs, the opening battalions deploy, and players can still move and shoot.
+Before those, each side posts squads on the strategy layer's positions in its own territory (`DeployPosts`): two infantry
+squads in each town it holds, an infantry squad on each assault point, and on each barrage point, by the distance to its
+point, infantry (up to 600 m), a tank (up to 1 km) or artillery (further). Neighbouring posts of one type form battalions of
+that type's full size, each with its own truck; spare squads stand beside the battalion's first. A battery posted against
+an enemy point shells it (`Plan.Aim`) at any range; everyone else shoots at what it sees in reach.
+
+For now squads hold still and shots are harmless: `Config.SquadsHold` (squads see, shoot and use supply, but never move or
+decide, and nothing is captured) and `Config.NoDamage` (the AI's rounds hurt nothing; players' own still do). Trucks drive
+for real, keeping off enemy territory, one squad at a time until it is full. `AiPaused` stops the AI altogether.
 
 The strategy layer (`Strategy`, built once per map by `BuildStrategy`, sent to clients as `NetStrategy`) is for ordering
 battalions where to attack and where to fall back to. For now it has no sides: nobody owns a point and there is no front.

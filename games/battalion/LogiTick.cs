@@ -22,9 +22,9 @@ void LogiTick(World w, ref UnitState u, float dt)
     }
     if (u.P.Kind == "deliver" && HasUnit(w, u.Owner))
     {
-        UnitState o = Un(w, NeediestSquad(w, u.Owner));
+        UnitState o = Un(w, HasUnit(w, u.P.Target) ? u.P.Target : NeediestSquad(w, u.Owner)); // the squad it set out for
         float omax = Tc(w, o.Type).MaxSupply;
-        if (u.Cargo <= 0.01f || o.Supply >= omax - 0.01f) PlanOver(w, ref u, "delivered", u.Cargo <= 0.01f ? "cargo empty" : "battalion full");
+        if (u.Cargo <= 0.01f || o.Supply >= omax - 0.01f) PlanOver(w, ref u, "delivered", u.Cargo <= 0.01f ? "cargo empty" : $"#{o.Id} full");
     }
     if (u.P.Kind == "disband" && Hdist(w.M, u.Tile, u.P.Dest) <= 1)
     {

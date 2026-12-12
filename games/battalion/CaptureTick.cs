@@ -2,7 +2,7 @@
 // on the next map seed.
 void CaptureTick(Rising CaptureNow)
 {
-    if (Map.N == 0 || Sides.Length < 2 || AiPaused) return;
+    if (Map.N == 0 || Sides.Length < 2 || AiPaused || Settings.SquadsHold) return;
     if (Winner >= 0)
     {
         WonFor += Settings.TickDt;

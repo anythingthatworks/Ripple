@@ -37,6 +37,7 @@ World MakeWorld(HexMap m, Config c, BattleState b, ImmutableArray<UnitState> uni
         CapF = b.CapF.Length == n ? b.CapF.ToArray() : Enumerable.Repeat(-1, n).ToArray(),
         CapT = b.CapT.Length == n ? b.CapT.ToArray() : new float[n],
         Occ = new int[n], OccMask = new byte[n], OccMaskL = new byte[n],
+        Territory = b.Territory,
         Winner = b.Winner,
         Fx = ImmutableArray.CreateBuilder<FxRec>(),
         Log = ImmutableArray.CreateBuilder<string>(),

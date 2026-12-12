@@ -20,6 +20,7 @@ record World
     public int[] Occ { get; init; }
     public byte[] OccMask { get; init; }
     public byte[] OccMaskL { get; init; }
+    public ImmutableArray<int> Territory { get; init; } // StrategyMap.Territory
     public int Winner { get; set; }
     public ImmutableArray<FxRec>.Builder Fx { get; init; }
     public ImmutableArray<string>.Builder Log { get; init; }

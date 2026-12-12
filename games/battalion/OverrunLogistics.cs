@@ -1,6 +1,7 @@
-// A supply truck reached by an enemy combat unit is destroyed with its cargo.
+// A supply truck reached by an enemy combat unit is destroyed with its cargo (not while Config.NoDamage).
 void OverrunLogistics(World w)
 {
+    if (w.C.NoDamage) return;
     for (int i = 0; i < w.U.Length; i++)
     {
         ref UnitState u = ref w.U[i];

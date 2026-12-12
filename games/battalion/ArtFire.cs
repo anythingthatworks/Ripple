@@ -1,5 +1,6 @@
 // A set-up battery fires on its focus, its planned target, or the best target in range: a shell from each gun arcs onto the target's
-// last-known hex (unseen targets take UnseenAccuracy × damage), splash the neighbours, and an unseen battery is heard.
+// last-known hex (unseen targets take UnseenAccuracy × damage), splash the neighbours, and an unseen battery is heard. A
+// battery posted against an enemy point (Plan.Aim) shells that point instead, anywhere in it, at whatever range.
 void ArtFire(World w, ref UnitState u)
 {
     TypeCfg art = Tc(w, UnitType.Art);
@@ -7,6 +8,14 @@ void ArtFire(World w, ref UnitState u)
     if (u.P.Kind is "retreat" or "relocate") return;
     ImmutableSortedDictionary<int, Contact>.Builder known = w.F[u.Side].Contacts;
     Contact c = null;
+    int aim = u.P.Aim;
+    if (aim >= 0)
+    {
+        int obj = w.M.ObjAt[aim];
+        if (obj >= 0) aim = w.M.Objs[obj].Tiles[(int)(Hash01(u.Id * 1000L + u.Volleys, 3) * w.M.Objs[obj].Tiles.Length)];
+    }
+    else
+    {
     if (u.Focus >= 0 && known.TryGetValue(u.Focus, out Contact fc) && !fc.Heard && fc.Seen && ArtCanHit(w, u.Tile, fc.Tile)) c = fc;
     if (c is null && u.P.Target >= 0 && known.TryGetValue(u.P.Target, out Contact pc) && !pc.Heard) c = pc;
     if (c is null || !ArtCanHit(w, u.Tile, c.Tile))
@@ -15,8 +24,9 @@ void ArtFire(World w, ref UnitState u)
         c = id >= 0 ? known[id] : null;
     }
     if (c is null) return;
-    int impact = c.Tile;
-    bool unseen = !c.Seen;
+    }
+    int impact = aim >= 0 ? aim : c.Tile;
+    bool unseen = c is null || !c.Seen;
     u.Volleys++;
     u.Cool = art.FireCooldown * (1 + u.Supp);
     float before = u.Supply;
@@ -26,7 +36,7 @@ void ArtFire(World w, ref UnitState u)
     u.Revealed = true;
     FacW e = w.F[1 - u.Side];
     bool seenByE = e.Contacts.TryGetValue(u.Id, out Contact mine) && mine.Seen;
-    w.Fx.Add(new FxRec(w.T, "art", u.Id, c.Id, impact, u.Side, false, unseen, !seenByE)); // shells: they land later (LandImpacts)
+    w.Fx.Add(new FxRec(w.T, "art", u.Id, c?.Id ?? -1, impact, u.Side, false, unseen, !seenByE)); // shells: they land later (LandImpacts)
     if (!seenByE)
     {
         int side = u.Side;

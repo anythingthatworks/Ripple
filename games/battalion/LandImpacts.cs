@@ -1,9 +1,10 @@
 // The rounds that hit since the last fire phase do their damage: a bullet or shell to the unit whose body it hit (and that
 // body's health), an artillery shell to every enemy within a hex of where it landed (full on its hex, splash around), as
 // the testbed's direct and indirect fire did, each its share of its volley. Hits are summed per shooter and target, so a
-// volley lands as one hit. Returns the health each hit body lost.
+// volley lands as one hit. Returns the health each hit body lost. While Config.NoDamage, nothing happens.
 ImmutableArray<(int Body, float Hp)> LandImpacts(World w, ImmutableArray<Impact> impacts, long done)
 {
+    if (w.C.NoDamage) return ImmutableArray<(int Body, float Hp)>.Empty;
     ImmutableArray<(int, float)>.Builder hp = ImmutableArray.CreateBuilder<(int, float)>();
     System.Collections.Generic.SortedDictionary<(int A, int T), float> acc = new System.Collections.Generic.SortedDictionary<(int A, int T), float>();
     System.Collections.Generic.Dictionary<int, UnitState> shooters = new System.Collections.Generic.Dictionary<int, UnitState>();

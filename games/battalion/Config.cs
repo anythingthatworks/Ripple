@@ -10,6 +10,12 @@ record Config
     public float BlockRepath { get; init; } = 3;
     public float NoSupplySpeed { get; init; } = 0.5f;
     public float HexMeters { get; init; } = 50;
+    // While true, squads stay where they are: they see, shoot and use supply, but never move or decide, and nothing is
+    // captured. Supply trucks still drive.
+    public bool SquadsHold { get; init; } = true;
+    // While true, the AI's rounds fly and land but hurt nothing (no damage, suppression, craters or burnt forest), and trucks
+    // fear nothing. Players' own shots still hurt.
+    public bool NoDamage { get; init; } = true;
     // threat
     public float ThScale { get; init; } = 2.5f;
     public int ThApproach { get; init; } = 12;
@@ -48,7 +54,7 @@ record Config
     public float SuppPerDmg { get; init; } = 0.04f;
     public float SuppArtMult { get; init; } = 2;
     public float SuppDecay { get; init; } = 0.04f;
-    // supply (unlimited at entry roads and depots) and capture
+    // supply (unlimited at entry roads) and capture
     public float DepotRate { get; init; } = 6;
     public float CaptureTime { get; init; } = 6;
     public float BaseCaptureTime { get; init; } = 20;
@@ -104,7 +110,7 @@ record Config
     public float CraterVehCost { get; init; } = 1.3f;
     public float TrenchHead { get; init; } = 0.5f;
     // logistics
-    public float LogCapacity { get; init; } = 30;
+    public float LogCapacity { get; init; } = 100; // one squad, empty to full
     public float LogTransferRate { get; init; } = 8;
     public float LogLoadRate { get; init; } = 15;
     public float LogOffroadMult { get; init; } = 1.6f;

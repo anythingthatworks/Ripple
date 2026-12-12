@@ -120,6 +120,7 @@
         case "threat":
         {
             int ne = NearestEnemyDist(w, k, u.Tile);
+            if (c.NoDamage) return (false, null, "nothing hurts");
             if (ne > c.LogFleeRadius) return (false, null, $"nearest enemy {ne}");
             int d = NearestDepot(w, u.Side, u.Tile);
             return (true, d >= 0 && Hdist(w.M, d, u.Tile) > 1 ? new PlanState { Kind = "flee", Dest = d, StopAdj = true, Why = "threatened" } : null, $"nearest enemy {ne}");
@@ -138,7 +139,7 @@
             float need = max > 0 ? o.Supply / max : 1;
             if (need >= c.LogDeliverBelow) return (false, null, $"platoon supply {need:0.00}");
             bool ok = Hdist(w.M, u.Tile, o.Tile) <= 1 || PathFor(w, u, o.Tile, true, true, u.Tile) is not null;
-            return (ok, ok ? new PlanState { Kind = "deliver", Dest = o.Tile, Follow = true, StopAdj = true, Why = $"deliver to #{o.Id}" } : null,
+            return (ok, ok ? new PlanState { Kind = "deliver", Dest = o.Tile, Target = o.Id, Follow = true, StopAdj = true, Why = $"deliver to #{o.Id}" } : null,
                 ok ? $"platoon supply {need:0.00}" : "no safe route");
         }
         case "standby":

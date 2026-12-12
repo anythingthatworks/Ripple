@@ -1,6 +1,7 @@
 // What a unit is doing: a kind (assault, retreat, dig, skirmish, fire, deploy, relocate, goal, deliver, ...), where to (a hex),
 // which decision node chose it and why. Dynamic plans follow the goal's task point every tick; Track follows a target contact;
 // Follow follows the owning platoon (supply trucks). With: the lead squad a follower squad keeps formation on (-1: none).
+// Aim: the centre of the enemy point a post faces, which a battery there shells (-1: none).
 record PlanState
 {
     public string Kind { get; init; } = "wait";
@@ -19,4 +20,5 @@ record PlanState
     public bool Moved { get; init; }
     public float T { get; init; }
     public int With { get; init; } = -1;
+    public int Aim { get; init; } = -1;
 }

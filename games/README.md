@@ -80,26 +80,25 @@ The AI fights in battalions of squads, one squad a hex. An infantry battalion is
 rockets at armour), a tank battalion 4 single tanks, an artillery battalion 2 squads of 2 SPGs. The lead squad decides for
 the battalion: what its other squads see or suffer becomes the lead's trigger (`SquadsPhase`), and they take up its plan
 in formation around where it is going (`FollowLead`, `FollowDest`, `SquadHex`). When the lead squad is lost the next one
-takes over, with the battalion's one supply truck. The battle opens on an established front (`Deploy`): each side holds the
-ground nearer its entry roads, with 4 infantry battalions dug in behind the line, 2 tank and 2 artillery battalions behind
-them, all holding a while before they act. There is no economy: nothing is built after the opening, and supply is unlimited at
+takes over, with the battalion's one supply truck. The battle opens (`Deploy`) with an infantry battalion dug in at
+each town, factory and oil field a side holds and at each of its two supply points (entry roads). Every minute of battle
+(`Config.ReinforceSeconds`) each side gets a battalion at a supply point, left and right in turn (`Reinforce`). It marches
+to a barrage point in its own territory against an enemy point that no other battalion holds or is heading to, the one
+furthest from the side's squads first: infantry where the target is within 600 m, tanks within 1 km, artillery further.
+Once those are all taken no more come. Supply is unlimited at
 each side's entry roads; trucks carry it from there to their battalions (`LogiTick`).
 
-Before those, each side posts battalions on the strategy layer (`DeployPosts`), one whole battalion to a node, its squads in
-formation on it, each with its own truck: infantry in each town it holds, and one on each position in its own territory
-against an enemy point (positions aimed at its own points stay empty): infantry on an assault point; on a barrage point,
-by the distance to its point, infantry (up to 600 m), tanks (up to 1 km) or artillery (further). A battery posted against
-an enemy point shells it (`Plan.Aim`) at any range; everyone else shoots at what it sees in reach.
+A battery posted against an enemy point shells it once there (`Plan.Aim`) at any range; everyone else shoots at what it sees in reach.
 
-For now squads hold still and shots are harmless: `Config.SquadsHold` (squads see, shoot and use supply, but never move or
-decide, and nothing is captured) and `Config.NoDamage` (the AI's rounds hurt nothing; players' own still do). Trucks drive
+For now squads hold still and shots are harmless: `Config.SquadsHold` (squads see, shoot and use supply, but never decide, nor
+move except to their post, and nothing is captured) and `Config.NoDamage` (the AI's rounds hurt nothing; players' own still do). Trucks drive
 for real, keeping off enemy territory, one squad at a time until it is full. `AiPaused` stops the AI altogether.
 
 The strategy layer (`Strategy`, built once per map by `BuildStrategy`, sent to clients as `NetStrategy`) is for ordering
 battalions where to attack and where to fall back to. For now it has no sides: nobody owns a point and there is no front.
 Its points:
-1. the points worth fighting over: towns, factories and oil fields, bridges, and crossroads;
-2. for each of those, up to 4 positions to shoot at it from: hexes 150 m to 4 km away that see it (line of sight over
+1. the points worth fighting over: towns, factories and oil fields, bridges, and every crossroads outside towns;
+2. for each of those but crossroads, up to 4 positions to shoot at it from: hexes 150 m to 4 km away that see it (line of sight over
    ground and forest canopy), scored for height above it, a forest edge to shoot out of, and (a little) nearness, 500 m
    apart, so a mountain a few km off can be the place to shell a town from; of those within 20 degrees of each other,
    seen from the point, only the nearest stays;

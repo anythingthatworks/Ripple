@@ -10,12 +10,14 @@ record Config
     public float BlockRepath { get; init; } = 3;
     public float NoSupplySpeed { get; init; } = 0.5f;
     public float HexMeters { get; init; } = 50;
-    // While true, squads stay where they are: they see, shoot and use supply, but never move or decide, and nothing is
+    // While true, squads stay where they are: they see, shoot and use supply, but never decide, nor move but to their post, and nothing is
     // captured. Supply trucks still drive.
     public bool SquadsHold { get; init; } = true;
     // While true, the AI's rounds fly and land but hurt nothing (no damage, suppression, craters or burnt forest), and trucks
     // fear nothing. Players' own shots still hurt.
     public bool NoDamage { get; init; } = true;
+    // A battalion comes to each side this often (Reinforce), in battle seconds.
+    public float ReinforceSeconds { get; init; } = 60;
     // threat
     public float ThScale { get; init; } = 2.5f;
     public int ThApproach { get; init; } = 12;

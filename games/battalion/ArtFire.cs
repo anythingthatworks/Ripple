@@ -1,6 +1,6 @@
 // A set-up battery fires on its focus, its planned target, or the best target in range: a shell from each gun arcs onto the target's
 // last-known hex (unseen targets take UnseenAccuracy × damage), splash the neighbours, and an unseen battery is heard. A
-// battery posted against an enemy point (Plan.Aim) shells that point instead, anywhere in it, at whatever range.
+// battery posted against an enemy point (Plan.Aim) shells that point instead, anywhere in it, at whatever range, once there.
 void ArtFire(World w, ref UnitState u)
 {
     TypeCfg art = Tc(w, UnitType.Art);
@@ -8,7 +8,7 @@ void ArtFire(World w, ref UnitState u)
     if (u.P.Kind is "retreat" or "relocate") return;
     ImmutableSortedDictionary<int, Contact>.Builder known = w.F[u.Side].Contacts;
     Contact c = null;
-    int aim = u.P.Aim;
+    int aim = u.P.Dest < 0 || Hdist(w.M, u.Tile, u.P.Dest) <= 1 ? u.P.Aim : -1;
     if (aim >= 0)
     {
         int obj = w.M.ObjAt[aim];

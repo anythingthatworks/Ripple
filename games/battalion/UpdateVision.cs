@@ -1,7 +1,7 @@
 // Every unit sees the hexes in its sight radius it has line of sight to; a side knows an enemy unit when any of its units can
 // spot it (concealed units only up close). Contacts no longer seen are remembered for Memory seconds, and dropped once their
 // last-known hex has been in view for GhostGrace seconds with nothing there. While squads
-// hold and nothing burns (Config.SquadsHold, NoDamage), a squad keeps the hexes it saw on its first tick: working them out is costly.
+// hold and nothing burns (Config.SquadsHold, NoDamage), a squad standing still keeps the hexes it saw: working them out is costly.
 void UpdateVision(World w)
 {
     Config c = w.C;
@@ -10,7 +10,7 @@ void UpdateVision(World w)
     {
         ref UnitState u = ref w.U[i];
         if (!u.Alive) { u.Vis = ImmutableArray<int>.Empty; u.Spot = ImmutableArray<int>.Empty; continue; }
-        if (c.SquadsHold && c.NoDamage && u.Vis.Length > 0 && u.Type != UnitType.Log && !IsPlayerT(u.Type))
+        if (c.SquadsHold && c.NoDamage && !u.Moving && u.StillT > 0 && u.Vis.Length > 0 && u.Type != UnitType.Log && !IsPlayerT(u.Type))
         {
             foreach (int t in u.Vis) w.F[u.Side].VisCnt[t]++;
             continue;

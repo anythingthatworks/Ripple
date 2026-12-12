@@ -1,7 +1,7 @@
 // The strategy layer of a map: the points worth fighting over, the positions to shoot at them from, and the supply lines.
-//  1st order (Tier 1): the objectives: towns, factories and oil fields (buildings), bridges and crossroads, and every other
-//  road junction CrossSpacing from the rest. (Entry roads are points too, tier 0: where supply comes from.)
-//  2nd order: for each 1st-order point, up to FirePerPoint positions to shoot at it from: hexes FireNear to FireFar from
+//  1st order (Tier 1): the objectives: towns, factories and oil fields (buildings), bridges, and every crossroads
+//  (road hexes outside towns where three or more roads meet; touching ones are one crossroads). (Entry roads are points too, tier 0: where supply comes from.)
+//  2nd order: for each 1st-order point but crossroads, up to FirePerPoint positions to shoot at it from: hexes FireNear to FireFar from
 //  it that see it (line of sight over ground and forest canopy), scored for height above it, a forest edge to shoot out
 //  of (forest less), and nearness (the best two always, more only if they score MinScore); Spread apart from the other
 //  positions on the same point, Spacing from any other. Of those within SameAngle of each other, seen from the point, only
@@ -18,7 +18,7 @@
 //  and position to the side its hex is on (Owner).
 StrategyMap BuildStrategy(HexMap m, float hm)
 {
-    const float CrossSpacing = 300, Spacing = 200, Spread = 500, Canopy = 12;
+    const float Spacing = 200, Spread = 500, Canopy = 12;
     const float FireNear = 150, FireFar = 4000, StageNear = 150, StageFar = 600;
     const int FirePerPoint = 4, StagePerPoint = 0; // no 3rd order for now
     const int AssaultReach = 20, MinPatch = 2; // hexes
@@ -64,13 +64,19 @@ StrategyMap BuildStrategy(HexMap m, float hm)
         nodes.Add(new StratNode(nodes.Count, kind, entry ? 0 : 1, o.Center, o.Tiles.Length, h[o.Center], o.Id, entry ? o.Home : -1, -1, 0, ""));
         if (!entry) foreach (int t in o.Tiles) taken[t] = true;
     }
-    int crossGap = (int)MathF.Ceiling(CrossSpacing / hm);
+    bool Cross(int t) => m.Road[t] && !m.Bridge[t] && m.Feat[t] == Feature.None && m.Nb[t].Count(x => RoadLink(t, x)) >= 3;
+    bool[] crossed = new bool[n];
     for (int t = 0; t < n; t++)
     {
-        if (!m.Road[t] || m.Bridge[t] || m.Feat[t] != Feature.None || m.Nb[t].Count(x => RoadLink(t, x)) < 3) continue;
-        if (nodes.Any(p => Hdist(m, p.Tile, t) < crossGap)) continue;
-        nodes.Add(new StratNode(nodes.Count, "crossroads", 1, t, 1, h[t], -1, -1, -1, 0, ""));
-        taken[t] = true;
+        if (crossed[t] || !Cross(t)) continue;
+        System.Collections.Generic.List<int> group = new System.Collections.Generic.List<int> { t };
+        crossed[t] = true;
+        for (int i = 0; i < group.Count; i++)
+            foreach (int x in m.Nb[group[i]]) if (!crossed[x] && Cross(x)) { crossed[x] = true; group.Add(x); }
+        if (group.Any(x => taken[x])) continue; // an objective already
+        int at = group[group.Count / 2];
+        nodes.Add(new StratNode(nodes.Count, "crossroads", 1, at, group.Count, h[at], -1, -1, -1, 0, ""));
+        foreach (int x in group) taken[x] = true;
     }
 
     // 2nd and 3rd order: the best positions to shoot at a point from
@@ -114,7 +120,7 @@ StrategyMap BuildStrategy(HexMap m, float hm)
     }
     int firstEnd = nodes.Count;
     for (int i = 0; i < firstEnd; i++)
-        if (nodes[i].Tier == 1) Positions(i, 2, FirePerPoint, FireNear, FireFar, _ => true);
+        if (nodes[i].Tier == 1 && nodes[i].Kind != "crossroads") Positions(i, 2, FirePerPoint, FireNear, FireFar, _ => true);
     // assault points: from each 1st-order point (its hexes, and buildings spilling over), the ground AssaultReach hexes out.
     // Each continuous forest there gives one assault point, its hex closest to the point; so does each continuous stretch of
     // higher ground (a terrain level, Elev, over the point's centre). Approach: the shortest way in from there to the point.

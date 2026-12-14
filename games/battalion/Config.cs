@@ -10,14 +10,19 @@ record Config
     public float BlockRepath { get; init; } = 3;
     public float NoSupplySpeed { get; init; } = 0.5f;
     public float HexMeters { get; init; } = 50;
-    // While true, squads stay where they are: they see, shoot and use supply, but never decide, nor move but to their post, and nothing is
-    // captured. Supply trucks still drive.
+    // While true, lead squads do not decide for themselves: a battalion marches to its post and stays there until it is gone (assaulters
+    // storm on, AssaultPhase), its other squads fight around the lead squad (SupportPhase), and only trucks answer triggers.
     public bool SquadsHold { get; init; } = true;
     // While true, the AI's rounds fly and land but hurt nothing (no damage, suppression, craters or burnt forest), and trucks
     // fear nothing. Players' own shots still hurt.
-    public bool NoDamage { get; init; } = true;
+    public bool NoDamage { get; init; } = false;
     // A battalion comes to each side this often (Reinforce), in battle seconds.
     public float ReinforceSeconds { get; init; } = 60;
+    // No battalion comes to a side that has this many.
+    public int MaxBattalions { get; init; } = 20;
+    // How far (hexes) a battalion's other squads look around the lead squad for a place to fight from: infantry, and tanks.
+    public int SupportInf { get; init; } = 3;
+    public int SupportTank { get; init; } = 4;
     // threat
     public float ThScale { get; init; } = 2.5f;
     public int ThApproach { get; init; } = 12;
@@ -116,7 +121,7 @@ record Config
     public float LogTransferRate { get; init; } = 8;
     public float LogLoadRate { get; init; } = 15;
     public float LogOffroadMult { get; init; } = 1.6f;
-    public int LogFleeRadius { get; init; } = 16;
+    public int LogFleeRadius { get; init; } = 5;
     public float LogReloadFrac { get; init; } = 0.25f;
     public float LogDeliverBelow { get; init; } = 0.9f;
     public int LogWaitDist { get; init; } = 12;

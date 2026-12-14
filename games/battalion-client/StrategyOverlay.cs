@@ -8,7 +8,7 @@ namespace Battalion;
 /// <summary>
 /// The strategy layer (the server's NetStrategy) drawn over the battlefield: every point worth holding (towns, factories, oil,
 /// bridges, crossroads, supply roads, hills) as a ring with its name, the positions to shoot at them from (2nd order, each with a thin line to its point), and each point's cheapest truck route to each side's supply (arrows toward supply). Lines keep the same width on screen however far away
-/// they are, and show through hills. F2 shows and hides it, with a key at the top right.
+/// they are, and show through hills. F2 shows and hides it.
 /// </summary>
 public partial class StrategyOverlay : Node3D
 {
@@ -36,8 +36,6 @@ public partial class StrategyOverlay : Node3D
     private int _builtVersion = -1, _builtMap = -1;
     private NetClient _net;
     private Terrain _terrain;
-    private PanelContainer _key;
-    private Label _keyText;
 
     public bool Shown { get; private set; }
 
@@ -70,14 +68,6 @@ public partial class StrategyOverlay : Node3D
             },
         };
         AddChild(_tint);
-        CanvasLayer layer = new CanvasLayer { Layer = 7 };
-        AddChild(layer);
-        _key = new PanelContainer { AnchorLeft = 1, AnchorRight = 1, OffsetLeft = -560, OffsetRight = -12, OffsetTop = 12, Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
-        _key.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = new Color(0.06f, 0.07f, 0.09f, 0.82f), ContentMarginLeft = 12, ContentMarginRight = 12, ContentMarginTop = 8, ContentMarginBottom = 8, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6, CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6 });
-        _keyText = new Label();
-        _keyText.AddThemeFontSizeOverride("font_size", 14);
-        _key.AddChild(_keyText);
-        layer.AddChild(_key);
     }
 
     public void Toggle() => SetShown(!Shown);
@@ -85,7 +75,6 @@ public partial class StrategyOverlay : Node3D
     private void SetShown(bool on)
     {
         Shown = on;
-        _key.Visible = on;
         _tint.Visible = on;
         if (!on)
         {
@@ -230,16 +219,6 @@ public partial class StrategyOverlay : Node3D
             lab.OutlineModulate = Colors.Black with { A = _points[i].Col.A }; // a faded point's label fades whole
         }
         for (int i = _points.Count; i < _labels.Count; i++) _labels[i].Visible = false;
-        Dictionary<string, int> kinds = _net.StrategyNodes.GroupBy(p => p.Kind).ToDictionary(g => g.Key, g => g.Count());
-        int K(string k) => kinds.TryGetValue(k, out int c) ? c : 0;
-        _keyText.Text = $"STRATEGY LAYER   {_net.StrategyNodes.Count(p => p.Tier == 1)} points, {K("fire")} fire positions, {K("assault")} assault points\n" +
-            $"1st: towns {K("town")}   factories {K("factory")}   oil {K("oil")}   bridges {K("bridge")}   crossroads {K("crossroads")}\n" +
-            "territory: blue and red, each hex to the side whose supply a truck reaches more\n    easily; white: the front. Points and fire positions in their side's colour\n    (positions aimed at their own side's points are faded)\n" +
-            "2nd (height above the point): positions to shoot at a point from,\n" +
-            "    a thin line to the point\n" +
-            "green: assault points: the closest hex of each forest and each stretch of\n    ground a terrain level up, within 20 hexes, with the shortest way in\n" +
-            "blue / red: each point's cheapest truck route to each side's supply\n" +
-            "    (arrows toward supply)";
     }
 
     /// <summary>The territory: each hex washed in its side's colour (a mesh draped over the ground, built once), and the

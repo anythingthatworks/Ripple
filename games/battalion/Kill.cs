@@ -22,5 +22,5 @@ void Kill(World w, ref UnitState u, int byId)
         w.F[u.Side].S = w.F[u.Side].S with { Losses = w.F[u.Side].S.Losses + 1 };
         if (by.Id > 0) w.F[by.Side].S = w.F[by.Side].S with { Kills = w.F[by.Side].S.Kills + 1 };
     }
-    LogEvent(w, $"{SideName(u.Side)} {u.Type} #{u.Id} destroyed{(by.Id > 0 ? $" by {by.Type} #{by.Id}" : "")}");
+    LogEvent(w, $"{SideName(u.Side)} {UnitName(u)} destroyed{(by.Id > 0 ? $" by {SideName(by.Side)} {UnitName(by)}" : "")}");
 }

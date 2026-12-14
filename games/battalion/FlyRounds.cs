@@ -1,4 +1,5 @@
-// One frame of flight. Waiting rounds count down and go off (ArmRound; those are returned in Fired for clients). Flying
+// One frame of flight. Waiting rounds count down and go off (ArmRound; those are returned in Fired for clients); one that cannot yet (its man is
+// behind cover, its turret still turning) tries again every 0.2 s for a few seconds, then is not fired. Flying
 // rounds move dt under gravity and stop at the first thing they meet: the ground, a tree or building, or an enemy hit box
 // (where it is drawn this far into the tick: f). Bullets and tank shells that hit a hit box become impacts; artillery shells
 // become impacts wherever they land. A round past its life is dropped.
@@ -19,7 +20,12 @@
                 next.Add(r with { Age = r.Age + dt });
                 continue;
             }
-            if (ArmRound(r, m, hm, tickDt, obs, boxes, f) is not { } armed) continue;
+            if (ArmRound(r, m, hm, tickDt, obs, boxes, f) is not { } armed)
+            {
+                float most = r.Kind switch { "art" => 12f, "tank" => 6f, _ => 2.5f };
+                if (r.Held < most) next.Add(r with { Age = -0.2f, Held = r.Held + 0.2f });
+                continue;
+            }
             r = armed;
             fired.Add(r);
         }
@@ -53,7 +59,7 @@
             if (h.Side == r.Side) continue;
             Vector3 p = Vector3.Lerp(h.From, h.To, f);
             if (Vector3.DistanceSquared(p, mid) > reach * reach) continue;
-            float t = SegHit(h.Kind, p, h.Yaw, a, b);
+            float t = SegHit(h.Kind, p, h.Yaw, a, b, h.Stance);
             if (t < 0 || t >= best) continue;
             best = t;
             unit = h.Unit;

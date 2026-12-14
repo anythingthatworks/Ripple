@@ -17,7 +17,11 @@ public sealed class BodyView
     public float X, Z, Yaw, FromX, FromZ, FromYaw;
     public bool Alive;
     public int Platoon;
-    public int Pose;
+    /// <summary>A soldier's stance: 0 standing, 1 crouching, 2 prone; whether he carries the rocket launcher.</summary>
+    public int Stance;
+    public bool Rocket;
+    /// <summary>Where a tank's or SPG's turret points (clockwise from north) and its barrel's elevation.</summary>
+    public float Turret, Gun;
 }
 
 /// <summary>
@@ -41,6 +45,9 @@ public sealed class UnitView
     public string Kind = "", Plan = "", Node = "", Why = "", Trigger = "";
     public int Side;
     public float X, Z, Strength, Supply;
+    /// <summary>Its battalion's number and its own letter (3B); whether its battalion storms towns.</summary>
+    public string Call = "";
+    public bool Assaulter;
 }
 
 /// <summary>An objective as an inspected battalion weighed it (the server's NetGoalMark).</summary>
@@ -352,12 +359,12 @@ public sealed class NetClient : INetEventListener
                 seen.Add(id);
                 if (!Bodies.TryGetValue(id, out BodyView b)) Bodies[id] = b = new BodyView { Id = id };
                 JsonElement v = p.Value;
-                float ox = b.X, oz = b.Z, ofx = b.FromX, ofz = b.FromZ;
+                float ot = b.Turret, og = b.Gun, ox = b.X, oz = b.Z, ofx = b.FromX, ofz = b.FromZ;
                 b.Kind = S(v, "Kind"); b.Side = I(v, "Side"); b.Yaw = F(v, "Yaw"); b.FromYaw = F(v, "FromYaw");
-                b.Alive = B(v, "Alive"); b.Platoon = I(v, "Platoon"); b.Pose = I(v, "Pose");
+                b.Alive = B(v, "Alive"); b.Platoon = I(v, "Platoon"); b.Stance = I(v, "Stance"); b.Rocket = B(v, "Rocket"); b.Turret = F(v, "Turret"); b.Gun = F(v, "Gun");
                 if (v.TryGetProperty("To", out JsonElement to)) { b.X = F(to, "X"); b.Z = F(to, "Z"); }
                 if (v.TryGetProperty("From", out JsonElement from)) { b.FromX = F(from, "X"); b.FromZ = F(from, "Z"); }
-                if (b.X != ox || b.Z != oz || b.FromX != ofx || b.FromZ != ofz) moved = true;
+                if (b.X != ox || b.Z != oz || b.FromX != ofx || b.FromZ != ofz || b.Turret != ot || b.Gun != og) moved = true;
             }
             foreach (int id in new List<int>(Bodies.Keys)) if (!seen.Contains(id)) Bodies.Remove(id);
             if (moved) PlacedVersion++;
@@ -372,7 +379,7 @@ public sealed class NetClient : INetEventListener
                 if (!Units.TryGetValue(id, out UnitView u)) Units[id] = u = new UnitView { Id = id };
                 JsonElement v = p.Value;
                 u.Kind = S(v, "Kind"); u.Side = I(v, "Side"); u.X = F(v, "X"); u.Z = F(v, "Z"); u.Strength = F(v, "Strength"); u.Supply = F(v, "Supply");
-                u.Plan = S(v, "Plan"); u.Node = S(v, "Node"); u.Why = S(v, "Why"); u.Trigger = S(v, "Trigger");
+                u.Plan = S(v, "Plan"); u.Node = S(v, "Node"); u.Why = S(v, "Why"); u.Trigger = S(v, "Trigger"); u.Call = S(v, "Call"); u.Assaulter = B(v, "Assaulter");
             }
             foreach (int id in new List<int>(Units.Keys)) if (!seen.Contains(id)) Units.Remove(id);
         }

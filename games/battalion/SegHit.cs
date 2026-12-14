@@ -1,9 +1,13 @@
 // Where along the segment a→b (0..1) it first enters the hit box of a kind standing at p facing yaw, or -1. Soldiers are
-// upright capsules (0.4 m radius, 0.25 to 1.6 m up); vehicles are boxes the size of their models.
-float SegHit(UnitType kind, Vector3 p, float yaw, Vector3 a, Vector3 b)
+// upright capsules (0.4 m radius, 0.25 to 1.6 m up, crouching 1 m), or lie along their heading when prone; vehicles are boxes the size of their models.
+float SegHit(UnitType kind, Vector3 p, float yaw, Vector3 a, Vector3 b, int stance = 0)
 {
     if (kind is UnitType.Inf or UnitType.Player)
-        return SegCapsule(a, b, p + new Vector3(0, 0.25f, 0), p + new Vector3(0, 1.6f, 0), 0.4f);
+    {
+        if (stance < 2) return SegCapsule(a, b, p + new Vector3(0, 0.25f, 0), p + new Vector3(0, stance == 1 ? 1.0f : 1.6f, 0), 0.4f);
+        Vector3 ahead = new Vector3(MathF.Sin(yaw), 0, -MathF.Cos(yaw)) * 0.75f;
+        return SegCapsule(a, b, p - ahead + new Vector3(0, 0.2f, 0), p + ahead + new Vector3(0, 0.25f, 0), 0.3f);
+    }
     (float hx, float hy, float hz, float cy) = kind switch
     {
         UnitType.Tank => (1.7f, 1.2f, 3.3f, 1.2f),

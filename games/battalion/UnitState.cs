@@ -40,6 +40,8 @@ record struct UnitState
     public ImmutableArray<string> Recent { get; set; }
     public int Lead { get; set; }
     public int Slot { get; set; }
+    public string Call { get; set; }
+    public bool Assaulter { get; set; }
     // combat
     public float Cool { get; set; }
     public float Supp { get; set; }
@@ -48,6 +50,8 @@ record struct UnitState
     public bool Revealed { get; set; }
     public int Volleys { get; set; }
     public float LastFired { get; set; }
+    public int AimUnit { get; set; }
+    public int AimTile { get; set; }
     public int Focus { get; set; }
     public bool Recovering { get; set; }
     public float DownUntil { get; set; }

@@ -5,7 +5,7 @@ ImmutableArray<Hitbox> Hitboxes
     get
     {
         ImmutableArray<Hitbox>.Builder all = ImmutableArray.CreateBuilder<Hitbox>();
-        foreach ((Entity b, BodyAt at) in Placed) if (at.Alive) all.Add(new Hitbox(b.Id, at.Platoon, at.Side, at.Kind, at.From, at.To, at.Yaw));
+        foreach ((Entity b, BodyAt at) in Placed) if (at.Alive) all.Add(new Hitbox(b.Id, at.Platoon, at.Side, at.Kind, at.From, at.To, at.Yaw, at.Stance, at.Rocket, at.Turret, at.Gun));
         foreach ((Entity e, PlayerPose p) in Pose)
         {
             if (p.Seat != 0 || (Combat.Has(e) && Combat[e].DownUntil >= 0)) continue;

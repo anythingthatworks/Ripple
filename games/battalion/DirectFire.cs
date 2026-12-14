@@ -24,5 +24,6 @@ void DirectFire(World w, ref UnitState u)
     u.Supply -= t.AmmoCost;
     u.LastFired = w.T;
     u.Revealed = true;
+    u.AimUnit = target.Id;
     AmmoUsed(w, ref u);
 }

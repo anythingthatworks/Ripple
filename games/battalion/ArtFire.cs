@@ -9,6 +9,7 @@ void ArtFire(World w, ref UnitState u)
     ImmutableSortedDictionary<int, Contact>.Builder known = w.F[u.Side].Contacts;
     Contact c = null;
     int aim = u.P.Dest < 0 || Hdist(w.M, u.Tile, u.P.Dest) <= 1 ? u.P.Aim : -1;
+    if (aim >= 0 && w.Owner[aim] == u.Side) aim = -1; // taken already
     if (aim >= 0)
     {
         int obj = w.M.ObjAt[aim];
@@ -33,6 +34,7 @@ void ArtFire(World w, ref UnitState u)
     AmmoUsed(w, ref u);
     u.LastFired = w.T;
     u.Revealed = true;
+    u.AimTile = impact;
     FacW e = w.F[1 - u.Side];
     bool seenByE = e.Contacts.TryGetValue(u.Id, out Contact mine) && mine.Seen;
     w.Fx.Add(new FxRec(w.T, "art", u.Id, c?.Id ?? -1, impact, u.Side, false, unseen, !seenByE)); // shells: they land later (LandImpacts)

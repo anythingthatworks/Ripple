@@ -48,7 +48,7 @@ void Move(World w, ref UnitState u, float dt)
         }
     }
     u.RepathT -= dt;
-    if (!IsMid(u) && (!u.HasPath || u.PathDest != dest || u.RepathT <= 0 || u.Path.Length == 0))
+    if (!IsMid(u) && (u.PathDest != dest || u.RepathT <= 0 || ((!u.HasPath || u.Path.Length == 0) && !u.PathFail)))
     {
         int[] path = PathFor(w, u, dest, p.StopAdj, p.Kind is "deliver" or "standby", u.Tile);
         u.PathDest = dest;
@@ -60,6 +60,7 @@ void Move(World w, ref UnitState u, float dt)
         if (path is null && u.P.With < 0) PlanOver(w, ref u, "no path", $"to {Tn(w, dest)}");
         if (path is null || path.Length == 0) return;
     }
+    if (u.Path.Length == 0) return;
     int nx = u.Path[0];
     if (IsMid(u) && nx != u.NextTile) { ResolveMid(w, ref u, dt, dest, false); return; }
     if (nx == dest && !p.StopAdj && u.Type != UnitType.Log && ParkedFriend(w, u, nx) != 0 && !(u.Type == UnitType.Inf && u.MustOccupy && !ParkedInfAt(w, u, nx)))

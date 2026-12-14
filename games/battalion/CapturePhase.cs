@@ -1,4 +1,4 @@
-// An infantry unit (or a player) alone on an objective hex, with no enemy on or next to it, captures it after CaptureTime
+// An infantry unit (or a player) alone on an objective hex, or in a town next to it, with no enemy on or next to it, captures it after CaptureTime
 // (BaseCaptureTime for an entry road). A side that loses every entry road loses the battle. Taking an objective ends the plans of the units that went for it
 // (objective taken); then units answer their triggers (DecidePhase).
 void CapturePhase(World w)
@@ -9,9 +9,10 @@ void CapturePhase(World w)
     int[] infAt = Enumerable.Repeat(-1, m.N).ToArray();
     for (int i = 0; i < w.U.Length; i++)
         if (w.U[i].Alive && (w.U[i].Type is UnitType.Inf or UnitType.Player) && infAt[w.U[i].Tile] < 0) infAt[w.U[i].Tile] = i;
-    foreach (int p in m.Pois.Concat(m.Entries[0]).Concat(m.Entries[1]))
+    foreach (int p in m.Objs.Where(o => o.Kind is ObjKind.City or ObjKind.Factory or ObjKind.Oil).SelectMany(o => o.Tiles).Concat(m.Entries[0]).Concat(m.Entries[1]))
     {
         int ui = infAt[p];
+        if (ui < 0 && m.Feat[p] == Feature.City) foreach (int x in m.Nb[p]) if (infAt[x] >= 0 && w.Owner[p] != w.U[infAt[x]].Side) { ui = infAt[x]; break; }
         if (ui >= 0)
         {
             UnitState u = w.U[ui];
@@ -28,8 +29,8 @@ void CapturePhase(World w)
                     w.CapF[p] = -1;
                     FacW f = w.F[u.Side];
                     f.S = f.S with { Caps = f.S.Caps + 1 };
-                    LogEvent(w, $"{SideName(u.Side)} captured {m.Feat[p]} {Tn(w, p)}");
                     int oid = m.ObjAt[p];
+                    if (oid >= 0 && ObjControl(w, u.Side, m.Objs[oid]) == "ours") LogEvent(w, $"{SideName(u.Side)} captured the {m.Feat[p]} at {Tn(w, m.Objs[oid].Center)}");
                     if (oid >= 0 && ObjControl(w, u.Side, m.Objs[oid]) == "ours")
                         for (int j = 0; j < w.U.Length; j++)
                         {

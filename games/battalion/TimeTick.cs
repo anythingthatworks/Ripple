@@ -6,7 +6,7 @@ void TimeTick(Rising TimeNow)
     Config c = Settings;
     World w = MakeWorld(Map, c, Battle, AllUnits);
     w.T = SimTime + c.TickDt;
-    OpenPhase(w, Strategy, SimTime);
+    OpenPhase(w, LiveStrategy, SimTime);
     SimTime = w.T;
     Tick += 1;
     Sides = [w.F[0].S, w.F[1].S];
@@ -27,11 +27,11 @@ void TimeTick(Rising TimeNow)
         Motion[e] = new MotionState();
         int lead = s.Type == UnitType.Log ? -1 : s.Lead >= 0 ? ids[s.Lead] : e.Id;
         Plan[e] = s.Orders ?? new PlanState();
-        Mind[e] = new MindState { Pending = s.Dug ? ImmutableArray<Trig>.Empty : [new Trig(w.T, "spawned", "")], Trigger = s.Dug ? "deployed" : "", Lead = lead, Slot = s.Slot };
+        Mind[e] = new MindState { Pending = s.Dug ? ImmutableArray<Trig>.Empty : [new Trig(w.T, "spawned", "")], Trigger = s.Dug ? "deployed" : "", Lead = lead, Slot = s.Slot, Call = s.Call, Assaulter = s.Assaulter };
         Combat[e] = new CombatState { Entrench = s.Dug ? tc.MaxEntrench : 0 };
         Senses[e] = new SensesState();
         Wounds[e] = new WoundsState();
-        Logi[e] = s.ForRequest >= 0 ? new LogiState { Owner = ids[s.ForRequest], Cargo = c.LogCapacity } : new LogiState();
+        Logi[e] = s.ForRequest >= 0 || s.ForUnit >= 0 ? new LogiState { Owner = s.ForUnit >= 0 ? s.ForUnit : ids[s.ForRequest], Cargo = c.LogCapacity } : new LogiState();
         for (int slot = 0; slot < tc.Bodies; slot++)
         {
             Entity b = Spawn();
@@ -39,5 +39,8 @@ void TimeTick(Rising TimeNow)
         }
     }
     for (int i = 0; i < w.Spawns.Count; i++)
+    {
         if (w.Spawns[i].ForRequest >= 0) Logi[new Entity(ids[w.Spawns[i].ForRequest])] = new LogiState { Truck = ids[i] };
+        if (w.Spawns[i].ForUnit >= 0) Logi[new Entity(w.Spawns[i].ForUnit)] = Logi[new Entity(w.Spawns[i].ForUnit)] with { Truck = ids[i] };
+    }
 }

@@ -1,6 +1,6 @@
 // The strategy layer of a map: the points worth fighting over, the positions to shoot at them from, and the supply lines.
 //  1st order (Tier 1): the objectives: towns, factories and oil fields (buildings), bridges, and every crossroads
-//  (road hexes outside towns where three or more roads meet; touching ones are one crossroads). (Entry roads are points too, tier 0: where supply comes from.)
+//  (road hexes more than 100 m from any town building where three or more roads meet; touching ones are one crossroads). (Entry roads are points too, tier 0: where supply comes from.)
 //  2nd order: for each 1st-order point but crossroads, up to FirePerPoint positions to shoot at it from: hexes FireNear to FireFar from
 //  it that see it (line of sight over ground and forest canopy), scored for height above it, a forest edge to shoot out
 //  of (forest less), and nearness (the best two always, more only if they score MinScore); Spread apart from the other
@@ -74,6 +74,7 @@ StrategyMap BuildStrategy(HexMap m, float hm)
         for (int i = 0; i < group.Count; i++)
             foreach (int x in m.Nb[group[i]]) if (!crossed[x] && Cross(x)) { crossed[x] = true; group.Add(x); }
         if (group.Any(x => taken[x])) continue; // an objective already
+        if (group.Any(x => InRadius(m, x, 2).Any(y => m.Feat[y] == Feature.City))) continue; // a town's streets
         int at = group[group.Count / 2];
         nodes.Add(new StratNode(nodes.Count, "crossroads", 1, at, group.Count, h[at], -1, -1, -1, 0, ""));
         foreach (int x in group) taken[x] = true;

@@ -19,8 +19,10 @@ void FireTick(Rising FireNow)
     }
     if (Shots.Length > 0) ShotsDone = Shots.Max(s => s.Seq);
     if (Impacts.Length > 0 && Impacts.Max(i => i.Seq) != ImpactsDone) ImpactsDone = Impacts.Max(i => i.Seq);
-    foreach (UnitState u in w.U)
+    bool burnt = Keep(Forest, w.Forest) != Forest; // a forest is gone: everyone looks again (UpdateVision)
+    foreach (UnitState unit in w.U)
     {
+        UnitState u = burnt ? unit with { Vis = ImmutableArray<int>.Empty } : unit;
         Entity e = new Entity(u.Id);
         if (!u.Alive && !IsPlayerT(u.Type))
         {

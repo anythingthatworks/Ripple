@@ -1,5 +1,5 @@
-// The route for a unit (testbed pathFor): trucks on safe routes never enter danger from safety, units retreating avoid
-// threat, squads marching to their post keep off unsafe hexes too, artillery avoids areas it abandoned. stopAdj: any free hex next to the destination will do. Null if none.
+// The route for a unit (testbed pathFor): trucks go out of their way to stay out of danger, units retreating and
+// assaulters on the march avoid threat, squads marching to their post keep off enemy territory, artillery avoids areas it abandoned. stopAdj: any free hex next to the destination will do. Null if none.
 int[] PathFor(World w, UnitState u, int dest, bool stopAdj, bool safeOpt, int start)
 {
     Config c = w.C;
@@ -12,9 +12,10 @@ int[] PathFor(World w, UnitState u, int dest, bool stopAdj, bool safeOpt, int st
     {
         float cost = MoveCost(w, u.Type, a, b);
         if (float.IsPositiveInfinity(cost)) return cost;
-        if ((u.Type == UnitType.Log || u.P.Node == "post") && b != dest && UnsafeFor(w, u.Side, b))
+        if (u.Type == UnitType.Log && b != dest && UnsafeFor(w, u.Side, b)) cost += c.LogEscapePenalty;
+        if (u.P.Node == "post" && u.Type != UnitType.Log && !u.Assaulter && b != dest && w.Territory[b] == 1 - u.Side)
         {
-            if (!UnsafeFor(w, u.Side, a)) return float.PositiveInfinity;
+            if (w.Territory[a] != 1 - u.Side) return float.PositiveInfinity;
             cost += c.LogEscapePenalty;
         }
         if (avoidOcc && b == u.BlockTile && StepBlocked(w, u, b)) return float.PositiveInfinity;

@@ -1,5 +1,5 @@
 // Fighting state: weapon cooldown, suppression, entrenchment (infantry), artillery setup, revealed by firing, volleys fired
-// from this hex, when it last fired, the player focus target, and whether it is recovering strength right now.
+// from this hex, when it last fired and at what (AimUnit, or for artillery the hex AimTile: turrets track it), the player focus target, and whether it is recovering strength right now.
 record CombatState
 {
     public float Cool { get; init; }
@@ -9,6 +9,8 @@ record CombatState
     public bool Revealed { get; init; }
     public int Volleys { get; init; }
     public float LastFired { get; init; } = -99;
+    public int AimUnit { get; init; } = -1;
+    public int AimTile { get; init; } = -1;
     public int Focus { get; init; } = -1;
     public bool Recovering { get; init; }
     // A downed player or vehicle comes back at this time (-1: not down).

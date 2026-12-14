@@ -1,5 +1,5 @@
 // The first tick deploys each side's starting battalions (Deploy); then every Config.ReinforceSeconds each side gets another
-// (Reinforce; before: the battle time a tick ago). Supply is unlimited at each side's entry roads, from where trucks carry
+// (Reinforce; before: the battle time a tick ago) and trucks for those that lost theirs. Supply is unlimited at each side's entry roads, from where trucks carry
 // it to the battalions.
 void OpenPhase(World w, StrategyMap s, float before)
 {
@@ -12,6 +12,10 @@ void OpenPhase(World w, StrategyMap s, float before)
             Deploy(w, s, f.F);
             f.S = f.S with { Deployed = true };
         }
-        else if (due) Reinforce(w, s, f.F, nth);
+        else if (due)
+        {
+            ReplaceTrucks(w, f.F);
+            Reinforce(w, s, f.F, nth);
+        }
     }
 }

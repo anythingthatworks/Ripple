@@ -507,7 +507,7 @@ public partial class Main : Node3D
         CraftView k = _net.Crafts.Values.FirstOrDefault();
         ImmutableArray<SideInfo> sides = _net.Sides.Select((s, i) => new SideInfo(s.Kills, s.Losses, s.Caps, _net.Units.Values.Count(u => u.Side == i && u.Kind != "Log"))).ToImmutableArray();
         ImmutableArray<EnemyBody> enemies = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1)
-            .Select(b => new EnemyBody(b.Id, b.Kind, new V3(b.X, _terrain.HeightAt(b.X, b.Z) + (b.Kind == "Inf" ? 1.1f : 1.6f), b.Z))).ToImmutableArray();
+            .Select(b => new EnemyBody(b.Id, b.Kind, new V3(b.X, _terrain.HeightAt(b.X, b.Z) + (b.Kind == "Inf" ? b.Stance switch { 0 => 1.1f, 1 => 0.7f, _ => 0.25f } : 1.6f), b.Z))).ToImmutableArray();
         MapView m = _net.Map;
         return new ServerView(_net.Connected, _net.MyId, m?.Seed ?? 0, m?.StartX ?? 0, m?.StartZ ?? 0, _terrain.Width, _terrain.Depth, _net.SimTime, _net.Winner,
             me == null ? new PlayerInfo(false, 0, 100, false) : new PlayerInfo(true, me.Seat, me.Health, me.Down),

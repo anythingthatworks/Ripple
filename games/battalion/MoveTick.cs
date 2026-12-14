@@ -3,7 +3,7 @@ void MoveTick(Rising MoveNow)
 {
     if (Winner >= 0 || Map.N == 0 || Sides.Length < 2 || AiPaused) return;
     World w = MakeWorld(Map, Settings, Battle, AllUnits);
-    MovePhase(w);
+    MovePhase(w, LiveStrategy);
     foreach (UnitState u in w.U)
     {
         if (!u.Alive || IsPlayerT(u.Type)) continue;

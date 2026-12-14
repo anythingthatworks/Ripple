@@ -12,7 +12,7 @@ void OverrunLogistics(World w)
             if (w.U[j].Alive && w.U[j].Side != u.Side && w.U[j].Type != UnitType.Log && w.U[j].Tile == u.Tile) { by = j; break; }
         if (by < 0) continue;
         u.Cargo = 0;
-        LogEvent(w, $"{SideName(u.Side)} truck #{u.Id} overrun by {w.U[by].Type} #{w.U[by].Id}: cargo lost");
+        LogEvent(w, $"{SideName(u.Side)} {UnitName(u)} overrun by {SideName(w.U[by].Side)} {UnitName(w.U[by])}: cargo lost");
         Kill(w, ref u, w.U[by].Id);
     }
 }

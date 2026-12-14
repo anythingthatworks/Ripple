@@ -1,6 +1,6 @@
-// A round goes off: from its body's muzzle where it is now. Rifles and tank guns aim at a body of the target they have a
+// A round goes off: from its body's muzzle (Muzzle) where it is now; a tank or SPG only once its turret points there. Rifles and tank guns aim at a body of the target they have a
 // clear shot at (trying three), leading it while it moves, with a scatter that grows with distance and suppression; with
-// no clear shot the round is not fired (null). Shells arc onto the target hex with a scatter of a fifth of a hex (a third,
+// no clear shot the round does not go off now (null; FlyRounds tries again for a while). Shells arc onto the target hex with a scatter of a fifth of a hex (a third,
 // unseen). f: how far into the tick the bodies are.
 Round? ArmRound(Round r, HexMap m, float hm, float tickDt, ObstacleGrid obs, ImmutableArray<Hitbox> boxes, float f)
 {
@@ -8,24 +8,23 @@ Round? ArmRound(Round r, HexMap m, float hm, float tickDt, ObstacleGrid obs, Imm
     foreach (Hitbox h in boxes) if (h.Body == r.ShooterBody) { gun = h; break; }
     if (gun is null) return null;
     Vector3 muzzle = Vector3.Lerp(gun.From, gun.To, f);
-    Vector3 from, aim;
+    Vector3 from = Muzzle(gun, muzzle), aim;
     float time;
     if (r.Kind == "art")
     {
-        from = muzzle + new Vector3(0, 3, 0);
         Vector2 c = HexCenter(m, hm, r.ToTile);
         float rad = MathF.Sqrt(Hash01(r.Seq, 1)) * hm * (r.Unseen ? 0.35f : 0.2f);
         float ang = Hash01(r.Seq, 2) * MathF.Tau;
         float x = c.X + MathF.Cos(ang) * rad;
         float z = c.Y + MathF.Sin(ang) * rad;
         aim = new Vector3(x, GroundY(m, hm, x, z), z);
+        if (MathF.Abs(WrapPi(GunLay(UnitType.Art, muzzle, aim).Turret - gun.Turret)) > 0.12f) return null; // the turret is still coming round
         time = 4 + Vector3.Distance(from, aim) / 300;
     }
     else
     {
         bool tank = r.Kind == "tank";
         bool rocket = r.Kind == "rocket";
-        from = muzzle + new Vector3(0, tank ? 2.0f : rocket ? 1.6f : 1.4f, 0);
         System.Collections.Generic.List<Hitbox> targets = boxes.Where(h => h.Unit == r.Target).ToList();
         if (targets.Count == 0) return null;
         int first = (int)(Hash01(r.Seq, 3) * targets.Count);
@@ -34,7 +33,8 @@ Round? ArmRound(Round r, HexMap m, float hm, float tickDt, ObstacleGrid obs, Imm
         for (int k = 0; k < Math.Min(3, targets.Count) && at is null; k++)
         {
             Hitbox tb = targets[(first + k) % targets.Count];
-            Vector3 p = Vector3.Lerp(tb.From, tb.To, f) + new Vector3(0, tb.Kind is UnitType.Inf or UnitType.Player ? 1.0f : 1.3f, 0);
+            Vector3 p = Vector3.Lerp(tb.From, tb.To, f) + new Vector3(0, tb.Kind is UnitType.Inf or UnitType.Player ? EyeUp(tb.Stance) * 0.7f : 1.3f, 0);
+            if (tank && MathF.Abs(WrapPi(MathF.Atan2(p.X - muzzle.X, muzzle.Z - p.Z) - gun.Turret)) > 0.1f) continue; // the turret is still coming round
             if (!ClearShot(m, hm, obs, from, p)) continue;
             at = p;
             if (f < 1) vel = (tb.To - tb.From) / tickDt;

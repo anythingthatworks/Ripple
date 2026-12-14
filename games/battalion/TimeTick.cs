@@ -28,7 +28,7 @@ void TimeTick(Rising TimeNow)
         int lead = s.Type == UnitType.Log ? -1 : s.Lead >= 0 ? ids[s.Lead] : e.Id;
         Plan[e] = s.Orders ?? new PlanState();
         Mind[e] = new MindState { Pending = s.Dug ? ImmutableArray<Trig>.Empty : [new Trig(w.T, "spawned", "")], Trigger = s.Dug ? "deployed" : "", Lead = lead, Slot = s.Slot, Call = s.Call, Assaulter = s.Assaulter };
-        Combat[e] = new CombatState { Entrench = s.Dug ? tc.MaxEntrench : 0 };
+        Combat[e] = new CombatState { Entrench = s.Dug ? 0.6f * tc.MaxEntrench : 0 };
         Senses[e] = new SensesState();
         Wounds[e] = new WoundsState();
         Logi[e] = s.ForRequest >= 0 || s.ForUnit >= 0 ? new LogiState { Owner = s.ForUnit >= 0 ? s.ForUnit : ids[s.ForRequest], Cargo = c.LogCapacity } : new LogiState();

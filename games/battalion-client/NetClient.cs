@@ -17,9 +17,9 @@ public sealed class BodyView
     public float X, Z, Yaw, FromX, FromZ, FromYaw;
     public bool Alive;
     public int Platoon;
-    /// <summary>A soldier's stance: 0 standing, 1 crouching, 2 prone; whether he carries the rocket launcher.</summary>
+    /// <summary>A soldier's stance: 0 standing, 1 crouching, 2 prone; what he has in his hands (the server's Arms).</summary>
     public int Stance;
-    public bool Rocket;
+    public string Arms = "Rifle";
     /// <summary>The truck (body) he sits on (-1: none), and on which seat.</summary>
     public int Ride = -1, Seat;
     /// <summary>When it fell (battle time; only the fallen have it).</summary>
@@ -194,6 +194,9 @@ public sealed class NetClient : INetEventListener
     public int PlacedVersion;
     /// <summary>The dead and the wrecks, by the id they had as bodies.</summary>
     public readonly Dictionary<int, BodyView> Fallen = new();
+    /// <summary>The trenches, by hex.</summary>
+    public readonly Dictionary<int, DugoutView> Dugouts = new();
+    public int DugoutsVersion;
 
     /// <summary>Incremented by every message from the server.</summary>
     public int Version;
@@ -376,7 +379,7 @@ public sealed class NetClient : INetEventListener
                 JsonElement v = p.Value;
                 float ot = b.Turret, og = b.Gun, ox = b.X, oz = b.Z, ofx = b.FromX, ofz = b.FromZ;
                 b.Kind = S(v, "Kind"); b.Side = I(v, "Side"); b.Yaw = F(v, "Yaw"); b.FromYaw = F(v, "FromYaw");
-                b.Alive = B(v, "Alive"); b.Platoon = I(v, "Platoon"); b.Stance = I(v, "Stance"); b.Rocket = B(v, "Rocket"); b.Ride = I(v, "Ride"); b.Seat = I(v, "Seat"); b.Turret = F(v, "Turret"); b.Gun = F(v, "Gun");
+                b.Alive = B(v, "Alive"); b.Platoon = I(v, "Platoon"); b.Stance = I(v, "Stance"); b.Arms = S(v, "Arms"); b.Ride = I(v, "Ride"); b.Seat = I(v, "Seat"); b.Turret = F(v, "Turret"); b.Gun = F(v, "Gun");
                 if (v.TryGetProperty("To", out JsonElement to)) { b.X = F(to, "X"); b.Z = F(to, "Z"); }
                 if (v.TryGetProperty("From", out JsonElement from)) { b.FromX = F(from, "X"); b.FromZ = F(from, "Z"); }
                 if (b.X != ox || b.Z != oz || b.FromX != ofx || b.FromZ != ofz || b.Turret != ot || b.Gun != og) moved = true;
@@ -391,8 +394,18 @@ public sealed class NetClient : INetEventListener
             {
                 JsonElement v = p.Value;
                 int id = int.Parse(p.Name);
-                Fallen[id] = new BodyView { Id = id, Kind = S(v, "Kind"), Side = I(v, "Side"), X = F(v, "X"), Z = F(v, "Z"), FromX = F(v, "X"), FromZ = F(v, "Z"), Yaw = F(v, "Yaw"), FromYaw = F(v, "Yaw"), Turret = F(v, "Turret"), Rocket = B(v, "Rocket"), Stance = 2, FellT = F(v, "T") };
+                Fallen[id] = new BodyView { Id = id, Kind = S(v, "Kind"), Side = I(v, "Side"), X = F(v, "X"), Z = F(v, "Z"), FromX = F(v, "X"), FromZ = F(v, "Z"), Yaw = F(v, "Yaw"), FromYaw = F(v, "Yaw"), Turret = F(v, "Turret"), Arms = S(v, "Arms"), Stance = 2, FellT = F(v, "T") };
             }
+        }
+        if (t.TryGetProperty("Dugouts", out JsonElement dugouts))
+        {
+            Dugouts.Clear();
+            foreach (JsonProperty p in dugouts.EnumerateObject())
+            {
+                DugoutView d = new DugoutView(I(p.Value, "Tile"), I(p.Value, "Stage"), [.. Arr(p.Value, "Posts", q => new Godot.Vector2(F(q, "X"), F(q, "Y")))], [.. Arr(p.Value, "Joined", q => q.GetBoolean())]);
+                if (d.Posts.Length > 0) Dugouts[d.Tile] = d;
+            }
+            DugoutsVersion++;
         }
         if (t.TryGetProperty("NetUnit", out JsonElement units))
         {

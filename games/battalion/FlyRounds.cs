@@ -1,6 +1,6 @@
 // One frame of flight. Waiting rounds count down and go off (ArmRound; those are returned in Fired for clients); one that cannot yet (its man is
 // behind cover, its turret still turning) tries again every 0.3 s for a few seconds, then is not fired. Flying
-// rounds move dt under gravity and stop at the first thing they meet: the ground, a tree or building, or an enemy hit box
+// rounds move dt under gravity and stop at the first thing they meet: the ground, a tree or building, the edge of a man's trench (HitsLip), or an enemy hit box
 // (where it is drawn this far into the tick: f). Bullets and tank shells that hit a hit box become impacts; shells and rockets
 // burst wherever they land, and a round that goes within 3 m of an enemy without hitting him makes one too (it keeps his squad down). A round past its life is dropped.
 (ImmutableArray<Round> Flying, ImmutableArray<Impact> Hits, ImmutableArray<Round> Fired, long Seq) FlyRounds(HexMap m, float hm, float tickDt,
@@ -23,7 +23,7 @@
             }
             if (ArmRound(r, m, hm, tickDt, obs, ix, f) is not { } armed)
             {
-                float most = r.Kind switch { "art" => 12f, "tank" => 5f, _ => 2f };
+                float most = r.Kind switch { "art" => 12f, "tank" => 5f, "rocket" => 6f, _ => 2f };
                 if (r.Held < most) next.Add(r with { Age = -0.3f, Held = r.Held + 0.3f });
                 continue;
             }
@@ -70,6 +70,12 @@
                     float t = SegHit(h.Kind, p, h.Yaw, a, b, h.Stance);
                     if (t < 0 || t >= best) continue;
                     best = t;
+                    if (HitsLip(m, hm, p, a, b, t))
+                    {
+                        // into the edge of his trench
+                        (unit, body, solid) = (-1, -1, true);
+                        continue;
+                    }
                     unit = h.Unit;
                     body = h.Body;
                     solid = false;

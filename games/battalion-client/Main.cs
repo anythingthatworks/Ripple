@@ -51,6 +51,7 @@ public partial class Main : Node3D
     private float _toastT = -99;
     private void Toast(string s) => (_toast, _toastT) = (s, _clock);
     private int _mapSeen = -1, _ownerSeen = -1, _mapSeed = int.MinValue, _serverSeen = -1, _editorPort = 5051;
+    private int _dugoutsSeen = -1, _dugoutsMap = int.MinValue;
     private bool _spawned, _waterSent, _forceOverview;
     private float _clock, _sendT;
 
@@ -270,6 +271,7 @@ public partial class Main : Node3D
         }
         if (_terrain.Map == null) { _hud.Text = $"Battalion - {_net.Status}"; return; }
         if (_ownerSeen != _net.OwnerVersion) { _ownerSeen = _net.OwnerVersion; _terrain.UpdateOwners(_net.Owner); }
+        if (_dugoutsSeen != _net.DugoutsVersion || _dugoutsMap != _mapSeed) { (_dugoutsSeen, _dugoutsMap) = (_net.DugoutsVersion, _mapSeed); _terrain.SetTrenches(_net.Dugouts); }
         VehicleView veh = _net.Vehicles.Values.FirstOrDefault();
         if (veh != null) { _vehicle.UnitId = veh.Id; _vehicle.SetNet(veh); }
         _craft.SetNet(_net.Crafts.Values.FirstOrDefault());
@@ -510,7 +512,7 @@ public partial class Main : Node3D
         CraftView k = _net.Crafts.Values.FirstOrDefault();
         ImmutableArray<SideInfo> sides = _net.Sides.Select((s, i) => new SideInfo(s.Kills, s.Losses, s.Caps, _net.Units.Values.Count(u => u.Side == i && u.Kind != "Log"))).ToImmutableArray();
         ImmutableArray<EnemyBody> enemies = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1)
-            .Select(b => new EnemyBody(b.Id, b.Kind, new V3(b.X, _terrain.HeightAt(b.X, b.Z) + (b.Kind == "Inf" ? b.Stance switch { 0 => 1.1f, 1 => 0.7f, _ => 0.25f } : 1.6f), b.Z))).ToImmutableArray();
+            .Select(b => new EnemyBody(b.Id, b.Kind, new V3(b.X, _terrain.FloorAt(b.X, b.Z) + (b.Kind == "Inf" ? b.Stance switch { 0 => 1.1f, 1 => 0.7f, _ => 0.25f } : 1.6f), b.Z))).ToImmutableArray();
         MapView m = _net.Map;
         return new ServerView(_net.Connected, _net.MyId, m?.Seed ?? 0, m?.StartX ?? 0, m?.StartZ ?? 0, _terrain.Width, _terrain.Depth, _net.SimTime, _net.Winner,
             me == null ? new PlayerInfo(false, 0, 100, false) : new PlayerInfo(true, me.Seat, me.Health, me.Down),
@@ -544,7 +546,8 @@ public partial class Main : Node3D
             _player.Velocity = Vector3.Zero;
         }
         _player.CollisionLayer = mounted || inCraft ? 0u : 1u;
-        _player.CollisionMask = inCraft ? CraftController.ProxyLayer : 1u;
+        // in a trench he stands on its floor, not on the open ground over it
+        _player.CollisionMask = inCraft ? CraftController.ProxyLayer : _terrain.InTrenchCell(_player.GlobalPosition.X, _player.GlobalPosition.Z) ? Terrain.WallLayer | Terrain.TrenchLayer : 1u;
         _player.ViewmodelTo(inCraft ? _craft.AboardCam : _player.Camera);
         _craft.Rider = inCraft ? _player.Camera : null;
         _player.Command(pc);
@@ -629,6 +632,13 @@ public partial class Main : Node3D
         if (_craftSeat is 3 or 4 or 5) ray.Exclude.Add(_craft.ShellRid); // a door gun fires from outside the hull, past it
         Godot.Collections.Dictionary hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
         float wall = hit.Count > 0 ? origin.DistanceTo((Vector3)hit["position"]) : q.Range;
+        if (hit.Count > 0 && (Rid)hit["rid"] == _terrain.GroundRid && (Vector3)hit["position"] is Vector3 g && _terrain.InTrenchCell(g.X, g.Z))
+        {
+            // over a trench the open ground is not really there: on to the trench itself
+            ray.Exclude = new Godot.Collections.Array<Rid>(ray.Exclude) { _terrain.GroundRid };
+            hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
+            wall = Math.Min(wall + 15, hit.Count > 0 ? origin.DistanceTo((Vector3)hit["position"]) : q.Range);
+        }
         float tree = _terrain.SegObstacle(origin, origin + dir * wall); // trees (buildings are in the physics world too)
         if (tree >= 0) wall *= tree;
         (int body, float dist) = _units.RayHit(origin, dir, wall, 0);

@@ -35,6 +35,7 @@ CoverSpot FindCover(HexMap m, float hm, ObstacleGrid g, Vector2 slot, Vector3 fo
                         hide = c - e * (o.R + 0.5f);
                         peek = hide + across * s * (o.R + 0.5f);
                     }
+                    if (InWall(g, hide, 0.3f) || InWall(g, peek, 0.3f)) continue; // the next house is there
                     float d = Vector2.Distance(hide, slot);
                     if (d <= Look && !taken.Any(t => Vector2.DistanceSquared(t, hide) < 1)) spots.Add((d, hide, peek, o.Box));
                 }

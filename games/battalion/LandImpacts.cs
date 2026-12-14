@@ -1,6 +1,6 @@
 // What the rounds did since the last fire phase. A bullet, rocket or tank shell hurts the one body it hit (RoundDamage), a shell, or a rocket that
-// met anything, also whoever its burst reaches (BlastDamage), unless a wall or a tree is in between. Men dug in or in buildings show little of themselves: most rounds
-// that would have hit them strike the parapet. Whatever comes close, hit or miss, keeps heads down (suppression), shells most of all. A truck that is
+// met anything, also whoever its burst reaches (BlastDamage), unless a wall or a tree is in between. In a town some rounds
+// that would have hit strike a wall; a trench stops them by itself (HitsLip). Whatever comes close, hit or miss, keeps heads down (suppression), shells most of all. A truck that is
 // hit may have its riders hit in it. A unit's strength is the health of its bodies together, so what a body loses its unit loses, and the dead are dead.
 // Hits are summed per shooter and target. While Config.NoDamage, nothing happens.
 void LandImpacts(World w, FireField field, ImmutableArray<Impact> impacts, long done)
@@ -51,7 +51,7 @@ void LandImpacts(World w, FireField field, ImmutableArray<Impact> impacts, long 
         if (imp.Unit >= 0 && HasUnit(w, imp.Unit))
         {
             UnitState t = Un(w, imp.Unit);
-            float cover = t.Type == UnitType.Inf ? t.Entrench * 2.5f + (w.M.Feat[t.Tile] == Feature.City ? 0.6f : 0) : 0;
+            float cover = t.Type == UnitType.Inf && w.M.Feat[t.Tile] == Feature.City ? 0.6f : 0;
             if (r.Kind == "rifle" && Hash01(r.Seq, 22) < 1 - 1 / (1 + cover)) Pin(t.Id, w.C.SuppNear);
             else
             {
@@ -82,7 +82,7 @@ void LandImpacts(World w, FireField field, ImmutableArray<Impact> impacts, long 
             if (d > shock) continue;
             if (!near.TryGetValue(h.Unit, out float n) || d < n) near[h.Unit] = d;
             if (d > 60 || h.Body == imp.Body && h.Unit == imp.Unit) continue;
-            float dug = HasUnit(w, h.Unit) ? Un(w, h.Unit).Entrench : 0;
+            float dug = Math.Clamp(GroundY(w.M, w.C.HexMeters, h.To.X, h.To.Z) - h.To.Y, 0, 1);
             float hurt = BlastDamage(art, h.Kind, h.Stance, dug, d, Hash01(r.Seq * 1000 + (h.Body >= 0 ? h.Body : h.Unit), 27));
             if (hurt > 0 && (d < 2 || SegObstacle(field.Obs, burst, h.To + new Vector3(0, EyeUp(h.Stance), 0)) < 0)) Hurt(r, h.Unit, h.Body, hurt);
         }

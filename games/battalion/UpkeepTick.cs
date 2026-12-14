@@ -29,6 +29,7 @@ void UpkeepTick(Rising UpkeepNow)
         Supply[e] = u.Supply;
         Combat[e] = CombatOf(u);
         Logi[e] = LogiOf(u);
+        if (Motion[e].StillT != u.StillT) Motion[e] = Motion[e] with { StillT = u.StillT };
         Wounds[e] = WoundsOf(u);
         if (IsPlayerT(u.Type)) continue;
         Plan[e] = u.P;

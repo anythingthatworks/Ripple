@@ -1,9 +1,10 @@
 // Direct fire from exact positions (halfway between hexes counts half a hex), at enemies the side sees in range that its men have a clear shot at
 // (canHit: not behind a wall, trees or a rise); with none it looks again in a second.
 //  An infantry squad fires every four seconds at the best soft target: heavily for the first half minute, or when it is close, then slower to save ammunition;
-//  its launcher sends a rocket at armour every fourth time (about four a minute). Bullets do nothing to armour, so nobody wastes them on it.
+//  its launcher sends a rocket at armour every third time (about five a minute), and while it has plenty every third, with high explosive, at men and trucks within 500 m,
+//  if the man with it has a clear shot himself (canHit's last argument). Bullets do nothing to armour, so nobody wastes them on it.
 //  A tank fires its main gun every eight seconds at armour; at men and trucks its machine gun every five, and the main gun every third time.
-void DirectFire(World w, ref UnitState u, Func<UnitState, UnitState, bool> canHit)
+void DirectFire(World w, ref UnitState u, Func<UnitState, UnitState, bool, bool> canHit)
 {
     if (u.Cool > 0) return;
     bool foot = u.Type == UnitType.Inf;
@@ -22,10 +23,10 @@ void DirectFire(World w, ref UnitState u, Func<UnitState, UnitState, bool> canHi
     if (Ago(w, u.LastFired) > 30) u.Volleys = 0;
     float second = w.C.Pace; // cooldowns run at the battle's pace
     UnitState u0 = u;
-    (int Ix, float D) Best(bool? hard)
+    (int Ix, float D) Best(bool? hard, bool launcher = false)
     {
         foreach ((float _, int j, float d) in inReach.Where(x => hard is null || Tc(w, w.U[x.Ix].Type).Hard == hard).OrderBy(x => x.Score).ThenBy(x => x.Ix).Take(6))
-            if (canHit(u0, w.U[j])) return (j, d);
+            if (canHit(u0, w.U[j], launcher)) return (j, d);
         return (-1, 0);
     }
     (int at, float far) = Best(foot ? false : null);
@@ -35,15 +36,24 @@ void DirectFire(World w, ref UnitState u, Func<UnitState, UnitState, bool> canHi
         UnitState t = w.U[target];
         w.Fx.Add(new FxRec(w.T, kind, me.Id, t.Id, t.Tile, me.Side, heavy, false, false)); // rounds: the damage is done when they hit (LandImpacts)
         me.Supply -= cost;
-        me.AimUnit = t.Id;
+        if (!fired) me.AimUnit = t.Id; // the launcher's target comes first: the squad faces it
         fired = true;
     }
     if (foot)
     {
-        if (u.Volleys % 4 == 0 && u.Supply >= w.C.RocketCost)
+        if (u.Volleys % 3 == 0 && u.Supply >= w.C.RocketCost)
         {
-            (int tank, float _) = Best(true);
+            (int tank, float _) = Best(true, true);
             if (tank >= 0) Shoot(ref u, "rocket", tank, true, w.C.RocketCost);
+        }
+        if (!fired && u.Volleys % 3 == 1 && u.Supply >= w.C.RocketKeep)
+        {
+            (int soft, float off) = Best(false, true);
+            if (soft >= 0 && off <= w.C.RocketSoft)
+            {
+                Shoot(ref u, "rocket", soft, true, w.C.RocketCost);
+                (at, far) = (soft, off);
+            }
         }
         bool heavy = u.Volleys < 8 || far <= 3;
         float cost = heavy ? w.C.HeavyCost : w.C.SteadyCost;

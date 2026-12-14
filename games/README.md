@@ -77,8 +77,7 @@ The ground has small bumps (half a metre every 15 to 25 m: they rock a vehicle b
 Trees and buildings stop rounds (`Obstacles`) and movement: buildings and tree trunks are physics bodies on clients, and AI
 bodies keep clear of them (`ClearOf`).
 
-The AI fights in platoons of squads, one squad a hex. An infantry platoon is 4 squads of 9 (each squad's rocket man fires
-rockets at armour), a tank platoon 4 single tanks, an artillery platoon 2 squads of 2 SPGs. The lead squad decides for
+The AI fights in platoons of squads, one squad a hex. An infantry platoon is 4 squads of 9 (two with machine guns, one with a rocket launcher), a tank platoon 4 single tanks, an artillery platoon 2 squads of 2 SPGs. The lead squad decides for
 the platoon: what its other squads see or suffer becomes the lead's trigger (`SquadsPhase`), and they take up its plan
 in formation around where it is going (`FollowLead`, `FollowDest`, `SquadHex`). When the lead squad is lost the next one
 takes over, with the platoon's two trucks. The battle opens (`Deploy`) with an infantry platoon dug in at
@@ -100,7 +99,8 @@ broke on. Batteries move back from enemies that get near.
 
 The other squads of an infantry or tank platoon fight around the lead squad (`SupportPhase`): once it stands, each looks every few
 seconds for the best hex within 3 (tanks 4) of it to fight from (`SupportHex`): a known enemy in range and sight, cover,
-height, near the lead. On the march they keep together: those ahead wait, and the lead waits for those behind.
+height, near the lead. The squads of a garrison with no enemy about spread over the sides of their town toward the enemy's territory (`GuardScore`,
+`ThreatDir`), each at its edge where it sees out. On the march they keep together: those ahead wait, and the lead waits for those behind.
 
 Supply is unlimited at each side's entry roads; trucks carry it from there to their platoons (`LogiTick`). Every platoon has two trucks, which
 move as one unit in one hex, and together hold enough to fill four squads from empty (400; half of it when one is lost). They wait about 600 m behind their
@@ -150,16 +150,21 @@ triggers ends with `DecidePhase`). Each trigger runs its response chain (`Respon
 Squads field full bodies: infantry 9 soldiers, tanks 1, SPG squads 2. Each body moves on its own toward its place in
 the platoon's formation (`BodiesTick`, `BodyStep`): soldiers walk; vehicles run on tracks, only ever moving along their hull, building up and losing speed, bending their way
 or pivoting on the spot, and backing into a place close behind. Tank and SPG turrets turn on their own, with the barrel at
-the elevation of the shot (`GunLay`), and fire only once they point at the target. The formation itself wheels toward the platoon's heading, so nothing
-jumps across the field when a platoon turns. A platoon fields ceil(strength × bodies) of them, and the fallen stay where
+the elevation of the shot (`GunLay`), and fire only once they point at the target. Vehicles' formations wheel toward the platoon's heading, so nothing
+jumps across the field when a platoon turns; infantry never wheels: a squad's layout (`SquadForm`) does not turn with it, and when it changes each man takes the
+nearest place in the new one (`Allot`). Everyone goes around buildings (`NextWay`). A platoon fields ceil(strength × bodies) of them, and the fallen stay where
 they fell.
 
 A squad in a fight that stands still spreads into a line, and each soldier finds cover (`FindCover`): behind a tree trunk or a
 building's corner, stepping out to fire and back again; in the open he lies down or crouches, as low as he can see from.
-Squads on the move in a fight run crouched. Hit boxes and muzzles follow the stance. The man with the rocket launcher
-is drawn with it in yellow.
+Crouching and prone men do not move: to go anywhere a man gets up, and one pinned on the way drops where he is. Hit boxes and muzzles follow the stance. A squad has
+two machine gunners, and one man with a rifle and the rocket launcher (yellow), which he carries on his back until he fires it (`Arms`).
 
-All fire is rounds. When a platoon fires, each of its living bodies fires (`LaunchRounds`): a rifleman single shots, fast for the first half minute, then steadily; the squad's machine gunner bursts of 8; the rocket man at armour; a tank a shell every few
+Infantry that holds a hex digs (`Dugout`, `BodiesTick`): after half a minute it marks out a line of posts with a view toward the enemy (`DigPlan`), then digs it in three stages
+(`TrenchStage`: about 1, 3 and 4½ minutes): a scrape to lie in, waist deep, and chest high, where a man stands up to fire over the edge and is hidden when he crouches. Garrisons start at the second.
+Trenches stay, and serve whoever holds the hex next. They are real holes: men stand on their floor, rounds at a man in one strike its edge (`HitsLip`), and clients cut them into the ground (`Trenches.cs`).
+
+All fire is rounds. When a platoon fires, each of its living bodies fires (`LaunchRounds`): a rifleman quick bursts of three, often for the first half minute, then now and then; the squad's two machine gunners bursts of 10; the rocket man at armour, and with high explosive at men and trucks within 500 m, if he has a clear shot himself; a tank a shell every few
 seconds or its machine gun; a gun missions of four shells every two minutes. The
 bodies start at random within a second or so, so a platoon fires raggedly. When a round goes off (`ArmRound`) it leaves its body's muzzle where the body is then: rifles and tank guns
 aim at a body of the target they have a clear shot at (`ClearShot`: no ground and no tree or building in between; three

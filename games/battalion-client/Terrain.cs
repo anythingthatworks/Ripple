@@ -36,6 +36,7 @@ public partial class Terrain : Node3D
     {
         foreach (Node c in GetChildren()) c.QueueFree();
         _flagList.Clear();
+        ForgetTrenches();
         Map = map;
         _hm = map.HexMeters;
         Cell = 5f; // the ground grid stays 5 m whatever the hex size (the server's GroundY matches)
@@ -287,7 +288,7 @@ public partial class Terrain : Node3D
         arrays[(int)Mesh.ArrayType.Index] = idx;
         ArrayMesh mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-        MeshInstance3D mi = new MeshInstance3D { Mesh = mesh, MaterialOverride = new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 1 } };
+        MeshInstance3D mi = new MeshInstance3D { Mesh = mesh, MaterialOverride = GroundMaterial() };
         AddChild(mi);
 
         // a skirt of open ground around the map, so its edges do not end in the void
@@ -304,7 +305,7 @@ public partial class Terrain : Node3D
         float[] heights = new float[_grid.Length];
         for (int k = 0; k < heights.Length; k++) heights[k] = _grid[k] / Cell;
         HeightMapShape3D shape = new HeightMapShape3D { MapWidth = _gw, MapDepth = _gd, MapData = heights };
-        StaticBody3D body = new StaticBody3D();
+        StaticBody3D body = _groundBody = new StaticBody3D();
         body.AddChild(new CollisionShape3D
         {
             Shape = shape,
@@ -365,7 +366,7 @@ public partial class Terrain : Node3D
         Rid b = PhysicsServer3D.BodyCreate();
         PhysicsServer3D.BodySetMode(b, PhysicsServer3D.BodyMode.Static);
         PhysicsServer3D.BodySetSpace(b, GetWorld3D().Space);
-        PhysicsServer3D.BodySetCollisionLayer(b, 1);
+        PhysicsServer3D.BodySetCollisionLayer(b, 1 | WallLayer);
         PhysicsServer3D.BodySetCollisionMask(b, 0);
         _treeBodies.Add(b);
         return b;
@@ -585,7 +586,7 @@ public partial class Terrain : Node3D
     private void BuildFeatures()
     {
         _bldObs.Clear();
-        StaticBody3D bodyShapes = new StaticBody3D();
+        StaticBody3D bodyShapes = new StaticBody3D { CollisionLayer = 1 | WallLayer };
         AddChild(bodyShapes);
         SurfaceTool st = new SurfaceTool();
         st.Begin(Mesh.PrimitiveType.Triangles);

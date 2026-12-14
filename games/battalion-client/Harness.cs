@@ -46,6 +46,8 @@ public partial class Main
             if (args[i] == "--watch-fight") _watchFight = v == "1";
             if (args[i] == "--watch-riders") _watchRiders = v == "1";
             if (args[i] == "--watch-wreck") _watchWreck = v == "1";
+            if (args[i] == "--watch-trench") _watchTrench = v == "1";
+            if (args[i] == "--watch-rocket") _watchRocket = v == "1";
             if (args[i] == "--hitboxes") _showHitboxesAtStart = v == "1";
             if (args[i] == "--spectate") _spectateAt = F();
             if (args[i] == "--pick") _pickAt = F();
@@ -67,6 +69,7 @@ public partial class Main
         if (_watchFight) WatchFight(dt);
         if (_watchRiders) WatchRiders();
         if (_watchWreck) WatchWreck();
+        if (_watchTrench || _watchRocket) WatchSoldiers(dt);
         if (_spectateAt >= 0 && _clock > _spectateAt && _terrain?.Map != null && _net.Bodies.Count > 0) { _spectateAt = -1; SpectateFight(); }
         if (_vistaAt >= 0 && _clock > _vistaAt && _terrain?.Map != null) { _vistaAt = -1; Vista(); }
         if (_pickAt >= 0 && _clock > _pickAt && _spectator.Active) { _pickAt = -1; PickNearestRed(); }
@@ -149,6 +152,34 @@ public partial class Main
         _watchCam.MakeCurrent();
     }
     private int _rider = -1;
+
+    /// <summary>--watch-trench 1: a camera beside one trench with men in it after another, 6 s each. --watch-rocket 1: 12 m behind whoever has the launcher on his shoulder.</summary>
+    private void WatchSoldiers(float dt)
+    {
+        if (_terrain?.Map == null) return;
+        if (_watchCam == null)
+        {
+            _watchCam = new Camera3D { Fov = 60, Far = 6000 };
+            AddChild(_watchCam);
+        }
+        _watchT -= dt;
+        if (_watchT <= 0)
+        {
+            BodyView man = _watchRocket ? _net.Bodies.Values.FirstOrDefault(b => b.Arms == "Tube")
+                : _net.Dugouts.Values.Where(d => d.Stage > 0).OrderBy(d => d.Tile).Select(d => _net.Bodies.Values.FirstOrDefault(b => b.Kind == "Inf" && b.Alive && new Vector2(b.X, b.Z).DistanceTo(d.Posts[d.Posts.Length / 2]) < 2)).Where(b => b != null).Skip(_watchN++ * 7).FirstOrDefault();
+            if (man == null) { _watchT = _watchRocket ? 0 : 1; if (!_watchRocket) _watchN = 0; return; }
+            _watchT = 6;
+            Vector3 p = new Vector3(man.X, _terrain.HeightAt(man.X, man.Z), man.Z);
+            float turn = man.Yaw + Mathf.Pi - 0.7f;
+            Vector3 eye = p + new Vector3(Mathf.Sin(turn), 0, -Mathf.Cos(turn)) * 11;
+            _watchCam.GlobalPosition = eye with { Y = Math.Max(p.Y, _terrain.HeightAt(eye.X, eye.Z)) + 4.5f };
+            _watchCam.LookAt(p + new Vector3(Mathf.Sin(man.Yaw), 0.3f, -Mathf.Cos(man.Yaw)) * 2, Vector3.Up);
+            Log($"watching #{man.Id} ({man.X:0},{man.Z:0}) {man.Arms} stance {man.Stance}");
+        }
+        _watchCam.MakeCurrent();
+    }
+    private bool _watchTrench, _watchRocket;
+    private int _watchN;
 
     /// <summary>A camera 30 m behind the blue body closest to a red one, looking at the red one (picked again every 3 s).</summary>
     private void WatchFight(float dt)

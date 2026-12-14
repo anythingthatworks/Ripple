@@ -133,11 +133,13 @@ record Config
     // riding (RidePhase), hexes: only to go further than RideMin, and only trucks within RideCall come to pick a platoon up
     public int RideMin { get; init; } = 8;
     public int RideCall { get; init; } = 30;
-    // fire (DirectFire): the share of a full load of ammunition (100) that each shot takes. A rifleman carries 210 rounds and the machine gunner 800: four
-    // seconds of heavy fire take 3 of each rifleman's; the launcher has a dozen rockets between the squad; a tank has 42 shells, and plenty for its machine gun.
+    // fire (DirectFire): the share of a full load of ammunition (100) that each shot takes. A rifleman carries 210 rounds and a machine gunner 800: four
+    // seconds of heavy fire take 3 of each rifleman's and 10 of each gunner's; the launcher has a dozen rockets between the squad; a tank has 42 shells, and plenty for its machine gun.
     public float HeavyCost { get; init; } = 1.4f;
     public float SteadyCost { get; init; } = 0.55f;
     public float RocketCost { get; init; } = 8;
+    public float RocketSoft { get; init; } = 10; // hexes: how near men and trucks must be for a rocket
+    public float RocketKeep { get; init; } = 40; // supply: below this the rockets left are for armour
     public float ShellCost { get; init; } = 2.4f;
     public float CoaxCost { get; init; } = 0.1f;
     public int DangerClose { get; init; } = 4; // hexes: no shells this near its own side

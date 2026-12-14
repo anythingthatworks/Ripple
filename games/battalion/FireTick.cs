@@ -9,21 +9,24 @@ void FireTick(Rising FireNow)
     ObstacleGrid obs = Obstacles;
     System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<Hitbox>> bodies = Hitboxes.GroupBy(h => h.Unit).ToDictionary(g => g.Key, g => g.ToList());
     System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<Vector3>> eyes = new System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<Vector3>>();
-    bool Clear(UnitState u, UnitState e)
+    System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<Vector3>> launchers = new System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<Vector3>>(); // and where its man with the rocket launcher does
+    bool Clear(UnitState u, UnitState e, bool launcher)
     {
         if (!bodies.TryGetValue(u.Id, out System.Collections.Generic.List<Hitbox> men) || !bodies.TryGetValue(e.Id, out System.Collections.Generic.List<Hitbox> targets)) return false;
         if (!eyes.TryGetValue(u.Id, out System.Collections.Generic.List<Vector3> from))
         {
             eyes[u.Id] = from = new System.Collections.Generic.List<Vector3>();
+            launchers[u.Id] = new System.Collections.Generic.List<Vector3>();
             foreach (Hitbox h in men)
             {
                 CoverSpot spot = h.Body >= 0 && Covering.Has(new Entity(h.Body)) ? Covering[new Entity(h.Body)] : null;
                 if (u.Type == UnitType.Tank) from.Add(h.To + new Vector3(0, 2, 0));
                 else if (spot is null) from.Add(h.To + new Vector3(0, EyeUp(1), 0));
-                else from.Add(new Vector3(spot.Peek.X, GroundY(Map, w.C.HexMeters, spot.Peek.X, spot.Peek.Y) + EyeUp(spot.PeekStance), spot.Peek.Y));
+                else from.Add(new Vector3(spot.Peek.X, GroundY(Map, w.C.HexMeters, spot.Peek.X, spot.Peek.Y) - spot.Drop + EyeUp(spot.PeekStance), spot.Peek.Y));
+                if (h.Arms is Arms.Tube or Arms.RifleAndTube) launchers[u.Id].Add(from[^1]);
             }
         }
-        return CanHit(Map, w.C.HexMeters, obs, from, targets);
+        return CanHit(Map, w.C.HexMeters, obs, launcher ? launchers[u.Id] : from, targets);
     }
     System.Collections.Generic.Dictionary<int, float> hp = new System.Collections.Generic.Dictionary<int, float>();
     System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<(int Unit, int Body)>> riders = new System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<(int Unit, int Body)>>();
@@ -48,9 +51,10 @@ void FireTick(Rising FireNow)
         }
         Body.Remove(b);
         if (Covering.Has(b)) Covering.Remove(b);
+        if (Station.Has(b)) Station.Remove(b);
         if (!Placed.Has(b)) continue;
         BodyAt at = Placed[b];
-        Fallen[b] = new FallenAt(at.To.X, at.To.Z, at.Yaw, at.Turret, at.Kind, at.Side, at.Rocket, w.T);
+        Fallen[b] = new FallenAt(at.To.X, at.To.Z, at.Yaw, at.Turret, at.Kind, at.Side, at.Arms, w.T);
         Placed.Remove(b);
     }
     for (int i = 0; i < w.U.Length; i++)

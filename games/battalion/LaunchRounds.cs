@@ -1,7 +1,7 @@
 // The fire phase's shots become rounds waiting to go off, raggedly, at the pace real weapons fire aimed.
-//  An infantry squad's shot is four seconds of fire: its machine gunner (the first of its men left) fires a burst of 8, and every rifleman three aimed rounds
-//  (45 a minute) when they fire heavily, else a third of them in turn (15 a minute each). Pinned men mostly keep their heads down.
-//  A rocket comes from the man with the launcher (BodyAt.Rocket). A tank fires its main gun when the shot is heavy, and at soft targets ten rounds
+//  An infantry squad's shot is four seconds of fire: its machine gunners each fire a burst of 10, and every rifleman a quick burst of three
+//  (45 a minute) when they fire heavily, else one gunner and a third of the riflemen in turn. Pinned men mostly keep their heads down.
+//  A rocket comes from the man with the launcher (Arms). A tank fires its main gun when the shot is heavy, and at soft targets ten rounds
 //  of its machine gun. A battery's fire mission is TypeCfg.Burst shells a gun, a quarter of a minute apart.
 ImmutableArray<Round> LaunchRounds(World w, ImmutableArray<Hitbox> boxes, long seq)
 {
@@ -17,22 +17,23 @@ ImmutableArray<Round> LaunchRounds(World w, ImmutableArray<Hitbox> boxes, long s
         void Fire(Hitbox h, string kind, int count, float after, float late, float apart)
         {
             float start = after + Hash01(seq + 1, 9) * late;
+            long burst = seq + 1;
             for (int i = 0; i < count; i++)
-                rounds.Add(new Round(++seq, kind, s.Side, s.From, shooter, h.Body, s.To, s.ToTile, Vector3.Zero, Vector3.Zero, -(start + i * apart), 0, s.Unseen, s.Hidden, 0, reach));
+                rounds.Add(new Round(++seq, kind, s.Side, s.From, shooter, h.Body, s.To, s.ToTile, Vector3.Zero, Vector3.Zero, -(start + i * apart), 0, s.Unseen, s.Hidden, 0, reach, -1, burst));
         }
         for (int k = 0; k < guns.Count; k++)
         {
             Hitbox h = guns[k];
             if (u.Type == UnitType.Art) Fire(h, "art", tc.Burst, 0, 1.5f, 15);
-            else if (s.Kind == "rocket") { if (h.Rocket) Fire(h, "rocket", 1, 0, 1.5f, 0); }
+            else if (s.Kind == "rocket") { if (h.Arms is Arms.Tube or Arms.RifleAndTube) Fire(h, "rocket", 1, 0, 1.5f, 0); }
             else if (u.Type == UnitType.Tank)
             {
                 if (s.Heavy) Fire(h, "tank", 1, 0, 0.8f, 0);
                 if (HasUnit(w, s.To) && !Tc(w, Un(w, s.To).Type).Hard) Fire(h, "rifle", 10, 0.6f, 1, 0.09f);
             }
             else if (u.Supp > 0.5f && Hash01(seq + h.Body, 11) < u.Supp - 0.2f) continue;
-            else if (k == 0 && guns.Count > 1) Fire(h, "rifle", 8, 0, 1.5f, 0.08f);
-            else if (s.Heavy || (k + u.Volleys) % 3 == 0) Fire(h, "rifle", 3, 0, 2.4f, 0.45f);
+            else if (h.Arms == Arms.MachineGun) { if (s.Heavy || (k + u.Volleys) % 2 == 0) Fire(h, "rifle", 10, 0, 2f, 0.075f); }
+            else if (s.Heavy || (k + u.Volleys) % 3 == 0) Fire(h, "rifle", 3, 0, 3f, 0.08f);
         }
     }
     return rounds.ToImmutable();

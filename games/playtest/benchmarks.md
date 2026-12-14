@@ -5,12 +5,12 @@ Abe asked for real baselines. The benchmark is today's US Army: a rifle platoon 
 
 | | Real | Before | Now |
 |---|---|---|---|
-| Rifle squad | 9 men: rifles, light machine gun, launcher | 9 rifles, a rocket | 9: 7 rifles, 1 machine gun, 1 launcher |
-| Rifle fire | 12–15 a minute for long, about 45 aimed ¹ | 105 a minute, always | 45 for the first half minute or up close, then 15 |
-| Machine gun fire | about 100 a minute (M249: [100](https://www.marines.mil/Portals/1/Publications/FM%203-21.8%20%20The%20Infantry%20Rifle%20Platoon%20and%20Squad_7.pdf), or 85 by newer study guides) | none | 120 a minute, in bursts of 8 |
+| Rifle squad | 9 men: rifles, light machine gun, launcher | 9 rifles, a rocket | 9: 7 rifles, 2 machine guns, 1 launcher (its man has a rifle too) |
+| Rifle fire | 12–15 a minute for long, about 45 aimed ¹ | 105 a minute, always | 45 for the first half minute or up close, then 15, in bursts of 3 |
+| Machine gun fire | about 100 a minute (M249: [100](https://www.marines.mil/Portals/1/Publications/FM%203-21.8%20%20The%20Infantry%20Rifle%20Platoon%20and%20Squad_7.pdf), or 85 by newer study guides) | none | 150 a minute each, then 75, in bursts of 10 |
 | Ammunition | 210 rounds a rifleman ¹, 600–1,000 for the machine gun ¹ | 2,000 a man | 210, and 800 |
 | Rifle range | 500 m at a man ¹ | 400 m | 500 m |
-| Launcher | [Carl Gustaf](https://www.globalsecurity.org/military/world/europe/carl-gustaf-specs.htm): 6 a minute, 350–500 m at armour | 105 rockets a tank | about 4 a minute, 500 m, 1–2 hits a tank |
+| Launcher | [Carl Gustaf](https://www.globalsecurity.org/military/world/europe/carl-gustaf-specs.htm): 6 a minute, 350–500 m at armour | 105 rockets a tank | about 5 a minute, 500 m, 1–2 hits a tank; also at men and trucks |
 | A bullet that hits | puts a man out of the fight | about 100 to drop the first man | half the time; the second always |
 | Tank | [42 shells](https://www.wikipedia.org/wiki/M1A2), 6–8 a minute ¹, 2,000 m and more ¹ | 333 shells, 17 a minute, 800 m | 42 shells, 7 a minute, 1,800 m |
 | Tank speed | [67 km/h](https://thedefensewatch.com/defense-systems/m1a2-abrams-sepv3-battle-tank/) by road, 40–48 across country (sources differ) | 94 and 38 | 66 and 40 |

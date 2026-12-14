@@ -87,7 +87,7 @@ public partial class CraftController : Node3D
         StandardMaterial3D stripe = new StandardMaterial3D { AlbedoColor = new Color(0.85f, 0.62f, 0.12f), Roughness = 0.6f };
         StandardMaterial3D seat = new StandardMaterial3D { AlbedoColor = new Color(0.3f, 0.22f, 0.15f), Roughness = 0.9f };
 
-        _shell = new AnimatableBody3D { CollisionLayer = 1, CollisionMask = 0, SyncToPhysics = false };
+        _shell = new AnimatableBody3D { CollisionLayer = 1 | Terrain.WallLayer, CollisionMask = 0, SyncToPhysics = false };
         AddChild(_shell);
         _proxy = new StaticBody3D { CollisionLayer = ProxyLayer, CollisionMask = 0, TopLevel = true };
         AddChild(_proxy);

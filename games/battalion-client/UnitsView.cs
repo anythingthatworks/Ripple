@@ -19,7 +19,7 @@ public partial class UnitsView : Node3D
         public bool Alive;
         public string Kind;
         public int Side, Platoon, Stance;
-        public bool Rocket;
+        public string Arms = "Rifle";
         public float TurretFrom, TurretTo, GunFrom, GunTo;
         public int Ride = -1, Seat;
         /// <summary>How a vehicle is drawn this frame (its riders sit in it); when a wreck was first seen, and its smoke last rose.</summary>
@@ -27,8 +27,8 @@ public partial class UnitsView : Node3D
         public float FellAt, SmokedAt;
     }
 
-    /// <summary>The models drawn: soldiers by stance (standing, crouching, prone), with a rifle or the rocket launcher; tanks and SPGs in hull, turret and barrel; trucks.</summary>
-    private static readonly string[] Kinds = ["Inf", "Inf1", "Inf2", "Rocket", "Rocket1", "Rocket2", "Tube", "Tube1", "Tube2", "Tank", "TankTurret", "TankGun", "Art", "ArtTurret", "ArtGun", "Log"];
+    /// <summary>The models drawn: soldiers by stance (standing, crouching, prone), with a rifle, a machine gun or the rocket launcher (Tube; Slung: on his back); tanks and SPGs in hull, turret and barrel; trucks.</summary>
+    private static readonly string[] Kinds = ["Inf", "Inf1", "Inf2", "Mg", "Mg1", "Mg2", "Slung", "Slung1", "Slung2", "Rocket", "Rocket1", "Rocket2", "Tube", "Tube1", "Tube2", "Tank", "TankTurret", "TankGun", "Art", "ArtTurret", "ArtGun", "Log"];
     private readonly Dictionary<int, Track> _tracks = new();
     private readonly Dictionary<string, MultiMesh> _alive = new();
     private readonly Dictionary<string, MultiMesh> _dead = new();
@@ -132,8 +132,10 @@ public partial class UnitsView : Node3D
         st.SetColor(Colors.White);
         switch (kind)
         {
-            case "Inf": case "Inf1": case "Inf2": Soldier(st, kind.Length == 3 ? 0 : kind[^1] - '0', false); break;
-            case "Rocket": case "Rocket1": case "Rocket2": Soldier(st, kind.Length == 6 ? 0 : kind[^1] - '0', true); break;
+            case "Inf": case "Inf1": case "Inf2": Soldier(st, kind.Length == 3 ? 0 : kind[^1] - '0', 1); break;
+            case "Mg": case "Mg1": case "Mg2": Soldier(st, kind.Length == 2 ? 0 : kind[^1] - '0', 2); break;
+            case "Slung": case "Slung1": case "Slung2": SlungLauncher(st, kind.Length == 5 ? 0 : kind[^1] - '0'); break;
+            case "Rocket": case "Rocket1": case "Rocket2": Soldier(st, kind.Length == 6 ? 0 : kind[^1] - '0', 0); break;
             case "Tube": case "Tube1": case "Tube2": Launcher(st, kind.Length == 4 ? 0 : kind[^1] - '0'); break;
             case "Tank":
                 Terrain.AddBox(st, new Vector3(0, 1.0f, 0.1f), new Vector3(2.3f, 0.9f, 6.2f)); // hull
@@ -195,8 +197,9 @@ public partial class UnitsView : Node3D
     }
 
     /// <summary>A soldier facing -z, feet at the origin (prone: his middle there): stance 0 standing, 1 crouching on a knee, 2 lying behind his
-    /// weapon. With a rifle, unless he carries the rocket launcher (Launcher, drawn apart).</summary>
-    private static void Soldier(SurfaceTool st, int stance, bool rocket)
+    /// weapon. Weapon: 0 none (he has the rocket launcher on his shoulder: Launcher, drawn apart), 1 a rifle, 2 a
+    /// machine gun: longer and heavier, on a bipod, with its box of ammunition.</summary>
+    private static void Soldier(SurfaceTool st, int stance, int weapon)
     {
                 void Box(float x, float y, float z, float sx, float sy, float sz) => Terrain.AddBox(st, new Vector3(x, y, z), new Vector3(sx, sy, sz));
         float hold; // how high the weapon is
@@ -227,9 +230,37 @@ public partial class UnitsView : Node3D
             Box(0, 1.65f, 0, 0.26f, 0.28f, 0.28f);
             hold = 1.3f;
         }
-        if (rocket) return;
+        if (weapon == 0) return;
         st.SetColor(new Color(0.25f, 0.25f, 0.25f));
-        Box(0.2f, hold, z - 0.45f, 0.08f, 0.1f, 0.9f);
+        if (weapon == 1) { Box(0.2f, hold, z - 0.45f, 0.08f, 0.1f, 0.9f); return; }
+        st.SetColor(new Color(0.12f, 0.12f, 0.12f));
+        Box(0.2f, hold, z - 0.35f, 0.13f, 0.17f, 0.8f);
+        Box(0.2f, hold + 0.02f, z - 1.05f, 0.06f, 0.06f, 0.7f); // the barrel
+        Box(0.2f, hold + 0.12f, z - 0.35f, 0.04f, 0.06f, 0.2f); // the carrying handle
+        float leg = stance == 2 ? hold - 0.02f : 0.24f;
+        foreach (float side in new[] { -0.09f, 0.09f }) Box(0.2f + side, hold - leg / 2, z - 1.15f, 0.035f, leg, 0.035f); // the bipod
+        st.SetColor(new Color(0.38f, 0.42f, 0.2f));
+        Box(0.2f, hold - 0.17f, z - 0.4f, 0.17f, 0.2f, 0.24f); // the ammunition box
+    }
+
+    /// <summary>The rocket launcher slung across the back of a soldier in this stance, warhead up, while he has his rifle in hand.</summary>
+    private static void SlungLauncher(SurfaceTool st, int stance)
+    {
+        void Box(float x, float y, float z, float sx, float sy, float sz) => Terrain.AddBox(st, new Vector3(x, y, z), new Vector3(sx, sy, sz));
+        if (stance == 2)
+        {
+            Box(0.08f, 0.45f, 0.1f, 0.17f, 0.17f, 1.2f);
+            st.SetColor(new Color(0.2f, 0.2f, 0.2f));
+            Box(0.08f, 0.45f, -0.6f, 0.23f, 0.23f, 0.3f);
+        }
+        else
+        {
+            float mid = stance == 1 ? 0.85f : 1.2f;
+            Box(0.08f, mid, 0.27f, 0.17f, 1.1f, 0.17f);
+            st.SetColor(new Color(0.2f, 0.2f, 0.2f));
+            Box(0.08f, mid + 0.65f, 0.27f, 0.23f, 0.3f, 0.23f);
+        }
+        st.SetColor(Colors.White);
     }
 
     /// <summary>The rocket launcher as a soldier in this stance carries it: a fat pale tube on his shoulder with a dark warhead, and spare rockets on his
@@ -330,13 +361,13 @@ public partial class UnitsView : Node3D
                     tr.From = new Vector3(b.FromX, 0, b.FromZ); tr.YawFrom = b.FromYaw;
                 }
                 tr.To = new Vector3(b.X, 0, b.Z); tr.YawTo = b.Yaw;
-                tr.Alive = b.Alive; tr.Kind = b.Kind; tr.Side = b.Side; tr.Platoon = b.Platoon; tr.Stance = b.Stance; tr.Rocket = b.Rocket; tr.TurretTo = b.Turret; tr.GunTo = b.Gun; tr.Ride = b.Ride; tr.Seat = b.Seat;
+                tr.Alive = b.Alive; tr.Kind = b.Kind; tr.Side = b.Side; tr.Platoon = b.Platoon; tr.Stance = b.Stance; tr.Arms = b.Arms; tr.TurretTo = b.Turret; tr.GunTo = b.Gun; tr.Ride = b.Ride; tr.Seat = b.Seat;
             }
             foreach (BodyView b in _net.Fallen.Values)
             {
                 if (!_tracks.TryGetValue(b.Id, out Track tr)) _tracks[b.Id] = tr = new Track { GunTo = b.Gun, FellAt = _clock - ((float)_net.SimTime - b.FellT) }; // (it fell before we came)
                 else if (tr.Alive) tr.FellAt = _clock;
-                tr.Alive = false; tr.Kind = b.Kind; tr.Side = b.Side; tr.Rocket = b.Rocket; tr.Ride = -1; tr.Stance = 2;
+                tr.Alive = false; tr.Kind = b.Kind; tr.Side = b.Side; tr.Arms = b.Arms; tr.Ride = -1; tr.Stance = 2;
                 tr.PrevFrom = tr.From = tr.To = new Vector3(b.X, 0, b.Z); tr.PrevYaw = tr.YawFrom = tr.YawTo = b.Yaw; tr.TurretFrom = tr.TurretTo = b.Turret; tr.GunFrom = tr.GunTo;
             }
             foreach (int id in new List<int>(_tracks.Keys)) if (!_net.Bodies.ContainsKey(id) && !_net.Fallen.ContainsKey(id)) _tracks.Remove(id);
@@ -361,7 +392,7 @@ public partial class UnitsView : Node3D
         {
             Vector3 p = prevSlide < 1 ? tr.PrevFrom.Lerp(tr.From, prevSlide) : tr.From.Lerp(tr.To, slide);
             tr.Yaw = prevSlide < 1 ? Mathf.LerpAngle(tr.PrevYaw, tr.YawFrom, prevSlide) : Mathf.LerpAngle(tr.YawFrom, tr.YawTo, slide);
-            p.Y = _terrain.HeightAt(p.X, p.Z);
+            p.Y = tr.Kind == "Inf" ? _terrain.FloorAt(p.X, p.Z) : _terrain.HeightAt(p.X, p.Z);
             tr.Now = p;
             if (!_alive.ContainsKey(tr.Kind)) continue;
             Color col = tr.Alive ? SideColor(tr.Side) : tr.Kind == "Inf" ? SideColor(tr.Side).Darkened(0.62f) : new Color(0.1f, 0.09f, 0.085f); // wrecks are burnt out
@@ -373,6 +404,11 @@ public partial class UnitsView : Node3D
                 mm.SetInstanceTransform(i, at);
                 mm.SetInstanceColor(i, tr.Alive && own is { } o ? o : col);
             }
+            void Man(string pose, Transform3D at)
+            {
+                Draw(tr.Arms switch { "MachineGun" => "Mg", "Tube" => "Rocket", _ => "Inf" } + pose, at);
+                if (tr.Arms is "Tube" or "RifleAndTube") Draw((tr.Arms == "Tube" ? "Tube" : "Slung") + pose, at, new Color(1f, 0.82f, 0.2f));
+            }
             if (tr.Ride >= 0 && _tracks.TryGetValue(tr.Ride, out Track truck) && truck.Alive)
             {
                 // on the benches along both sides of the bed, facing in
@@ -381,8 +417,7 @@ public partial class UnitsView : Node3D
                 Vector3 seat = new Vector3(left ? -0.72f : 0.72f, 0.95f, along < 9 ? -0.75f + along * 0.45f : -0.5f + (along - 9) * 0.45f);
                 Transform3D sits = truck.Hull * new Transform3D(new Basis(Vector3.Up, left ? -Mathf.Pi / 2 : Mathf.Pi / 2), seat);
                 tr.Now = sits.Origin;
-                Draw(tr.Rocket ? "Rocket1" : "Inf1", sits);
-                if (tr.Rocket) Draw("Tube1", sits, new Color(1f, 0.82f, 0.2f));
+                Man("1", sits);
                 continue;
             }
             if (tr.Kind == "Inf")
@@ -390,8 +425,7 @@ public partial class UnitsView : Node3D
                 int stance = tr.Alive ? tr.Stance : 2; // the fallen lie where they fell
                 string pose = stance == 0 ? "" : stance.ToString();
                 Transform3D man = new Transform3D(new Basis(Vector3.Up, -tr.Yaw), p);
-                Draw((tr.Rocket ? "Rocket" : "Inf") + pose, man);
-                if (tr.Rocket) Draw("Tube" + pose, man, new Color(1f, 0.82f, 0.2f));
+                Man(pose, man);
                 continue;
             }
             Transform3D hull = new Transform3D(OnGround(p, tr.Yaw), p);
@@ -592,7 +626,7 @@ public partial class UnitsView : Node3D
     {
         if (IsSoldier(kind))
         {
-            if (stance < 2) return SegCapsule(a, b, p + new Vector3(0, 0.25f, 0), p + new Vector3(0, stance == 1 ? 1.0f : 1.6f, 0), 0.4f);
+            if (stance < 2) return SegCapsule(a, b, p + new Vector3(0, 0.25f, 0), p + new Vector3(0, stance == 1 ? 0.9f : 1.6f, 0), 0.4f);
             Vector3 ahead = new Vector3(Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)) * 0.75f;
             return SegCapsule(a, b, p - ahead + new Vector3(0, 0.2f, 0), p + ahead + new Vector3(0, 0.25f, 0), 0.3f);
         }
@@ -721,7 +755,7 @@ public partial class UnitsView : Node3D
             {
                 if (box.Side == s.Side || box.P.DistanceSquaredTo(mid) > reach * reach) continue;
                 float t = SegHit(box.Kind, box.P, box.Yaw, a, b, box.Stance);
-                if (t >= 0 && t < best) best = t;
+                if (t >= 0 && t < best) best = IsSoldier(box.Kind) && _terrain.HitsLip(box.P, a, b, t) ? Math.Max(0, t - 0.9f / Math.Max(1, len)) : t;
             }
             float wall = _terrain.SegObstacle(a, b);
             if (wall >= 0 && wall < best) best = wall;
@@ -734,6 +768,8 @@ public partial class UnitsView : Node3D
                 (float w, float l) = s.Kind == "art" ? (0.7f, 2.2f) : s.Kind == "rocket" ? (0.3f, 1.4f) : s.Kind == "tank" ? (0.35f, 3f) : (0.12f, 1.8f);
                 _bolts.Add((b, s.V, s.Kind is "art" or "rocket" ? "art" : s.Side == 0 ? "blue" : "red", w, l));
             }
+            if (s.Kind == "rocket")
+                for (float d = 0; d < a.DistanceTo(end); d += 4) _smoke.Puff(a.Lerp(end, d / Math.Max(0.1f, a.DistanceTo(end))), Vector3.Up * 0.3f, 0.25f, 1.1f, 2.5f, new Color(0.85f, 0.83f, 0.8f, 0.55f)); // its trail
             if (best <= 1)
             {
                 if (s.Kind == "art") SpawnBlast(end, 0, 14);
@@ -805,7 +841,7 @@ public partial class UnitsView : Node3D
     /// <summary>A hit box as lines: the box of a vehicle, or a soldier's capsule as a box around it.</summary>
     private void DrawBox(string kind, Vector3 p, float yaw, int stance, Color col)
     {
-        (Vector3 h, float up) = IsSoldier(kind) ? stance switch { 0 => (new Vector3(0.4f, 0.875f, 0.4f), 0.925f), 1 => (new Vector3(0.4f, 0.6f, 0.4f), 0.65f), _ => (new Vector3(0.3f, 0.3f, 1.05f), 0.25f) } : BoxOf(kind);
+        (Vector3 h, float up) = IsSoldier(kind) ? stance switch { 0 => (new Vector3(0.4f, 0.875f, 0.4f), 0.925f), 1 => (new Vector3(0.4f, 0.625f, 0.4f), 0.675f), _ => (new Vector3(0.3f, 0.3f, 1.05f), 0.25f) } : BoxOf(kind);
         float s = Mathf.Sin(yaw), c = Mathf.Cos(yaw);
         Vector3 W(float x, float y, float z) => p + new Vector3(x * c - z * s, y + up, x * s + z * c);
         Vector3[] corners = new Vector3[8];

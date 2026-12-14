@@ -21,9 +21,8 @@ void DirectFire(World w, ref UnitState u)
     bool assault = u.Type == UnitType.Inf && u.P.Kind == "assault" && UDist(w, u, target) <= 1;
     w.Fx.Add(new FxRec(w.T, "shot", u.Id, target.Id, target.Tile, u.Side, assault, false, false)); // rounds: the damage lands when they hit (LandImpacts)
     u.Cool = t.FireCooldown * (1 + u.Supp);
-    float before = u.Supply;
     u.Supply -= t.AmmoCost;
     u.LastFired = w.T;
     u.Revealed = true;
-    AmmoUsed(w, ref u, before);
+    AmmoUsed(w, ref u);
 }

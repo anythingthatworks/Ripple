@@ -29,9 +29,8 @@ void ArtFire(World w, ref UnitState u)
     bool unseen = c is null || !c.Seen;
     u.Volleys++;
     u.Cool = art.FireCooldown * (1 + u.Supp);
-    float before = u.Supply;
     u.Supply -= art.AmmoCost;
-    AmmoUsed(w, ref u, before);
+    AmmoUsed(w, ref u);
     u.LastFired = w.T;
     u.Revealed = true;
     FacW e = w.F[1 - u.Side];

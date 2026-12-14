@@ -9,7 +9,7 @@ void Upkeep(World w, ref UnitState u, float dt)
     if (u.P.Until >= 0 && w.T >= u.P.Until) PlanOver(w, ref u, "hold over", $"held {u.P.Kind} since {u.P.T:0}s");
     RecoverTick(w, ref u, dt);
     if (u.Type == UnitType.Log) { LogiTick(w, ref u, dt); return; }
-    if (t.MaxSupply > 0) { float had = u.Supply; u.Supply = Math.Max(0, u.Supply - t.Upkeep * dt); SupplyDropped(w, u, had); }
+    if (t.MaxSupply > 0) { u.Supply = Math.Max(0, u.Supply - t.Upkeep * dt); SupplyDropped(w, u); }
     if (!u.Moving)
     {
         u.StillT += dt;

@@ -18,7 +18,7 @@ void Perceive(World w)
         }
         if (via > 0 && !u.SawSpotter) Trigger(w, ref u, "sees friendly that sees enemy", $"#{via}");
         u.SawSpotter = via > 0;
-        if (u.P.Target >= 0 && !u.P.Done)
+        if (u.P.Target >= 0 && !u.P.Done && u.Type != UnitType.Log) // a truck's target is the squad it delivers to
         {
             if (!w.F[u.Side].Contacts.TryGetValue(u.P.Target, out Contact tc)) PlanOver(w, ref u, "target lost", $"#{u.P.Target} gone");
             else if (u.P.Kind == "fire" && !tc.Seen) PlanOver(w, ref u, "target lost", $"#{u.P.Target} out of sight");

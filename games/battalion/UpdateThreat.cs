@@ -30,11 +30,13 @@ void UpdateThreat(World w, int side)
         {
             float range = Tc(w, k.Type).Range;
             int r = (int)range + c.HeightRangeBonus + c.ThApproach;
+            bool[] seen = new bool[k.Heard ? 0 : n]; // the hexes it sees, found all at once
+            if (!k.Heard) foreach (int t in VisibleFrom(w, k.Tile, Math.Min(c.Vision, (int)range + c.HeightRangeBonus))) seen[t] = true;
             foreach (int t in InRadius(m, k.Tile, r))
             {
                 int d = Hdist(m, k.Tile, t);
                 float reach;
-                if (d <= RangeOf(w, k.Type, k.Tile, t) && (k.Heard || SeeLine(w, k.Tile, t))) reach = 1;
+                if (d <= RangeOf(w, k.Type, k.Tile, t) && (k.Heard || seen[t])) reach = 1;
                 else if (d > range) reach = c.ThApproachW * Math.Max(0, 1 - (d - range) / (c.ThApproach + 1));
                 else reach = c.ThApproachW;
                 if (reach <= 0) continue;

@@ -4,6 +4,18 @@ void UpkeepTick(Rising UpkeepNow)
     if (Winner >= 0 || Map.N == 0 || Sides.Length < 2 || AiPaused) return;
     World w = MakeWorld(Map, Settings, Battle, AllUnits);
     UpkeepPhase(w);
+    // what a unit recovered goes to its wounded (or damaged) bodies
+    System.Collections.Generic.Dictionary<int, int> living = new System.Collections.Generic.Dictionary<int, int>();
+    if (w.U.Any(u => u.Alive && u.Recovering))
+    {
+        foreach ((Entity _, BodyInfo info) in Body) if (info.Hp < 100) living[info.Platoon] = (living.TryGetValue(info.Platoon, out int had) ? had : 0) + 1;
+        foreach ((Entity b, BodyInfo info) in Body)
+        {
+            if (info.Hp >= 100 || !HasUnit(w, info.Platoon) || !Un(w, info.Platoon).Recovering) continue;
+            UnitState u = Un(w, info.Platoon);
+            Body[b] = info with { Hp = Math.Min(100, info.Hp + (u.Strength - Strength[new Entity(u.Id)]) * w.C.Types[(int)u.Type].Bodies / living[info.Platoon]) };
+        }
+    }
     foreach (UnitState u in w.U)
     {
         Entity e = new Entity(u.Id);

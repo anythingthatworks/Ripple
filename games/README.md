@@ -47,7 +47,7 @@ Controls:
   pauses, Left / Right step a frame back / forward while paused, [ ] run slower / faster. Pausing, stepping and seeking
   in the editor show that frame in 3D too (every connected client follows the editor's frame; inputs are ignored while it
   is not live). Your soldier stays where you left it, exposed.
-  Selecting an AI soldier or vehicle also explains its battalion's thinking (`DecisionOverlay.cs`, from the server's
+  Selecting an AI soldier or vehicle also explains its platoon's thinking (`DecisionOverlay.cs`, from the server's
   `NetDecisions`): in the world, lines from the lead squad to its other squads, a dashed line to the objective it chose, a
   bright line to where its plan takes it and every objective it could choose with its score; in a panel on the right, the
   ammo of every squad and its truck's load, its goal, trigger, plan and why, what every node of the decision behind its plan said, its latest triggers and what came of
@@ -77,41 +77,48 @@ The ground has small bumps (half a metre every 15 to 25 m: they rock a vehicle b
 Trees and buildings stop rounds (`Obstacles`) and movement: buildings and tree trunks are physics bodies on clients, and AI
 bodies keep clear of them (`ClearOf`).
 
-The AI fights in battalions of squads, one squad a hex. An infantry battalion is 4 squads of 9 (each squad's rocket man fires
-rockets at armour), a tank battalion 4 single tanks, an artillery battalion 2 squads of 2 SPGs. The lead squad decides for
-the battalion: what its other squads see or suffer becomes the lead's trigger (`SquadsPhase`), and they take up its plan
+The AI fights in platoons of squads, one squad a hex. An infantry platoon is 4 squads of 9 (each squad's rocket man fires
+rockets at armour), a tank platoon 4 single tanks, an artillery platoon 2 squads of 2 SPGs. The lead squad decides for
+the platoon: what its other squads see or suffer becomes the lead's trigger (`SquadsPhase`), and they take up its plan
 in formation around where it is going (`FollowLead`, `FollowDest`, `SquadHex`). When the lead squad is lost the next one
-takes over, with the battalion's one supply truck. The battle opens (`Deploy`) with an infantry battalion dug in at
+takes over, with the platoon's two trucks. The battle opens (`Deploy`) with an infantry platoon dug in at
 each town, factory and oil field a side holds (none at its supply points). Every minute of battle
-(`Config.ReinforceSeconds`) each side gets a battalion at a supply point, left and right in turn (`Reinforce`),
-while it has fewer than 20 (`MaxBattalions`): two for the barrage points, then two of assaulters, and so on. A barrage battalion
-marches to a barrage point in its own territory against an enemy point that no other battalion holds or is heading to, the one
-furthest from the side's squads first: infantry where the target is within 600 m, tanks within 1 km, artillery further.
+(`Config.ReinforceSeconds`) each side gets a platoon at a supply point, left and right in turn (`Reinforce`),
+while it has fewer than 20 (`MaxBattalions`): two for the barrage points, then two of assaulters, and so on. A barrage platoon
+marches to a barrage point in its own territory against an enemy point that no other platoon holds or is heading to, the one
+furthest from the side's squads first: infantry nearest, tanks and artillery further.
 
 Assaulters are infantry squads that storm towns, factories and oil fields. They march to the assault point where their side is
 most superior (`PickAssault`: every squad that can hit the place from where it is or is going, over the enemies known near it; a place
-nobody is known at counts as held by a battalion), gather there, and go in (`AssaultPhase`): each squad makes for the nearest
+nobody is known at counts as held by a platoon), gather there, and go in (`AssaultPhase`): each squad makes for the nearest
 hex the enemy still holds. Taken, they go on to the next. Infantry takes the hex it stands on, and in a town the ones around
 it. Flags and the strategy layer show who holds a place now (`Owner`, `LiveStrategy`).
 
-The other squads of an infantry or tank battalion fight around the lead squad (`SupportPhase`): once it stands, each looks every few
+A platoon goes in only with 1.5 to 1 at the place itself (`AssaultOdds`, `StormOdds`), or at least even odds after a wait. It storms in bounds (`HoldsForBound`): half its squads fire while the
+other half rushes. One with under half its bodies left, or under 30% when it was holding, falls back to a supply point and leaves the battle (`FallBackPhase`), and the side thinks twice about the place it
+broke on. Batteries move back from enemies that get near.
+
+The other squads of an infantry or tank platoon fight around the lead squad (`SupportPhase`): once it stands, each looks every few
 seconds for the best hex within 3 (tanks 4) of it to fight from (`SupportHex`): a known enemy in range and sight, cover,
 height, near the lead. On the march they keep together: those ahead wait, and the lead waits for those behind.
 
-Supply is unlimited at
-each side's entry roads; trucks carry it from there to their battalions (`LogiTick`). A truck holds enough to
-fill four squads from empty (400), waits about 600 m behind its battalion and keeps up with it on the march, brings supply to the squad that
-has least, and goes back to load only when nearly empty. Threatened, it backs off to a safe place near its battalion (`TruckSpot`). A battalion that loses its truck gets a
-new one with the next reinforcements (`ReplaceTrucks`).
+Supply is unlimited at each side's entry roads; trucks carry it from there to their platoons (`LogiTick`). Every platoon has two trucks, which
+move as one unit in one hex, and together hold enough to fill four squads from empty (400; half of it when one is lost). They wait about 600 m behind their
+platoon, bring supply to the squad that has least, and go back to load only when nearly empty. Threatened, they back off to a safe place near their platoon (`TruckSpot`).
+A platoon that loses both gets new ones with the next reinforcements (`ReplaceTrucks`).
+
+Infantry rides its trucks as long as it cannot see an enemy (`RidePhase`): platoons arrive in the battle on board, and one on foot with more than 400 m to go calls its trucks.
+The men sit on the benches, where they can be hit, and neither fire, dig nor capture. They get off when anyone in the platoon or on the trucks sees an enemy, when shot at, or when they are there, and
+get on again once nobody is in sight.
 
 A battery posted against an enemy point shells it once there (`Plan.Aim`) at any range; everyone else shoots at what it sees in reach and has a clear shot at (`CanHit`: from where its men step out to fire, past walls, trees and rises).
 
-For now lead squads take no decisions of their own (`Config.SquadsHold`): a battalion marches to its post and holds it to the last,
+For now lead squads take no decisions of their own (`Config.SquadsHold`): a platoon marches to its post and holds it until it breaks,
 and only trucks answer triggers (they go out of their way to avoid danger, and serve one squad at a time until it is full).
 `Config.NoDamage` (off) makes the AI's fire harmless. `AiPaused` stops the AI altogether.
 
 The strategy layer (`Strategy`, built once per map by `BuildStrategy`, sent to clients as `NetStrategy`) is for ordering
-battalions where to attack and where to fall back to. Its points:
+platoons where to attack and where to fall back to. Its points:
 1. the points worth fighting over: towns, factories and oil fields, bridges, and every crossroads more than 100 m from a town;
 2. for each of those but crossroads, up to 4 positions to shoot at it from: hexes 150 m to 4 km away that see it (line of sight over
    ground and forest canopy), scored for height above it, a forest edge to shoot out of, and (a little) nearness, 500 m
@@ -152,20 +159,19 @@ building's corner, stepping out to fire and back again; in the open he lies down
 Squads on the move in a fight run crouched. Hit boxes and muzzles follow the stance. The man with the rocket launcher
 is drawn with it in yellow.
 
-All fire is rounds. When a platoon fires, each of its living bodies fires a burst (`TypeCfg.Burst`: 5 rounds a rifleman, 4 shells a gun; a tank one
-shell, and six rounds of its machine gun at soft targets), the rounds sharing its part of the volley's damage (`LaunchRounds`). The
+All fire is rounds. When a platoon fires, each of its living bodies fires (`LaunchRounds`): a rifleman single shots, fast for the first half minute, then steadily; the squad's machine gunner bursts of 8; the rocket man at armour; a tank a shell every few
+seconds or its machine gun; a gun missions of four shells every two minutes. The
 bodies start at random within a second or so, so a platoon fires raggedly. When a round goes off (`ArmRound`) it leaves its body's muzzle where the body is then: rifles and tank guns
 aim at a body of the target they have a clear shot at (`ClearShot`: no ground and no tree or building in between; three
 tries; a rifleman who sees none of them takes the nearest enemy he does see; a round that cannot go off yet waits a few seconds, then is dropped), leading it, with a scatter that grows with range and suppression; artillery shells arc
-onto the target hex with a scatter of a fifth of a hex (a third, unseen). `Clock` moves the rounds every frame
+onto the target hex with a scatter of half a hex (a whole one, unseen), and never near its own side (`DangerClose`). `Clock` moves the rounds every frame
 (`FlyRounds`) against the ground (`GroundY`, the same heightfield clients draw), trees and buildings (`Obstacles`: every
 tree trunk and crown and every building where clients draw them, by 25 m cell; `SegObstacle`) and the hit
-boxes (`Hitboxes`, `SegHit`: every body, player on foot and the IFV, where clients draw them). A round that hits does the
-testbed's damage at the next fire phase (`LandImpacts`): to the unit it hit and that body's health, or, for a shell,
-to everyone within a hex of where it landed. A round that misses does nothing. Clients fly the same rounds to draw
+boxes (`Hitboxes`, `SegHit`: every body, player on foot and the IFV, where clients draw them). A round that hits counts against the body it hit (`RoundDamage`, `BlastDamage`): half the rifle hits put a man out of the fight, the second always does; a tank takes one to three shells or
+rockets and shrugs off bullets; a shell kills most men standing near it and few who lie down or are dug in. Bodies' health is the truth, and a squad's strength is their sum. A near miss hurts nobody but pins: suppression
+keeps men down, spoils their aim and stops their rush. The dead and the wrecks stay where they fell for 10 minutes (`Fallen`). The numbers are measured against today's
+squads and equipment in `playtest/benchmarks.md`. Clients fly the same rounds to draw
 them (`NetFx`: the rounds that went off in the last half second, each drawn once by `Seq`), and fly the players' own rounds themselves, casting each frame's step as a ray against the same hit boxes.
-Players hit bodies, so each rifle hit takes damage ÷ bodies off its platoon. Damage the AI deals to a player or the IFV is
-scaled up from squad damage to one body (×9 for infantry, ×2 for guns).
 
 Each phase of the testbed's tick runs as a Ripple reaction on its own frame (`Rising TimeNow`, `TimeNow => Phase == 0`). At 20 frames a second, a tick is 10 frames
 (0.5 s), so every phase sees the previous phase's results, as in the testbed. In order:
@@ -185,9 +191,9 @@ The phases work on a `World` view built from the components (`Units`, `Battle`) 
   changed, and click the `DecideTick` row: every decision helper it ran and what each returned (`Mind.Chain` keeps a text
   summary too).
 - **the whole battle at a glance:** open `MapView` (Views in the overview), live or at any frame.
-- **how the AI is deciding:** open `DecisionView`. On the map, each battalion's squads are tied to its lead, a dashed arrow
+- **how the AI is deciding:** open `DecisionView`. On the map, each platoon's squads are tied to its lead, a dashed arrow
   goes to the objective it chose (dotted: defending), and a solid arrow, coloured by plan kind, to where its plan takes it,
-  with the node that chose it; each objective shows the best score each side gives it. Under the map, per battalion: its
+  with the node that chose it; each objective shows the best score each side gives it. Under the map, per platoon: its
   trigger, plan and why, what every node of its last response chain said, and its two best objectives with every term of
   their scores (`GoalScores`).
 

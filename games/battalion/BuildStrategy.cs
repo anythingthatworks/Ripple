@@ -25,7 +25,7 @@ StrategyMap BuildStrategy(HexMap m, float hm)
     const float MinScore = 5;
     const float SameAngle = 20; // degrees
     const float ClimbCost = 8, DescentCost = 2;
-    const float TruckRoad = 0.4f, TruckOff = 1.6f; // Config.RoadMult and LogOffroadMult
+    const float TruckRoad = 0.7f, TruckOff = 1.6f; // TypeCfg.Road and LogOffroadMult
     int n = m.N;
     if (n == 0) return new StrategyMap(ImmutableArray<StratNode>.Empty, ImmutableArray<int>.Empty);
     float[] h = new float[n];

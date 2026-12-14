@@ -26,6 +26,9 @@ record struct UnitState
     public bool HoldAdj { get; set; }
     public bool DryFail { get; set; }
     public bool Sidestep { get; set; }
+    public int Ride { get; set; }
+    public float RideT { get; set; }
+    public float WalkUntil { get; set; }
     // plan
     public PlanState P { get; set; }
     // mind
@@ -70,6 +73,7 @@ record struct UnitState
     public float AbandonT { get; set; }
     public ImmutableArray<HitRec> Hits { get; set; }
     public int Kills { get; set; }
+    public float Fit { get; set; }
     // logistics
     public int Owner { get; set; }
     public int Truck { get; set; }

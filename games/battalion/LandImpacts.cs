@@ -1,51 +1,101 @@
-// The rounds that hit since the last fire phase do their damage: a bullet or shell to the unit whose body it hit (and that
-// body's health), an artillery shell to every enemy within a hex of where it landed (full on its hex, splash around), as
-// the testbed's direct and indirect fire did, each its share of its volley. Hits are summed per shooter and target, so a
-// volley lands as one hit. Returns the health each hit body lost. While Config.NoDamage, nothing happens.
-ImmutableArray<(int Body, float Hp)> LandImpacts(World w, ImmutableArray<Impact> impacts, long done)
+// What the rounds did since the last fire phase. A bullet, rocket or tank shell hurts the one body it hit (RoundDamage), a shell, or a rocket that
+// met anything, also whoever its burst reaches (BlastDamage), unless a wall or a tree is in between. Men dug in or in buildings show little of themselves: most rounds
+// that would have hit them strike the parapet. Whatever comes close, hit or miss, keeps heads down (suppression), shells most of all. A truck that is
+// hit may have its riders hit in it. A unit's strength is the health of its bodies together, so what a body loses its unit loses, and the dead are dead.
+// Hits are summed per shooter and target. While Config.NoDamage, nothing happens.
+void LandImpacts(World w, FireField field, ImmutableArray<Impact> impacts, long done)
 {
-    if (w.C.NoDamage) return ImmutableArray<(int Body, float Hp)>.Empty;
-    ImmutableArray<(int, float)>.Builder hp = ImmutableArray.CreateBuilder<(int, float)>();
+    if (w.C.NoDamage) return;
     System.Collections.Generic.SortedDictionary<(int A, int T), float> acc = new System.Collections.Generic.SortedDictionary<(int A, int T), float>();
     System.Collections.Generic.Dictionary<int, UnitState> shooters = new System.Collections.Generic.Dictionary<int, UnitState>();
-    void Add(int a, int t, float d) => acc[(a, t)] = (acc.TryGetValue((a, t), out float was) ? was : 0) + d;
+    void Hurt(Round r, int unit, int body, float amount)
+    {
+        if (amount <= 0 || !HasUnit(w, unit)) return;
+        UnitState t = Un(w, unit);
+        if (t.Side == r.Side) return;
+        float loss = amount;
+        if (body >= 0)
+        {
+            if (!field.Hp.TryGetValue(body, out float hp) || hp <= 0) return;
+            loss = hp - amount < 1 ? hp : amount;
+            field.Hp[body] = hp - loss;
+            loss /= Tc(w, t.Type).Bodies;
+            if (t.Type == UnitType.Log && field.Hp[body] <= 0 && field.Riders.TryGetValue(unit, out System.Collections.Generic.List<(int Unit, int Body)> aboard))
+            {
+                // a truck goes up with its riders: those of the other truck are not hurt
+                int trucks = Math.Max(1, (int)MathF.Ceiling(t.Strength / 100 * Tc(w, t.Type).Bodies - 0.01f));
+                foreach ((int ru, int rb) in aboard)
+                    if (Hash01(r.Seq * 1000 + rb, 25) < 1f / trucks) Hurt(r, ru, rb, 140 * Hash01(r.Seq * 1000 + rb, 26));
+            }
+        }
+        acc[(r.Shooter, unit)] = (acc.TryGetValue((r.Shooter, unit), out float was) ? was : 0) + loss;
+    }
+    void Pin(int unit, float by)
+    {
+        if (!HasUnit(w, unit)) return;
+        ref UnitState t = ref Un(w, unit);
+        t.Supp = Math.Min(1, t.Supp + by * (Tc(w, t.Type).Hard ? 0.25f : 1));
+    }
     foreach (Impact imp in impacts)
     {
         if (imp.Seq <= done) continue;
         Round r = imp.R;
-        UnitState from = HasUnit(w, r.Shooter) ? w.U[w.Ix[r.Shooter]] : r.From.Unit;
-        shooters[r.Shooter] = from;
-        if (r.Kind == "art")
+        shooters[r.Shooter] = HasUnit(w, r.Shooter) ? Un(w, r.Shooter) : r.From.Unit;
+        if (imp.Body == -2) // it went by
         {
-            int tile = HexAt(w.M, w.C.HexMeters, imp.At.X, imp.At.Z);
-            AddScar(w, tile, w.C.ScarArt * r.Share);
-            foreach (int n in w.M.Nb[tile]) AddScar(w, n, w.C.ScarArtSplash * r.Share);
-            Degrade(w, tile, w.C.ArtVeg * r.Share);
-            for (int j = 0; j < w.U.Length; j++)
-            {
-                ref UnitState v = ref w.U[j];
-                if (!v.Alive || v.Side == r.Side) continue;
-                float d = UDistT(w, v, tile);
-                if (d > 1) continue;
-                if (r.Hidden) v.LastUnseenArtT = w.T;
-                Add(r.Shooter, v.Id, ComputeDamage(w, from, v, false, d >= 0.5f, r.Unseen) * DamageScale(v.Type) * r.Share);
-            }
+            if (HasUnit(w, imp.Unit) && !Tc(w, Un(w, imp.Unit).Type).Hard) Pin(imp.Unit, w.C.SuppNear);
             continue;
         }
-        if (!HasUnit(w, imp.Unit)) continue;
-        UnitState t = w.U[w.Ix[imp.Unit]];
-        if (!t.Alive || t.Side == r.Side) continue;
-        float dmg = ComputeDamage(w, from, t, r.Assault, false, false) * DamageScale(t.Type) * r.Share;
-        Add(r.Shooter, t.Id, dmg);
-        AddScar(w, t.Tile, w.C.ScarHit * r.Share);
-        Degrade(w, t.Tile, w.C.HitVeg * r.Share);
-        if (imp.Body >= 0) hp.Add((imp.Body, dmg * Tc(w, t.Type).Bodies));
+        bool art = r.Kind == "art";
+        int tile = HexAt(w.M, w.C.HexMeters, imp.At.X, imp.At.Z);
+        if (imp.Unit >= 0 && HasUnit(w, imp.Unit))
+        {
+            UnitState t = Un(w, imp.Unit);
+            float cover = t.Type == UnitType.Inf ? t.Entrench * 2.5f + (w.M.Feat[t.Tile] == Feature.City ? 0.6f : 0) : 0;
+            if (r.Kind == "rifle" && Hash01(r.Seq, 22) < 1 - 1 / (1 + cover)) Pin(t.Id, w.C.SuppNear);
+            else
+            {
+                Hurt(r, t.Id, imp.Body, RoundDamage(r.Kind, t.Type, Hash01(r.Seq, 21)));
+                if (r.Kind == "rifle" && t.Type == UnitType.Log && Hash01(r.Seq, 23) < 0.5f && field.Riders.TryGetValue(t.Id, out System.Collections.Generic.List<(int Unit, int Body)> aboard) && aboard.Count > 0)
+                {
+                    (int ru, int rb) = aboard[(int)(Hash01(r.Seq, 24) * 0.999f * aboard.Count)];
+                    Hurt(r, ru, rb, RoundDamage("rifle", UnitType.Inf, Hash01(r.Seq, 21)));
+                }
+            }
+            AddScar(w, t.Tile, r.Kind == "rifle" ? 0.01f : w.C.ScarHit);
+            Degrade(w, t.Tile, r.Kind == "rifle" ? 0.0005f : w.C.HitVeg);
+        }
+        if (r.Kind == "rifle") continue;
+        if (art)
+        {
+            AddScar(w, tile, w.C.ScarArt);
+            foreach (int n in w.M.Nb[tile]) AddScar(w, n, w.C.ScarArtSplash);
+            Degrade(w, tile, w.C.ArtVeg);
+        }
+        System.Collections.Generic.Dictionary<int, float> near = new System.Collections.Generic.Dictionary<int, float>(); // how close it was to each unit
+        float shock = art ? 110 : 22;
+        Vector3 burst = imp.At + new Vector3(0, 1.2f, 0);
+        foreach (Hitbox h in field.Boxes)
+        {
+            if (h.Side == r.Side) continue;
+            float d = Vector3.Distance(h.To, imp.At);
+            if (d > shock) continue;
+            if (!near.TryGetValue(h.Unit, out float n) || d < n) near[h.Unit] = d;
+            if (d > 60 || h.Body == imp.Body && h.Unit == imp.Unit) continue;
+            float dug = HasUnit(w, h.Unit) ? Un(w, h.Unit).Entrench : 0;
+            float hurt = BlastDamage(art, h.Kind, h.Stance, dug, d, Hash01(r.Seq * 1000 + (h.Body >= 0 ? h.Body : h.Unit), 27));
+            if (hurt > 0 && (d < 2 || SegObstacle(field.Obs, burst, h.To + new Vector3(0, EyeUp(h.Stance), 0)) < 0)) Hurt(r, h.Unit, h.Body, hurt);
+        }
+        foreach ((int unit, float d) in near)
+        {
+            Pin(unit, (art ? 0.35f : 0.15f) * (1 - d / shock));
+            if (art && HasUnit(w, unit) && r.Hidden) Un(w, unit).LastUnseenArtT = w.T;
+        }
     }
     foreach (((int s, int ti), float dmg) in acc)
     {
         if (!HasUnit(w, ti)) continue;
         ref UnitState t = ref Un(w, ti);
-        if (!t.Alive) continue;
         if (HasUnit(w, s)) ApplyHit(w, ref Un(w, s), ref t, dmg);
         else
         {
@@ -53,5 +103,4 @@ ImmutableArray<(int Body, float Hp)> LandImpacts(World w, ImmutableArray<Impact>
             ApplyHit(w, ref a, ref t, dmg);
         }
     }
-    return hp.ToImmutable();
 }

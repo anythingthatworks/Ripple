@@ -1,5 +1,5 @@
 // Phase 0: the tick starts (battle time advances); on the first tick the starting battalions deploy, and
-// every Config.ReinforceSeconds each side gets another (squads with their bodies, and a truck each battalion).
+// every Config.ReinforceSeconds each side gets another (squads with their bodies, and two trucks each platoon).
 void TimeTick(Rising TimeNow)
 {
     if (Winner >= 0 || Map.N == 0 || Sides.Length < 2) return;
@@ -40,7 +40,13 @@ void TimeTick(Rising TimeNow)
     }
     for (int i = 0; i < w.Spawns.Count; i++)
     {
-        if (w.Spawns[i].ForRequest >= 0) Logi[new Entity(ids[w.Spawns[i].ForRequest])] = new LogiState { Truck = ids[i] };
+        int lead = w.Spawns[i].ForRequest;
+        if (lead >= 0)
+        {
+            Logi[new Entity(ids[lead])] = new LogiState { Truck = ids[i] };
+            for (int k = 0; k < w.Spawns.Count; k++)
+                if (w.Spawns[k].Ride && (k == lead || w.Spawns[k].Lead == lead)) Motion[new Entity(ids[k])] = new MotionState { Ride = ids[i], Moving = true };
+        }
         if (w.Spawns[i].ForUnit >= 0) Logi[new Entity(w.Spawns[i].ForUnit)] = Logi[new Entity(w.Spawns[i].ForUnit)] with { Truck = ids[i] };
     }
 }

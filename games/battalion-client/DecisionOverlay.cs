@@ -64,7 +64,7 @@ public partial class DecisionOverlay : Node3D
         _used = 0;
         if (d == null)
         {
-            _text.Text = selected < 0 ? "" : $"[b]Unit #{selected}[/b]\n\n[color=#9aa1ab]Asking the server about its battalion… (the AI decides twice a second; players and the IFV have no AI)[/color]{(net.Units.TryGetValue(selected, out UnitView own) ? $"\n\n[b]{own.Name}[/b]   {own.Ammo}" : "")}";
+            _text.Text = selected < 0 ? "" : $"[b]Unit #{selected}[/b]\n\n[color=#9aa1ab]Asking the server about its platoon… (the AI decides twice a second; players and the IFV have no AI)[/color]{(net.Units.TryGetValue(selected, out UnitView own) ? $"\n\n[b]{own.Name}[/b]   {own.Ammo}" : "")}";
             _panel.Visible = selected >= 0;
             foreach (Label3D l in _labels) l.Visible = false;
             return;
@@ -119,7 +119,7 @@ public partial class DecisionOverlay : Node3D
         string E(string s) => (s ?? "").Replace("[", "[lb]");
         string side = d.Side == 0 ? "Blue" : "Red";
         StringBuilder sb = new StringBuilder();
-        sb.Append($"[font_size=20][b][color=#{Hex(SideCol[d.Side & 1])}]{side} {d.Kind} battalion[/color][/b][/font_size]\n");
+        sb.Append($"[font_size=20][b][color=#{Hex(SideCol[d.Side & 1])}]{side} {d.Kind} platoon[/color][/b][/font_size]\n");
         sb.Append($"[color=#9aa1ab]{d.Squads.Length} squads at {d.Strength:0}%   lead squad #{d.Lead}{(selected != d.Lead ? $"   (you picked #{selected})" : "")}[/color]\n\n");
         sb.Append("[b]Ammo[/b]\n");
         // its squads (3A, 3B...) and its truck (3)

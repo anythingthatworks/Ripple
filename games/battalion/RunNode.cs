@@ -129,7 +129,7 @@
         }
         case "empty":
         {
-            if (u.Cargo >= c.LogCapacity * c.LogReloadFrac) return (false, null, $"cargo {u.Cargo:0}");
+            if (u.Cargo >= CargoMax(w, u) * c.LogReloadFrac) return (false, null, $"cargo {u.Cargo:0}");
             int d = NearestEntrySafe(w, u.Side, u.Tile);
             return (true, d >= 0 ? new PlanState { Kind = "resupply", Dest = d, StopAdj = true, Why = $"load at {Tn(w, d)}" } : null, $"cargo {u.Cargo:0}");
         }
@@ -146,7 +146,7 @@
         }
         case "standby":
         {
-            if (u.Cargo < c.LogCapacity) // only when the supply point is close by: otherwise it stays with its battalion until nearly empty
+            if (u.Cargo < CargoMax(w, u) - 0.01f) // only when the supply point is close by: otherwise it stays with its battalion until nearly empty
             {
                 int d = NearestEntrySafe(w, u.Side, u.Tile);
                 if (d >= 0 && Hdist(w.M, d, u.Tile) <= c.LogWaitDist) return (true, new PlanState { Kind = "resupply", Dest = d, StopAdj = true, Why = "top up" }, "top up");

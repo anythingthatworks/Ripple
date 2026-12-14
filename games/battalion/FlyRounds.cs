@@ -1,8 +1,8 @@
 // One frame of flight. Waiting rounds count down and go off (ArmRound; those are returned in Fired for clients); one that cannot yet (its man is
 // behind cover, its turret still turning) tries again every 0.3 s for a few seconds, then is not fired. Flying
 // rounds move dt under gravity and stop at the first thing they meet: the ground, a tree or building, or an enemy hit box
-// (where it is drawn this far into the tick: f). Bullets and tank shells that hit a hit box become impacts; artillery shells
-// become impacts wherever they land. A round past its life is dropped.
+// (where it is drawn this far into the tick: f). Bullets and tank shells that hit a hit box become impacts; shells and rockets
+// burst wherever they land, and a round that goes within 3 m of an enemy without hitting him makes one too (it keeps his squad down). A round past its life is dropped.
 (ImmutableArray<Round> Flying, ImmutableArray<Impact> Hits, ImmutableArray<Round> Fired, long Seq) FlyRounds(HexMap m, float hm, float tickDt,
     ObstacleGrid obs, ImmutableArray<Round> rounds, ImmutableArray<Hitbox> boxes, float dt, float f, long seq)
 {
@@ -36,6 +36,7 @@
         float best = 2f;
         int unit = -1, body = -1;
         bool solid = false;
+        int passed = -1; // a unit it went close by
         int n = Math.Max(1, (int)MathF.Ceiling(len / 8));
         for (int k = 1; k <= n; k++)
         {
@@ -65,6 +66,7 @@
                 {
                     if (h.Side == r.Side) continue;
                     if (Vector3.DistanceSquared(p, mid) > reach * reach) continue;
+                    if (h.Unit != r.Near && passed < 0 && h.Kind != UnitType.Player && NearPath(a, b, p) < 3) passed = h.Unit;
                     float t = SegHit(h.Kind, p, h.Yaw, a, b, h.Stance);
                     if (t < 0 || t >= best) continue;
                     best = t;
@@ -73,10 +75,15 @@
                     solid = false;
                 }
             }
+        if (passed >= 0 && passed != unit)
+        {
+            hits.Add(new Impact(++seq, r, passed, -2, a));
+            r = r with { Near = passed };
+        }
         if (best <= 1)
         {
             Vector3 at = Vector3.Lerp(a, b, best);
-            if (r.Kind == "art") hits.Add(new Impact(++seq, r, -1, -1, at));
+            if (r.Kind == "art" || (solid && r.Kind != "rifle")) hits.Add(new Impact(++seq, r, -1, -1, at));
             else if (!solid) hits.Add(new Impact(++seq, r, unit, body, at));
             continue;
         }

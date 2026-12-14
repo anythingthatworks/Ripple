@@ -169,7 +169,7 @@ internal sealed class LiveSession(ProgramHost host, WebSocket socket, EditorSele
 
         JsonObject aggregates = new JsonObject();
         foreach (GraphNode? node in host.LatestAnalysis.Graph.Nodes.Where(n => NodeKinds.IsVariable(n.Kind)))
-            aggregates[node.Id] = runtime.AggregateJson(node.Id);
+            aggregates[node.Id] = Aggregate(node.Id);
 
         JsonObject durations = new JsonObject();
         foreach ((string? name, double total) in w.DurationMs) durations[name] = total / Math.Max(1, w.Runs.GetValueOrDefault(name));
@@ -204,6 +204,43 @@ internal sealed class LiveSession(ProgramHost host, WebSocket socket, EditorSele
         foreach ((string? key, JsonNode? value) in HistoryRoutes.Status(runtime))
             if (key is not ("paused" or "frame")) message[key] = value?.DeepClone();
         return message;
+    }
+
+    /// <summary>What was last sent for each variable: the value it was made from, its short form, and when a new one may be made.</summary>
+    private readonly Dictionary<string, (object? From, string? Json, long NextAt)> _aggregates = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// A small live summary of a variable (a long list: its first items and its count). Values are immutable, so they are turned into JSON outside the runtime's lock,
+    /// only when they are not the one sent last, and those that take long to turn at most about a twentieth of the time: a page open on a big program must not slow it down.
+    /// </summary>
+    private JsonNode? Aggregate(string name)
+    {
+        object? value = host.Runtime.AggregateValue(name);
+        if (value is null or string or bool or int or long or float or double) return StateJson.ToNode(value);
+        if (_aggregates.TryGetValue(name, out (object? From, string? Json, long NextAt) last) && (ReferenceEquals(last.From, value) || Environment.TickCount64 < last.NextAt))
+            return last.Json is null ? null : JsonNode.Parse(last.Json);
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
+        JsonNode? node;
+        if (value is System.Collections.ICollection and not System.Collections.IDictionary && Count(value) is > 16 and int count)
+        {
+            JsonArray items = [];
+            foreach (object? item in (System.Collections.IEnumerable)value)
+            {
+                items.Add(Values.Short(item, null));
+                if (items.Count == 6) break;
+            }
+            node = new JsonObject { ["items"] = items, ["count"] = count };
+        }
+        else node = Values.Short(value, null);
+        double ms = System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+        _aggregates[name] = (value, node?.ToJsonString(), Environment.TickCount64 + (long)(ms * 20));
+        return node;
+
+        static int Count(object v)
+        {
+            try { return ((System.Collections.ICollection)v).Count; }
+            catch (InvalidOperationException) { return 0; } // a default ImmutableArray
+        }
     }
 
     private static JsonNode? ToNode<T>(T value) => JsonSerializer.SerializeToNode(value, JsonOptions);

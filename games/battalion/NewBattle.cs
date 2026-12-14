@@ -4,6 +4,7 @@ void NewBattle(HexMap Map)
 {
     foreach ((Entity e, int _) in UnitId) Destroy(e);
     foreach ((Entity e, BodyInfo _) in Body) Destroy(e);
+    foreach ((Entity e, FallenAt _) in Fallen) Destroy(e);
     int n = Map.N;
     Config c = Settings;
     SimTime = 0;

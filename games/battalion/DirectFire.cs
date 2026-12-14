@@ -1,36 +1,66 @@
-// Direct fire at the best visible enemy in range, from exact positions (halfway between hexes counts half a hex): every
-// body of the platoon fires a burst at it (LaunchRounds). Of the enemies its side sees there, only one that its men have a clear shot at
-// (canHit: not behind a wall, trees or a rise) will do; with none it looks again in a second.
+// Direct fire from exact positions (halfway between hexes counts half a hex), at enemies the side sees in range that its men have a clear shot at
+// (canHit: not behind a wall, trees or a rise); with none it looks again in a second.
+//  An infantry squad fires every four seconds at the best soft target: heavily for the first half minute, or when it is close, then slower to save ammunition;
+//  its launcher sends a rocket at armour every fourth time (about four a minute). Bullets do nothing to armour, so nobody wastes them on it.
+//  A tank fires its main gun every eight seconds at armour; at men and trucks its machine gun every five, and the main gun every third time.
 void DirectFire(World w, ref UnitState u, Func<UnitState, UnitState, bool> canHit)
 {
-    TypeCfg t = Tc(w, u.Type);
-    if (u.Cool > 0 || u.Supply < t.AmmoCost) return;
-    System.Collections.Generic.List<(float Score, int Ix)> inReach = new System.Collections.Generic.List<(float Score, int Ix)>();
+    if (u.Cool > 0) return;
+    bool foot = u.Type == UnitType.Inf;
+    System.Collections.Generic.List<(float Score, int Ix, float D)> inReach = new System.Collections.Generic.List<(float Score, int Ix, float D)>();
     for (int j = 0; j < w.U.Length; j++)
     {
         UnitState e = w.U[j];
-        if (!e.Alive || e.Side == u.Side) continue;
+        if (!e.Alive || e.Side == u.Side || e.Ride >= 0) continue;
         float d = UDist(w, u, e);
-        if (d < 0.5f || d > RangeOf(w, u.Type, u.Tile, e.Tile) + 1e-6f) continue;
+        if (d > RangeOf(w, u.Type, u.Tile, e.Tile) + 1e-6f) continue;
         if (!CanSpot(w, u, e)) continue;
-        // its plan's target first; and rather the one it is firing at than one as good
-        inReach.Add((FireScore3(w, u, e, d) - (e.Id == u.P.Target ? 1000 : 0) - (e.Id == u.AimUnit ? 2 : 0), j));
+        bool hard = Tc(w, e.Type).Hard;
+        // its plan's target first; and rather the one it is firing at than one as good; tanks rather armour
+        inReach.Add((FireScore3(w, u, e, d) - (e.Id == u.P.Target ? 1000 : 0) - (e.Id == u.AimUnit ? 2 : 0) - (hard && !foot ? 12 : 0), j, d));
     }
-    int best = -1;
-    foreach ((float _, int j) in inReach.OrderBy(x => x.Score).ThenBy(x => x.Ix).Take(8))
-        if (canHit(u, w.U[j])) { best = j; break; }
-    if (best < 0)
+    if (Ago(w, u.LastFired) > 30) u.Volleys = 0;
+    float second = w.C.Pace; // cooldowns run at the battle's pace
+    UnitState u0 = u;
+    (int Ix, float D) Best(bool? hard)
     {
-        if (inReach.Count > 0) u.Cool = w.C.Pace;
-        return;
+        foreach ((float _, int j, float d) in inReach.Where(x => hard is null || Tc(w, w.U[x.Ix].Type).Hard == hard).OrderBy(x => x.Score).ThenBy(x => x.Ix).Take(6))
+            if (canHit(u0, w.U[j])) return (j, d);
+        return (-1, 0);
     }
-    ref UnitState target = ref w.U[best];
-    bool assault = u.Type == UnitType.Inf && u.P.Kind == "assault" && UDist(w, u, target) <= 1;
-    w.Fx.Add(new FxRec(w.T, "shot", u.Id, target.Id, target.Tile, u.Side, assault, false, false)); // rounds: the damage lands when they hit (LandImpacts)
-    u.Cool = t.FireCooldown * (1 + u.Supp);
-    u.Supply -= t.AmmoCost;
+    (int at, float far) = Best(foot ? false : null);
+    bool fired = false;
+    void Shoot(ref UnitState me, string kind, int target, bool heavy, float cost)
+    {
+        UnitState t = w.U[target];
+        w.Fx.Add(new FxRec(w.T, kind, me.Id, t.Id, t.Tile, me.Side, heavy, false, false)); // rounds: the damage is done when they hit (LandImpacts)
+        me.Supply -= cost;
+        me.AimUnit = t.Id;
+        fired = true;
+    }
+    if (foot)
+    {
+        if (u.Volleys % 4 == 0 && u.Supply >= w.C.RocketCost)
+        {
+            (int tank, float _) = Best(true);
+            if (tank >= 0) Shoot(ref u, "rocket", tank, true, w.C.RocketCost);
+        }
+        bool heavy = u.Volleys < 8 || far <= 3;
+        float cost = heavy ? w.C.HeavyCost : w.C.SteadyCost;
+        if (at >= 0 && u.Supply >= cost) Shoot(ref u, "shot", at, heavy, cost);
+        u.Cool = fired ? 4 * second * (1 + 0.5f * u.Supp) : second;
+        if (!fired && inReach.Count > 0 && u.Supply >= w.C.RocketCost) u.Volleys++; // armour in reach: the launcher's turn comes round
+    }
+    else
+    {
+        bool hard = at >= 0 && Tc(w, w.U[at].Type).Hard;
+        bool main = (hard || u.Volleys % 3 == 0) && u.Supply >= w.C.ShellCost;
+        if (at >= 0 && (main || !hard) && u.Supply >= w.C.CoaxCost) Shoot(ref u, "shot", at, main, main ? w.C.ShellCost : w.C.CoaxCost);
+        u.Cool = fired ? (hard ? 8 : 5) * second * (1 + 0.5f * u.Supp) : second;
+    }
+    if (!fired) return;
+    u.Volleys++;
     u.LastFired = w.T;
     u.Revealed = true;
-    u.AimUnit = target.Id;
     AmmoUsed(w, ref u);
 }

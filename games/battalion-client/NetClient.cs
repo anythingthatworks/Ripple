@@ -20,6 +20,10 @@ public sealed class BodyView
     /// <summary>A soldier's stance: 0 standing, 1 crouching, 2 prone; whether he carries the rocket launcher.</summary>
     public int Stance;
     public bool Rocket;
+    /// <summary>The truck (body) he sits on (-1: none), and on which seat.</summary>
+    public int Ride = -1, Seat;
+    /// <summary>When it fell (battle time; only the fallen have it).</summary>
+    public float FellT;
     /// <summary>Where a tank's or SPG's turret points (clockwise from north) and its barrel's elevation.</summary>
     public float Turret, Gun;
 }
@@ -45,16 +49,18 @@ public sealed class UnitView
     public string Kind = "", Plan = "", Node = "", Why = "", Trigger = "";
     public int Side;
     public float X, Z, Strength, Supply;
-    /// <summary>Its battalion's number and its own letter (3B); whether its battalion storms towns.</summary>
+    /// <summary>Its platoon's number and its own letter (3B); whether its platoon storms towns.</summary>
     public string Call = "";
     public bool Assaulter;
-    /// <summary>How many times it can still fire, and with full supply; what a truck carries, of how much (0: not a truck).</summary>
+    /// <summary>How many rounds it has left, and with full supply; what a truck carries, of how much (0: not a truck).</summary>
     public int Shots, MaxShots;
     public float Cargo, CargoMax;
+    /// <summary>The truck unit it rides (-1: on foot).</summary>
+    public int Ride = -1;
 
     public string Name => $"{(Assaulter ? "ASSAULT" : Kind == "Log" ? "TRUCK" : Kind.ToUpperInvariant())} {Call}".TrimEnd();
     /// <summary>Its ammo as shown for a picked unit ("ammo 62%, 124 shots"; a truck: "carries 240 of 400 supply"); empty when it uses none.</summary>
-    public string Ammo => CargoMax > 0 ? $"carries {Cargo:0} of {CargoMax:0} supply" : MaxShots > 0 ? $"ammo {100f * Shots / MaxShots:0}%, {Shots} shots" : "";
+    public string Ammo => CargoMax > 0 ? $"carries {Cargo:0} of {CargoMax:0} supply" : MaxShots > 0 ? $"ammo {100f * Shots / MaxShots:0}%, {Shots:N0} rounds" : "";
 }
 
 /// <summary>An objective as an inspected battalion weighed it (the server's NetGoalMark).</summary>
@@ -186,6 +192,8 @@ public sealed class NetClient : INetEventListener
     public int TablesVersion;
     /// <summary>Counts the server ticks: a body's slide (From → To) changed.</summary>
     public int PlacedVersion;
+    /// <summary>The dead and the wrecks, by the id they had as bodies.</summary>
+    public readonly Dictionary<int, BodyView> Fallen = new();
 
     /// <summary>Incremented by every message from the server.</summary>
     public int Version;
@@ -368,13 +376,23 @@ public sealed class NetClient : INetEventListener
                 JsonElement v = p.Value;
                 float ot = b.Turret, og = b.Gun, ox = b.X, oz = b.Z, ofx = b.FromX, ofz = b.FromZ;
                 b.Kind = S(v, "Kind"); b.Side = I(v, "Side"); b.Yaw = F(v, "Yaw"); b.FromYaw = F(v, "FromYaw");
-                b.Alive = B(v, "Alive"); b.Platoon = I(v, "Platoon"); b.Stance = I(v, "Stance"); b.Rocket = B(v, "Rocket"); b.Turret = F(v, "Turret"); b.Gun = F(v, "Gun");
+                b.Alive = B(v, "Alive"); b.Platoon = I(v, "Platoon"); b.Stance = I(v, "Stance"); b.Rocket = B(v, "Rocket"); b.Ride = I(v, "Ride"); b.Seat = I(v, "Seat"); b.Turret = F(v, "Turret"); b.Gun = F(v, "Gun");
                 if (v.TryGetProperty("To", out JsonElement to)) { b.X = F(to, "X"); b.Z = F(to, "Z"); }
                 if (v.TryGetProperty("From", out JsonElement from)) { b.FromX = F(from, "X"); b.FromZ = F(from, "Z"); }
                 if (b.X != ox || b.Z != oz || b.FromX != ofx || b.FromZ != ofz || b.Turret != ot || b.Gun != og) moved = true;
             }
             foreach (int id in new List<int>(Bodies.Keys)) if (!seen.Contains(id)) Bodies.Remove(id);
             if (moved) PlacedVersion++;
+        }
+        if (t.TryGetProperty("Fallen", out JsonElement fallen))
+        {
+            Fallen.Clear();
+            foreach (JsonProperty p in fallen.EnumerateObject())
+            {
+                JsonElement v = p.Value;
+                int id = int.Parse(p.Name);
+                Fallen[id] = new BodyView { Id = id, Kind = S(v, "Kind"), Side = I(v, "Side"), X = F(v, "X"), Z = F(v, "Z"), FromX = F(v, "X"), FromZ = F(v, "Z"), Yaw = F(v, "Yaw"), FromYaw = F(v, "Yaw"), Turret = F(v, "Turret"), Rocket = B(v, "Rocket"), Stance = 2, FellT = F(v, "T") };
+            }
         }
         if (t.TryGetProperty("NetUnit", out JsonElement units))
         {
@@ -387,7 +405,7 @@ public sealed class NetClient : INetEventListener
                 JsonElement v = p.Value;
                 u.Kind = S(v, "Kind"); u.Side = I(v, "Side"); u.X = F(v, "X"); u.Z = F(v, "Z"); u.Strength = F(v, "Strength"); u.Supply = F(v, "Supply");
                 u.Plan = S(v, "Plan"); u.Node = S(v, "Node"); u.Why = S(v, "Why"); u.Trigger = S(v, "Trigger"); u.Call = S(v, "Call"); u.Assaulter = B(v, "Assaulter");
-                u.Shots = I(v, "Shots"); u.MaxShots = I(v, "MaxShots"); u.Cargo = F(v, "Cargo"); u.CargoMax = F(v, "CargoMax");
+                u.Shots = I(v, "Shots"); u.MaxShots = I(v, "MaxShots"); u.Cargo = F(v, "Cargo"); u.CargoMax = F(v, "CargoMax"); u.Ride = I(v, "Ride");
             }
             foreach (int id in new List<int>(Units.Keys)) if (!seen.Contains(id)) Units.Remove(id);
         }

@@ -8,7 +8,7 @@ void CapturePhase(World w)
     HexMap m = w.M;
     int[] infAt = Enumerable.Repeat(-1, m.N).ToArray();
     for (int i = 0; i < w.U.Length; i++)
-        if (w.U[i].Alive && (w.U[i].Type is UnitType.Inf or UnitType.Player) && infAt[w.U[i].Tile] < 0) infAt[w.U[i].Tile] = i;
+        if (w.U[i].Alive && w.U[i].Ride < 0 && (w.U[i].Type is UnitType.Inf or UnitType.Player) && infAt[w.U[i].Tile] < 0) infAt[w.U[i].Tile] = i;
     foreach (int p in m.Objs.Where(o => o.Kind is ObjKind.City or ObjKind.Factory or ObjKind.Oil).SelectMany(o => o.Tiles).Concat(m.Entries[0]).Concat(m.Entries[1]))
     {
         int ui = infAt[p];

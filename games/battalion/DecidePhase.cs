@@ -9,6 +9,7 @@ void DecidePhase(World w)
         ref UnitState u = ref w.U[i];
         if (!u.Alive || u.Pending.Length == 0 || IsPlayerT(u.Type)) continue;
         if (w.C.SquadsHold && u.Type != UnitType.Log) { u.Pending = ImmutableArray<Trig>.Empty; continue; }
+        if (u.P.Node is "carry" or "fetch" && !u.P.Done) { u.Pending = ImmutableArray<Trig>.Empty; continue; }
         if (u.Lead >= 0 && u.Lead != u.Id && HasUnit(w, u.Lead)) continue;
         if (Ago(w, u.LastDecideT) < w.C.MinTriggerGap) continue;
         ImmutableArray<Trig> reasons = u.Pending;

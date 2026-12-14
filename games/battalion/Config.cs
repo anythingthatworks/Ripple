@@ -27,7 +27,7 @@ record Config
     public float ThScale { get; init; } = 2.5f;
     public int ThApproach { get; init; } = 12;
     public float ThApproachW { get; init; } = 0.4f;
-    public float ThArtW { get; init; } = 0.6f;
+    public float ThArtW { get; init; } = 0.08f; // its danger is spread over all it can reach
     public float ThHeardW { get; init; } = 0.5f;
     public float ThPrior { get; init; } = 0.8f;
     public int ThPriorScale { get; init; } = 56;
@@ -48,7 +48,6 @@ record Config
     public float CostForestVeh { get; init; } = 2.6f;
     public float CostRiverFoot { get; init; } = 4;
     public float CostCity { get; init; } = 1.15f;
-    public float RoadMult { get; init; } = 0.4f;
     public float CoverForestDirect { get; init; } = 0.6f;
     public float CoverForestIndirect { get; init; } = 0.15f;
     public float CoverCityDirect { get; init; } = 0.9f;
@@ -58,13 +57,15 @@ record Config
     public float EntrenchVsArtMult { get; init; } = 1.5f;
     public float DigDelay { get; init; } = 2;
     public float DigSuppMax { get; init; } = 0.35f;
-    public float SuppPerDmg { get; init; } = 0.04f;
-    public float SuppArtMult { get; init; } = 2;
-    public float SuppDecay { get; init; } = 0.04f;
+    public float SuppPerDmg { get; init; } = 0.012f; // on top of SuppNear and the shock of bursts (LandImpacts)
+    public float SuppArtMult { get; init; } = 1;
+    public float SuppDecay { get; init; } = 0.08f;
+    // What a round that goes within 3 m of a squad, or strikes its parapet, adds to its suppression (1: pinned).
+    public float SuppNear { get; init; } = 0.018f;
     // supply (unlimited at entry roads) and capture
     public float DepotRate { get; init; } = 6;
-    public float CaptureTime { get; init; } = 6;
-    public float BaseCaptureTime { get; init; } = 20;
+    public float CaptureTime { get; init; } = 20;
+    public float BaseCaptureTime { get; init; } = 60;
     // knowledge & power
     public float Memory { get; init; } = 60;
     public float DangerMemory { get; init; } = 30;
@@ -117,21 +118,42 @@ record Config
     public float CraterVehCost { get; init; } = 1.3f;
     public float TrenchHead { get; init; } = 0.5f;
     // logistics
-    public float LogCapacity { get; init; } = 400; // a battalion of four squads, empty to full
+    public float LogCapacity { get; init; } = 400; // two trucks: a platoon of four squads, empty to full
     public float LogTransferRate { get; init; } = 8;
     public float LogLoadRate { get; init; } = 60;
     public float LogOffroadMult { get; init; } = 1.6f;
     // A truck backs off from known enemies this near (hexes); one bringing supply to a squad only from those within LogDeliverFlee.
-    public int LogFleeRadius { get; init; } = 5;
-    public int LogDeliverFlee { get; init; } = 1;
+    public int LogFleeRadius { get; init; } = 10;
+    public int LogDeliverFlee { get; init; } = 3;
     public float LogReloadFrac { get; init; } = 0.1f; // under this it goes back to load
     public float LogDeliverBelow { get; init; } = 0.9f;
     public int LogWaitDist { get; init; } = 12;
     public float LogMaxThreat { get; init; } = 0.35f;
     public float LogEscapePenalty { get; init; } = 6;
+    // riding (RidePhase), hexes: only to go further than RideMin, and only trucks within RideCall come to pick a platoon up
+    public int RideMin { get; init; } = 8;
+    public int RideCall { get; init; } = 30;
+    // fire (DirectFire): the share of a full load of ammunition (100) that each shot takes. A rifleman carries 210 rounds and the machine gunner 800: four
+    // seconds of heavy fire take 3 of each rifleman's; the launcher has a dozen rockets between the squad; a tank has 42 shells, and plenty for its machine gun.
+    public float HeavyCost { get; init; } = 1.4f;
+    public float SteadyCost { get; init; } = 0.55f;
+    public float RocketCost { get; init; } = 8;
+    public float ShellCost { get; init; } = 2.4f;
+    public float CoaxCost { get; init; } = 0.1f;
+    public int DangerClose { get; init; } = 4; // hexes: no shells this near its own side
+    public float FallenSeconds { get; init; } = 600; // how long the dead and the wrecks lie
+    // assaults and falling back (AssaultPhase, HoldsForBound, FallBackPhase)
+    public float DefenderWorth { get; init; } = 1.5f;
+    public float StormOdds { get; init; } = 1.5f;
+    public float StormWait { get; init; } = 40; // battle time
+    public float BoundSeconds { get; init; } = 12;
+    public int RushHexes { get; init; } = 2;
+    public float BreakAssault { get; init; } = 0.5f;
+    public float BreakHold { get; init; } = 0.3f;
+    public int ArtSafe { get; init; } = 16;
     // players
     public float RespawnSeconds { get; init; } = 8;
-    public float RifleDamage { get; init; } = 34;
+    public float RifleDamage { get; init; } = 60;
     public float CannonDamage { get; init; } = 60;
 
     public ImmutableArray<TypeCfg> Types { get; init; } = ImmutableArray<TypeCfg>.Empty;

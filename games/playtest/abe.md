@@ -122,3 +122,19 @@ could not judge motion by eye, or sound; there is none.*
 9. **Infantry run at 10 to 13 m/s** when catching up. Nobody does that in boots.
 
 **Better than he feared.** The line on the hill firing down at the factory, prone, rocket man kneeling behind them: "that's a shot. Keep that shot."
+
+---
+
+# What was done about it
+
+Measured on the build after Critique 2, over one battle of 38 minutes. The real figures are in [benchmarks.md](benchmarks.md).
+
+- **The dead stay dead.** None got up in a 44-second stretch with 17 deaths. Bodies and burnt-out, smoking wrecks stay for 10 minutes.
+- **Hits count and misses pin.** One or two bullets drop a man, one to three shells or rockets stop a tank, and near misses keep heads down.
+- **Real ammunition and rates of fire**, one machine gun a squad, and nobody on foot faster than 5.8 m/s.
+- **Beaten platoons fall back**, storming goes in bounds, batteries move away from an enemy that gets near.
+- **Smoke, dust and placeholder sound**, which comes at the speed of sound.
+- **Two trucks a platoon**, which its men ride until they see an enemy.
+
+Still open: **assaults break before they arrive.** In the first 33 minutes only three platoons got as far as storming, and nothing was captured from the 11th minute to the 34th. One platoon walking
+at a held town in the open gets shot to pieces, as it should; they ought to go in together. Also the wounded, squads searching buildings, smoke to cover an assault, and the hive mind.

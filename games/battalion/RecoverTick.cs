@@ -1,10 +1,11 @@
-// Strength rebuilds only near a recovery site, while unengaged and not moving (free: there is no economy).
+// Strength rebuilds only near a recovery site, while unengaged and not moving (free: there is no economy): the wounded are patched up and
+// vehicles mended, but the dead do not come back (Fit).
 // A battalion retreating to recover is recovered once it is back over HurtUntil.
 void RecoverTick(World w, ref UnitState u, float dt)
 {
     u.Recovering = false;
-    if (u.Strength >= 100 || u.Moving || !Unengaged(w, u) || !AtRecoverSite(w, u)) return;
-    float a = Math.Min(Tc(w, u.Type).RecoverRate * dt, 100 - u.Strength);
+    if (u.Strength >= u.Fit || u.Moving || !Unengaged(w, u) || !AtRecoverSite(w, u)) return;
+    float a = Math.Min(Tc(w, u.Type).RecoverRate * dt, u.Fit - u.Strength);
     if (a <= 0) return;
     u.Strength += a;
     u.Recovering = true;

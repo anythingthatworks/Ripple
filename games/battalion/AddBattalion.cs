@@ -1,6 +1,6 @@
 // Asks for a battalion to hold strategy node post: its squads (TypeCfg.Squads, each a unit on its own hex, the first leading)
-// in formation around hex at, and its own supply truck. Standing at its post already (at is dest), it starts dug in; else
-// each squad marches to its own hex of the formation around dest. Aim: see PlanState. Assaulter: it storms the point post is
+// in formation around hex at, and its own two supply trucks (one unit), which an infantry platoon with a way to go rides from the start. Standing at its post already (at is dest), it starts dug in; else
+// each squad goes to its own hex of the formation around dest. Aim: see PlanState. Assaulter: it storms the point post is
 // aimed at once there (AssaultPhase). Its squads are called by the side's next battalion number and a letter. False when there is no room at at.
 bool AddBattalion(World w, StrategyMap s, UnitType type, int f, int at, StratNode post, int dest, string why, int aim, bool assaulter = false)
 {
@@ -23,7 +23,7 @@ bool AddBattalion(World w, StrategyMap s, UnitType type, int f, int at, StratNod
         if (goal < 0) { if (k == 0) return false; continue; }
         if (k == 0) (leadTile, leadDest) = (tile, goal);
         PlanState orders = new PlanState { Kind = "hold", Node = assaulter ? "approach" : "post", Post = post.Id, Dest = goal, Aim = aim, Safe = assaulter, T = w.T, Why = why };
-        w.Spawns.Add(new SpawnReq(type, f, tile, -1, k == 0 ? -1 : lead, k, there, orders, $"{number}{(char)('A' + k)}", assaulter));
+        w.Spawns.Add(new SpawnReq(type, f, tile, -1, k == 0 ? -1 : lead, k, there, orders, $"{number}{(char)('A' + k)}", assaulter, Ride: type == UnitType.Inf && !there));
     }
     w.F[f].S = w.F[f].S with { Battalions = number };
     int truck = NearestWhere(w, at, 8, x => w.Occ[x] == 0 && Passable(w, UnitType.Log, x) && s.Territory[x] == f);

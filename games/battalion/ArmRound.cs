@@ -1,6 +1,6 @@
 // A round goes off: from its body's muzzle (Muzzle) where it is now; a tank or SPG only once its turret points there. Rifles and tank guns aim at a body of the target they have a
 // clear shot at (trying three; a rifleman who sees none of them takes the nearest enemy he does see), leading it while it moves, with a scatter that grows with distance and suppression; with
-// no clear shot the round does not go off now (null; FlyRounds tries again for a while). Shells arc onto the target hex with a scatter of a fifth of a hex (a third,
+// no clear shot the round does not go off now (null; FlyRounds tries again for a while). Shells arc onto the target hex with a scatter of half a hex (a whole one,
 // unseen). f: how far into the tick the bodies are.
 Round? ArmRound(Round r, HexMap m, float hm, float tickDt, ObstacleGrid obs, HitIndex boxes, float f)
 {
@@ -11,7 +11,7 @@ Round? ArmRound(Round r, HexMap m, float hm, float tickDt, ObstacleGrid obs, Hit
     if (r.Kind == "art")
     {
         Vector2 c = HexCenter(m, hm, r.ToTile);
-        float rad = MathF.Sqrt(Hash01(r.Seq, 1)) * hm * (r.Unseen ? 0.35f : 0.2f);
+        float rad = MathF.Sqrt(Hash01(r.Seq, 1)) * hm * (r.Unseen ? 1f : 0.5f);
         float ang = Hash01(r.Seq, 2) * MathF.Tau;
         float x = c.X + MathF.Cos(ang) * rad;
         float z = c.Y + MathF.Sin(ang) * rad;
@@ -45,9 +45,11 @@ Round? ArmRound(Round r, HexMap m, float hm, float tickDt, ObstacleGrid obs, Hit
                 if (Try(tb)) break;
         if (at is not { } target) return null;
         float dist = MathF.Max(1, Vector3.Distance(from, target));
-        time = dist / (tank ? 1100f : rocket ? 240f : 800f);
+        time = dist / (tank ? 1500f : rocket ? 250f : 880f);
         target += vel * MathF.Min(time, (1 - f) * tickDt);
-        float spread = (tank ? 0.0012f : rocket ? 0.002f : 0.003f) * (1 + r.From.Unit.Supp) * dist;
+        float unsteady = turret ? 1 : 1 + 2 * r.From.Unit.Supp + (r.From.Unit.Moving ? 0.6f : 0);
+        // men under fire shoot far worse than on a range: some 8 mils for a rifle, so most rounds miss
+        float spread = (tank ? 0.0012f : rocket ? 0.004f : turret ? 0.005f : 0.012f) * unsteady * dist;
         Vector3 fwd = Vector3.Normalize(target - from);
         Vector3 side = Vector3.Cross(fwd, Vector3.UnitY);
         side = side.LengthSquared() < 1e-6f ? Vector3.UnitX : Vector3.Normalize(side);

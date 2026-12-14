@@ -1,9 +1,9 @@
-// A soldier's cover from the enemy at foe (metres): of the tree trunks and building corners within 13 m of his place (slot),
+// A soldier's cover from the enemy at foe (metres): of the tree trunks and building corners within 20 m of his place (slot),
 // the nearest that hides him and that he can fire past by stepping out on one side. None: he fires from his place, as low as he can
 // and still see over the ground (a rocket man at least crouches); with no shot from there either, he just hides. taken: where others of his squad already are.
 CoverSpot FindCover(HexMap m, float hm, ObstacleGrid g, Vector2 slot, Vector3 foe, int id, bool rocket, System.Collections.Generic.List<Vector2> taken)
 {
-    const float Look = 13;
+    const float Look = 20;
     Vector2 f2 = new Vector2(foe.X, foe.Z);
     Vector3 Up(Vector2 p, float h) => new Vector3(p.X, GroundY(m, hm, p.X, p.Y) + h, p.Y);
     System.Collections.Generic.List<(float D, Vector2 Hide, Vector2 Peek, bool Wall)> spots = new System.Collections.Generic.List<(float D, Vector2 Hide, Vector2 Peek, bool Wall)>();

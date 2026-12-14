@@ -1,6 +1,7 @@
 // Phase 9: every body moves toward its place, on its own: soldiers walk and tanks drive there at their own pace (BodyStep), so a
-// platoon that turns wheels instead of throwing its tanks across the field. A platoon fields ceil(strength × bodies) of them;
-// the most damaged bodies (hit by rounds) fall first (the rocket man last of equals), and the fallen stay where they fell.
+// platoon that turns wheels instead of throwing its tanks across the field. The dead are not among them any more (Fallen);
+// the last of a squad's men left carries the rocket launcher, so it changes hands only when he falls.
+//  Men riding their platoon's trucks (RidePhase) run to them, climb on and sit on the benches; off them, they spread out from where the trucks stand.
 //  A squad in a fight (it fired or was hit lately, or sees an enemy within 18 hexes) that stands still spreads into a line facing the enemy,
 //  and each soldier finds himself cover near his place in it (FindCover): he keeps down behind it, steps out while he has a
 //  round to fire, and steps back. On the move in a fight soldiers run crouched.
@@ -21,9 +22,14 @@ void BodiesTick(Rising BodiesNow)
     System.Collections.Generic.HashSet<int> loaded = new System.Collections.Generic.HashSet<int>(); // bodies with a round waiting to go off
     foreach (Round r in Rounds) if (r.Age < 0) loaded.Add(r.ShooterBody);
     foreach (Round r in Launched) if (r.Seq > RoundsTaken) loaded.Add(r.ShooterBody);
-    foreach ((Entity e, UnitState u) in Units)
+    // where the vehicles are, so that they keep apart, and the trucks of each truck unit, moved before their riders
+    System.Collections.Generic.List<(int Id, Vector2 P)> cars = new System.Collections.Generic.List<(int Id, Vector2 P)>();
+    foreach ((Entity b, BodyAt at) in Placed) if (at.Kind != UnitType.Inf) cars.Add((b.Id, new Vector2(at.To.X, at.To.Z)));
+    System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<(int Body, BodyAt At)>> trucks = new System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<(int Body, BodyAt At)>>();
+    foreach (UnitState u in units.Values.OrderBy(v => v.Type == UnitType.Log ? 0 : 1).ThenBy(v => v.Id))
     {
         if (IsPlayerT(u.Type)) continue;
+        Entity e = new Entity(u.Id);
         ImmutableSortedDictionary<int, Contact> known = Contacts.Length > u.Side ? Contacts[u.Side] : ImmutableSortedDictionary<int, Contact>.Empty;
         Vector2 pos = UnitPos(Map, hm, u);
         float heading = Heading(Map, hm, u, known);
@@ -50,40 +56,58 @@ void BodiesTick(Rising BodiesNow)
         TypeCfg tc = c.Types[(int)u.Type];
         bool truck = u.Type == UnitType.Log;
         NetUnit[e] = new NetUnitView(u.Type, u.Side, pos.X, pos.Y, u.Strength, u.Supply, u.P.Kind, u.P.Node, u.P.Why, u.TrigName, u.Call, u.Assaulter,
-            tc.AmmoCost > 0 ? (int)(u.Supply / tc.AmmoCost * tc.Burst) : 0, tc.AmmoCost > 0 ? (int)(tc.MaxSupply / tc.AmmoCost * tc.Burst) : 0, truck ? u.Cargo : 0, truck ? c.LogCapacity : 0);
+            tc.MaxSupply > 0 ? (int)(u.Supply / tc.MaxSupply * tc.Rounds) : 0, tc.Rounds, truck ? u.Cargo : 0, truck ? c.LogCapacity * u.Fit / 100 : 0, u.Ride);
         if (!byPlatoon.TryGetValue(u.Id, out ImmutableArray<(Entity B, BodyInfo I)> bodies)) continue;
         int n = bodies.Length;
-        int alive = u.Strength <= 0 ? 0 : Math.Clamp((int)MathF.Ceiling(u.Strength / 100 * n - 0.001f), 1, n);
-        ImmutableHashSet<int> dead = bodies.OrderBy(x => x.I.Hp).ThenBy(x => foot && x.I.Slot == n - 1 ? 1 : 0).ThenByDescending(x => x.I.Slot).Take(n - alive).Select(x => x.B.Id).ToImmutableHashSet();
-        int rocket = foot ? bodies.Where(x => !dead.Contains(x.B.Id)).Select(x => x.B.Id).DefaultIfEmpty(-1).Max() : -1;
+        int rocket = foot ? bodies.Max(x => x.B.Id) : -1;
+        System.Collections.Generic.List<(int Body, BodyAt At)> ride = u.Ride >= 0 && trucks.TryGetValue(u.Ride, out System.Collections.Generic.List<(int Body, BodyAt At)> under) ? under : null;
         int perRow = !foot ? 2 : line ? 5 : 3;
-        // bodies keep up with the platoon and catch up when behind (m/s)
-        float vmax = tc.Speed * hm * 1.6f + (foot ? 1.5f : 3f);
+        // bodies keep up with the platoon and catch up when behind (m/s): a man with his kit runs 5 at best
+        float vmax = foot ? 5 : tc.Speed * hm * c.Pace / tc.Road * 1.15f + 1;
         float sin = MathF.Sin(yaw), cos = MathF.Cos(yaw);
         Vector3 foeAt = foe is { } at ? new Vector3(at.X, GroundY(Map, hm, at.X, at.Y) + 1, at.Y) : Vector3.Zero;
-        bool laid = !foot && SimTime - u.LastFired < 40 && (u.Type == UnitType.Art ? u.AimTile >= 0 : foe is not null);
+        bool laid = !foot && SimTime - u.LastFired < (u.Type == UnitType.Art ? 60 : 40) && (u.Type == UnitType.Art ? u.AimTile >= 0 : foe is not null);
         Vector3 layAt = foeAt;
         if (laid && u.Type == UnitType.Art) { Vector2 h = HexCenter(Map, hm, u.AimTile); layAt = new Vector3(h.X, GroundY(Map, hm, h.X, h.Y), h.Y); }
         System.Collections.Generic.List<Vector2> covers = new System.Collections.Generic.List<Vector2>();
         int k = 0;
         foreach ((Entity b, BodyInfo info) in bodies.OrderBy(x => x.I.Slot))
         {
-            bool isDead = dead.Contains(b.Id);
-            int idx = isDead || line ? info.Slot : k++; // in a fight nobody shifts to fill a gap
+            int idx = line ? info.Slot : k++; // in a fight nobody shifts to fill a gap
             int row = idx / perRow;
             float col = idx % perRow - (perRow - 1) / 2f;
             float sp = tc.BodySpacing;
-            float right = (col + Jitter(b.Id, 1) * 0.5f) * sp;
-            float back = (row + Jitter(b.Id, 2) * 0.5f) * sp;
+            float loose = foot ? 1.1f : 0.3f; // nobody lies down in ruled rows
+            float right = (col + (line && (row & 1) == 1 ? 0.5f : 0) + Jitter(b.Id, 1) * loose) * sp;
+            float back = (row + Jitter(b.Id, 2) * loose) * sp;
             // right = (cos, sin), back = (-sin, cos) for yaw measured clockwise from north (-z)
             Vector2 slot = new Vector2(pos.X + right * cos - back * sin, pos.Y + right * sin + back * cos);
             slot = ClearOf(obs, slot, foot ? 0.8f : 2.5f);
+            if (!foot)
+                foreach ((int id, Vector2 p2) in cars)
+                {
+                    // vehicles keep 9 m apart: the younger gives way
+                    float gap = Vector2.Distance(slot, p2);
+                    if (id < b.Id && gap < 9) slot = p2 + (gap < 0.1f ? new Vector2(9, 0) : (slot - p2) / gap * 9);
+                }
             BodyAt was = Placed.Has(b) ? Placed[b] : null;
             Vector2 p;
             float face;
             int stance = 0;
-            if (was is null || (!isDead && Vector2.Distance(new Vector2(was.To.X, was.To.Z), slot) > 6 * hm)) (p, face) = (slot, yaw);
-            else if (isDead) (p, face, stance) = (new Vector2(was.To.X, was.To.Z), was.Yaw, was.Stance);
+            if (ride is not null)
+            {
+                // to the truck it rides, then up on the bench
+                int seat = u.Slot * tc.Bodies + info.Slot;
+                (int lorry, BodyAt bed) = ride[seat % ride.Count];
+                Vector2 at2 = new Vector2(bed.To.X, bed.To.Z);
+                if (was is null || was.Ride == lorry || SimTime >= u.RideT || Vector2.Distance(new Vector2(was.To.X, was.To.Z), at2) < 4)
+                {
+                    Placed[b] = new BodyAt(bed.From, bed.To, bed.FromYaw, bed.Yaw, true, u.Id, u.Type, u.Side, 1, b.Id == rocket, bed.Yaw, 0, lorry, seat / ride.Count);
+                    continue;
+                }
+                slot = at2;
+            }
+            if (was is null || (Vector2.Distance(new Vector2(was.To.X, was.To.Z), slot) > 6 * hm)) (p, face) = (slot, yaw);
             else
             {
                 Vector2 here = new Vector2(was.To.X, was.To.Z);
@@ -104,7 +128,7 @@ void BodiesTick(Rising BodiesNow)
                 else
                 {
                     if (Covering.Has(b)) Covering.Remove(b);
-                    if (fight) stance = 1;
+                    if (fight) stance = u.Supp > 0.65f ? 2 : 1;
                     (p, face) = BodyStep(u.Type, new Vector2(was.From.X, was.From.Z), here, was.Yaw, slot, yaw, vmax, dt);
                 }
             }
@@ -114,10 +138,16 @@ void BodiesTick(Rising BodiesNow)
             {
                 bool tank = u.Type == UnitType.Tank;
                 (float wantT, float wantG) = laid ? GunLay(u.Type, to, layAt) : (face, tank ? 0 : 0.12f);
-                turret = was is null ? face : isDead ? was.Turret : TurnToward(was.Turret, wantT, (tank ? 0.7f : 0.4f) * dt);
-                gun = was is null ? 0 : isDead ? was.Gun : was.Gun + Math.Clamp(wantG - was.Gun, -0.25f * dt, 0.25f * dt);
+                turret = was is null ? face : TurnToward(was.Turret, wantT, (tank ? 0.7f : 0.4f) * dt);
+                gun = was is null ? 0 : was.Gun + Math.Clamp(wantG - was.Gun, -0.25f * dt, 0.25f * dt);
             }
-            Placed[b] = new BodyAt(was?.To ?? to, to, was?.Yaw ?? face, face, !isDead, u.Id, u.Type, u.Side, stance, b.Id == rocket, turret, gun);
+            BodyAt now = new BodyAt(was?.To ?? to, to, was?.Yaw ?? face, face, true, u.Id, u.Type, u.Side, stance, b.Id == rocket, turret, gun);
+            Placed[b] = now;
+            if (truck)
+            {
+                if (!trucks.TryGetValue(u.Id, out System.Collections.Generic.List<(int Body, BodyAt At)> two)) trucks[u.Id] = two = new System.Collections.Generic.List<(int Body, BodyAt At)>();
+                two.Add((b.Id, now));
+            }
         }
     }
 }

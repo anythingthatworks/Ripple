@@ -23,6 +23,7 @@ public partial class Main
     private float _watchT;
     private float _spectateAt = -1, _pickAt = -1;
     private float _vistaAt = -1;
+    private bool _watchRiders, _watchWreck;
     private bool _strategyAtStart;
     private float _ovStartZoom = 1;
     private int _ovStartHex = -1;
@@ -43,6 +44,8 @@ public partial class Main
             if (args[i] == "--shot") _shotPath = v;
             if (args[i] == "--shot-after") _shotAfter = F();
             if (args[i] == "--watch-fight") _watchFight = v == "1";
+            if (args[i] == "--watch-riders") _watchRiders = v == "1";
+            if (args[i] == "--watch-wreck") _watchWreck = v == "1";
             if (args[i] == "--hitboxes") _showHitboxesAtStart = v == "1";
             if (args[i] == "--spectate") _spectateAt = F();
             if (args[i] == "--pick") _pickAt = F();
@@ -62,6 +65,8 @@ public partial class Main
     private void HarnessFrame(float dt)
     {
         if (_watchFight) WatchFight(dt);
+        if (_watchRiders) WatchRiders();
+        if (_watchWreck) WatchWreck();
         if (_spectateAt >= 0 && _clock > _spectateAt && _terrain?.Map != null && _net.Bodies.Count > 0) { _spectateAt = -1; SpectateFight(); }
         if (_vistaAt >= 0 && _clock > _vistaAt && _terrain?.Map != null) { _vistaAt = -1; Vista(); }
         if (_pickAt >= 0 && _clock > _pickAt && _spectator.Active) { _pickAt = -1; PickNearestRed(); }
@@ -107,6 +112,43 @@ public partial class Main
         }
         if (_quitAfter > 0 && _clock > _quitAfter) { Log("quit"); GetTree().Quit(); }
     }
+
+    /// <summary>--watch-wreck 1: a camera 25 m from the newest vehicle wreck.</summary>
+    private void WatchWreck()
+    {
+        BodyView wreck = _net.Fallen.Values.Where(b => b.Kind != "Inf").MaxBy(b => b.FellT);
+        if (_terrain?.Map == null || wreck == null) return;
+        if (_watchCam == null)
+        {
+            _watchCam = new Camera3D { Fov = 60, Far = 6000 };
+            AddChild(_watchCam);
+        }
+        _watchCam.GlobalPosition = new Vector3(wreck.X + 18, _terrain.HeightAt(wreck.X + 18, wreck.Z + 18) + 7, wreck.Z + 18);
+        _watchCam.LookAt(new Vector3(wreck.X, _terrain.HeightAt(wreck.X, wreck.Z) + 3, wreck.Z), Vector3.Up);
+        _watchCam.MakeCurrent();
+    }
+
+    /// <summary>--watch-riders 1: a camera beside a platoon's trucks with men on them; once they are off, it stays where it is, looking at them.</summary>
+    private void WatchRiders()
+    {
+        if (_terrain?.Map == null) return;
+        if (_watchCam == null)
+        {
+            _watchCam = new Camera3D { Fov = 60, Far = 6000 };
+            AddChild(_watchCam);
+        }
+        BodyView man = _net.Bodies.TryGetValue(_rider, out BodyView same) ? same : _net.Bodies.Values.FirstOrDefault(b => b.Ride >= 0);
+        if (man == null || _units.Locate(man.Id) is not { } p) return;
+        _rider = man.Id;
+        if (man.Ride >= 0)
+        {
+            Vector3 eye = p + new Vector3(Mathf.Sin(man.Yaw + 0.9f), 0, -Mathf.Cos(man.Yaw + 0.9f)) * 22;
+            _watchCam.GlobalPosition = eye with { Y = _terrain.HeightAt(eye.X, eye.Z) + 7 };
+        }
+        _watchCam.LookAt(p + Vector3.Up, Vector3.Up);
+        _watchCam.MakeCurrent();
+    }
+    private int _rider = -1;
 
     /// <summary>A camera 30 m behind the blue body closest to a red one, looking at the red one (picked again every 3 s).</summary>
     private void WatchFight(float dt)

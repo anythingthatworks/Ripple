@@ -10,4 +10,6 @@ record WoundsState
     public float AbandonT { get; init; } = -1e9f;
     public ImmutableArray<HitRec> Hits { get; init; } = ImmutableArray<HitRec>.Empty;
     public int Kills { get; init; }
+    // The strength it can heal back to: the share of its bodies still alive (0..100). The dead do not come back.
+    public float Fit { get; init; } = 100;
 }

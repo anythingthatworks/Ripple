@@ -181,6 +181,18 @@ public sealed partial class RippleRuntime
         }
     }
 
+    /// <summary>What <see cref="AggregateJson"/> summarises, as it is: a global's or an input's value, or a count. Safe to read outside the lock (values are immutable).</summary>
+    public object? AggregateValue(string name)
+    {
+        lock (Sync)
+        {
+            if (State.Globals.TryGetValue(name, out StateStore.GlobalSlot? g)) return g.Cell.Committed;
+            if (State.Tables.TryGetValue(name, out StateStore.TableSlot? t)) return t.Table.LiveCount;
+            if (name == BuiltinNames.Screen) return ((DrawList)Screen.Committed!).Count;
+            return name == BuiltinNames.Entities ? Entities.Live.Count : InputValue(name);
+        }
+    }
+
     /// <summary>A JSON snapshot of one variable: a global's value, a component table (entity id → value), or a built-in.</summary>
     public System.Text.Json.Nodes.JsonNode? VariableJson(string name)
     {

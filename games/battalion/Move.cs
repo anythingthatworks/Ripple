@@ -42,7 +42,7 @@ void Move(World w, ref UnitState u, float dt)
         if (arrived)
         {
             u.HasPath = false; u.BlockedT = 0;
-            if (u.P.Moved && u.P.With < 0 && !(u.Type == UnitType.Log && p.Kind is "deliver" or "resupply" or "standby" or "disband")) PlanOver(w, ref u, "arrived", $"{p.Kind} at {Tn(w, u.Tile)}");
+            if (u.P.Moved && u.P.With < 0 && !(u.Type == UnitType.Log && p.Kind is "deliver" or "resupply" or "standby" or "disband" or "carry" or "fetch")) PlanOver(w, ref u, "arrived", $"{p.Kind} at {Tn(w, u.Tile)}");
             MakeRoom(w, ref u, dt);
             return;
         }

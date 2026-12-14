@@ -4,8 +4,8 @@
 //  A barrage battalion marches to a barrage point: one in the side's territory against an enemy point that no battalion of
 //  the side holds or is heading to; of those, the one furthest from the side's squads (a marching squad counts where it is
 //  going). Its type suits how far the barrage point is from its target: infantry where infantry can reach it, tanks where a
-//  tank can, artillery further.
-//  Assaulters march to the assault point where the side is most superior (PickAssault), and storm the place from there.
+//  tank can (a battery every other time, when it is not too near), artillery further.
+//  Assaulters march to the assault point where the side is most superior (PickAssault; none when outnumbered two to one everywhere), and storm the place from there.
 void Reinforce(World w, StrategyMap s, int f, int nth)
 {
     HexMap m = w.M;
@@ -29,15 +29,16 @@ void Reinforce(World w, StrategyMap s, int f, int nth)
         if (best is null) return false;
         StratNode target = s.Nodes[best.Target];
         int reach = Hdist(m, best.Tile, target.Tile);
-        UnitType type = reach <= Tc(w, UnitType.Inf).Range + w.C.HeightRangeBonus ? UnitType.Inf : reach <= Tc(w, UnitType.Tank).Range + w.C.HeightRangeBonus ? UnitType.Tank : UnitType.Art;
+        bool guns = reach >= Tc(w, UnitType.Art).MinRange + 8 && nth % 2 == 0; // in tank range, every other time a battery all the same
+        UnitType type = reach <= Tc(w, UnitType.Inf).Range + w.C.HeightRangeBonus ? UnitType.Inf : reach <= Tc(w, UnitType.Tank).Range + w.C.HeightRangeBonus && !guns ? UnitType.Tank : UnitType.Art;
         if (!AddBattalion(w, s, type, f, from, best, best.Tile, $"barrage point on the {target.Kind} at {Tn(w, target.Tile)}", target.Tile)) return false;
-        LogEvent(w, $"{SideName(f)} {type} battalion from {Tn(w, from)} to the barrage point at {Tn(w, best.Tile)}");
+        LogEvent(w, $"{SideName(f)} {type} platoon from {Tn(w, from)} to the barrage point at {Tn(w, best.Tile)}");
         return true;
     }
     bool Assault()
     {
         (StratNode point, float odds) = PickAssault(w, s, f, from, -1);
-        if (point is null) return false;
+        if (point is null || odds < 0.5f) return false;
         StratNode target = s.Nodes[point.Target];
         if (!AddBattalion(w, s, UnitType.Inf, f, from, point, point.Tile, $"to storm the {target.Kind} at {Tn(w, target.Tile)}, {Odds(odds)} to 1", -1, true)) return false;
         LogEvent(w, $"{SideName(f)} assaulters from {Tn(w, from)} to storm the {target.Kind} at {Tn(w, target.Tile)} ({Odds(odds)} to 1)");

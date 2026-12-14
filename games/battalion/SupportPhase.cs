@@ -6,7 +6,7 @@ void SupportPhase(World w)
     for (int i = 0; i < w.U.Length; i++)
     {
         ref UnitState u = ref w.U[i];
-        if (!u.Alive || u.Type is not (UnitType.Inf or UnitType.Tank) || u.Lead < 0 || u.Lead == u.Id || !HasUnit(w, u.Lead)) continue;
+        if (!u.Alive || u.Type is not (UnitType.Inf or UnitType.Tank) || u.Lead < 0 || u.Lead == u.Id || !HasUnit(w, u.Lead) || u.Ride >= 0) continue;
         if (u.P.Node is not ("post" or "approach")) continue;
         UnitState l = Un(w, u.Lead);
         if (l.P.Dest >= 0 && l.Tile != l.P.Dest)

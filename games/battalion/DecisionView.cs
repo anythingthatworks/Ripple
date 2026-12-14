@@ -143,13 +143,13 @@
         {
             px = 8 + f * mapW / 2;
             py = top;
-            Line($"{sideName[f]}: {leads.Count(l => l.Side == f)} battalions", sideColor[f], 10, true);
+            Line($"{sideName[f]}: {leads.Count(l => l.Side == f)} platoons", sideColor[f], 10, true);
             foreach (UnitState l in leads.Where(l => l.Side == f))
             {
                 int squads = units.Count(u => u.Lead == l.Id && u.Type != UnitType.Log);
                 float str = units.Where(u => u.Lead == l.Id && u.Type != UnitType.Log).Average(u => u.Strength);
                 string goal = l.GoalId >= 0 && l.GoalId < m.Objs.Length ? $"{l.GoalMode} {m.Objs[l.GoalId].Kind} #{l.GoalId}" : "no goal";
-                Line($"#{l.Id} {l.Type} battalion, {squads} squads at {F(str)}%  at {Tn(wd, l.Tile)}  goal: {goal}", "#e6e8ec", 9, true);
+                Line($"#{l.Id} {l.Type} platoon, {squads} squads at {F(str)}%  at {Tn(wd, l.Tile)}  goal: {goal}", "#e6e8ec", 9, true);
                 Line($"trigger: {Esc(l.TrigName)}  →  node {Esc(l.P.Node)}: {Esc(l.P.Kind)} to {Tn(wd, l.P.Dest)} ({Esc(l.P.Why)})", KindColor(l.P.Kind), 8.5f);
                 foreach (string s in Wrap(l.Chain, 120)) Line($"   {Esc(s)}", "#9aa1ab", 7.5f);
                 foreach (GoalScore g in scores[l.Id].OrderByDescending(g => g.Score).Take(2))

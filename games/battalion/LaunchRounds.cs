@@ -1,7 +1,8 @@
-// The fire phase's shots become rounds waiting to go off: a burst (TypeCfg.Burst rounds) per living body of the firing platoon, the
-// first at random within a second or so, so a platoon fires raggedly, not as one. The rounds of a body share its part of the volley's damage.
-// An infantry squad's rocket man (BodyAt.Rocket) fires one rocket at armour instead, worth half the volley. A tank fires one shell, and at
-// soft targets a burst from its machine gun with it, worth as much as the shell.
+// The fire phase's shots become rounds waiting to go off, raggedly, at the pace real weapons fire aimed.
+//  An infantry squad's shot is four seconds of fire: its machine gunner (the first of its men left) fires a burst of 8, and every rifleman three aimed rounds
+//  (45 a minute) when they fire heavily, else a third of them in turn (15 a minute each). Pinned men mostly keep their heads down.
+//  A rocket comes from the man with the launcher (BodyAt.Rocket). A tank fires its main gun when the shot is heavy, and at soft targets ten rounds
+//  of its machine gun. A battery's fire mission is TypeCfg.Burst shells a gun, a quarter of a minute apart.
 ImmutableArray<Round> LaunchRounds(World w, ImmutableArray<Hitbox> boxes, long seq)
 {
     ImmutableArray<Round>.Builder rounds = ImmutableArray.CreateBuilder<Round>();
@@ -9,32 +10,29 @@ ImmutableArray<Round> LaunchRounds(World w, ImmutableArray<Hitbox> boxes, long s
     {
         if (!HasUnit(w, s.From)) continue;
         FiredBy shooter = new FiredBy(w.U[w.Ix[s.From]]);
-        UnitType type = shooter.Unit.Type;
-        TypeCfg tc = Tc(w, type);
-        System.Collections.Generic.List<Hitbox> guns = boxes.Where(h => h.Unit == s.From && h.Body >= 0).ToList();
-        bool armour = HasUnit(w, s.To) && Tc(w, Un(w, s.To).Type).Hard;
-        int rocketBody = type == UnitType.Inf && armour && guns.FirstOrDefault(h => h.Rocket) is { } launcher ? launcher.Body : -1;
+        UnitState u = shooter.Unit;
+        TypeCfg tc = Tc(w, u.Type);
+        System.Collections.Generic.List<Hitbox> guns = boxes.Where(h => h.Unit == s.From && h.Body >= 0).OrderBy(h => h.Body).ToList();
         float reach = (tc.Range + w.C.HeightRangeBonus) * w.C.HexMeters;
-        // how late a body starts, and the time between its rounds (seconds)
-        (float late, float apart) = type switch { UnitType.Art => (1.5f, 1.2f), UnitType.Tank => (0.8f, 0.14f), _ => (0.9f, 0.13f) };
-        void Fire(Hitbox h, string kind, float share, int count, float after)
+        void Fire(Hitbox h, string kind, int count, float after, float late, float apart)
         {
             float start = after + Hash01(seq + 1, 9) * late;
             for (int i = 0; i < count; i++)
-                rounds.Add(new Round(++seq, kind, s.Side, s.From, shooter, h.Body, s.To, s.ToTile, Vector3.Zero, Vector3.Zero,
-                    -(start + i * apart), 0, share / count, s.Assault, s.Unseen, s.Hidden, 0, reach));
+                rounds.Add(new Round(++seq, kind, s.Side, s.From, shooter, h.Body, s.To, s.ToTile, Vector3.Zero, Vector3.Zero, -(start + i * apart), 0, s.Unseen, s.Hidden, 0, reach));
         }
-        foreach (Hitbox h in guns)
+        for (int k = 0; k < guns.Count; k++)
         {
-            float share = 1f / guns.Count;
-            if (type == UnitType.Art) Fire(h, "art", share, tc.Burst, 0);
-            else if (type == UnitType.Tank)
+            Hitbox h = guns[k];
+            if (u.Type == UnitType.Art) Fire(h, "art", tc.Burst, 0, 1.5f, 15);
+            else if (s.Kind == "rocket") { if (h.Rocket) Fire(h, "rocket", 1, 0, 1.5f, 0); }
+            else if (u.Type == UnitType.Tank)
             {
-                Fire(h, "tank", armour ? share : share / 2, 1, 0);
-                if (!armour) Fire(h, "rifle", share / 2, tc.Burst, 0.5f);
+                if (s.Heavy) Fire(h, "tank", 1, 0, 0.8f, 0);
+                if (HasUnit(w, s.To) && !Tc(w, Un(w, s.To).Type).Hard) Fire(h, "rifle", 10, 0.6f, 1, 0.09f);
             }
-            else if (h.Body == rocketBody) Fire(h, "rocket", guns.Count == 1 ? 1 : 0.5f, 1, 0);
-            else Fire(h, "rifle", rocketBody < 0 ? share : 0.5f / (guns.Count - 1), tc.Burst, 0);
+            else if (u.Supp > 0.5f && Hash01(seq + h.Body, 11) < u.Supp - 0.2f) continue;
+            else if (k == 0 && guns.Count > 1) Fire(h, "rifle", 8, 0, 1.5f, 0.08f);
+            else if (s.Heavy || (k + u.Volleys) % 3 == 0) Fire(h, "rifle", 3, 0, 2.4f, 0.45f);
         }
     }
     return rounds.ToImmutable();

@@ -18,4 +18,8 @@ record MotionState
     public bool HoldAdj { get; init; }
     public bool DryFail { get; init; }
     public bool Sidestep { get; init; }
+    // The truck unit a squad rides (-1: on foot); when the truck drives off with it (for the truck too); and until when it goes on foot whatever else (RidePhase).
+    public int Ride { get; init; } = -1;
+    public float RideT { get; init; } = -99;
+    public float WalkUntil { get; init; } = -99;
 }

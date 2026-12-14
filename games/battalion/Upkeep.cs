@@ -6,10 +6,18 @@ void Upkeep(World w, ref UnitState u, float dt)
     TypeCfg t = Tc(w, u.Type);
     u.Cool = Math.Max(0, u.Cool - dt);
     u.Supp = Math.Max(0, u.Supp - c.SuppDecay * dt);
+    if (u.P.Node == "withdraw" && Hdist(w.M, u.Tile, u.P.Dest) <= 2)
+    {
+        // it has got away: out of the battle, but not a loss
+        u.Alive = false;
+        u.Strength = 0;
+        LogEvent(w, $"{SideName(u.Side)} {UnitName(u)} is out of the battle");
+        return;
+    }
     if (u.P.Until >= 0 && w.T >= u.P.Until) PlanOver(w, ref u, "hold over", $"held {u.P.Kind} since {u.P.T:0}s");
     RecoverTick(w, ref u, dt);
     if (u.Type == UnitType.Log) { LogiTick(w, ref u, dt); return; }
-    if (t.MaxSupply > 0) { u.Supply = Math.Max(0, u.Supply - t.Upkeep * dt); SupplyDropped(w, u); }
+    if (t.MaxSupply > 0 && u.Ride < 0) { u.Supply = Math.Max(0, u.Supply - t.Upkeep * dt); SupplyDropped(w, u); }
     if (!u.Moving)
     {
         u.StillT += dt;

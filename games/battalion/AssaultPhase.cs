@@ -1,6 +1,6 @@
-// Battalions of assaulters, every tick. They march to their assault point (plan node "approach"), wait there for the squads
-// behind (12 s of battle at most), then storm the place (node "storm"): each squad goes for the nearest hex of it the side
-// does not hold that no other squad of the battalion is after (next to it, when an enemy stands there) until all of it is
+// Platoons of assaulters, every tick. They march to their assault point (plan node "approach"), wait there for the squads
+// behind (12 s of battle at most) and until the odds are good enough (StormOdds; even will do after StormWait), then storm the place (node "storm"), in bounds (HoldsForBound): each squad goes for the nearest hex of it the side
+// does not hold that no other squad of the platoon is after (next to it, when an enemy stands there) until all of it is
 // taken. Then, or when the place falls before they get there, they go for the next (PickAssault); with none, they stay.
 void AssaultPhase(World w, StrategyMap s)
 {
@@ -32,7 +32,11 @@ void AssaultPhase(World w, StrategyMap s)
             if (l.Tile != l.P.Dest && Hdist(m, l.Tile, post.Tile) > 2) continue;
             bool gathered = squads.All(j => Hdist(m, w.U[j].Tile, l.Tile) <= 4);
             if (!gathered && l.StillT < 12) continue;
-            LogEvent(w, $"{SideName(l.Side)} assaulters {l.Call} storm the {s.Nodes[post.Target].Kind} at {Tn(w, place.Center)}");
+            // they go in only with the odds on their side: those who can fire on the place from where they are, and the other assaulters already here
+            float own = squads.Sum(j => Pow(w, w.U[j].Type) * w.U[j].Strength / 100);
+            float now = AssaultOdds(w, s, l.Side, post.Target, l.Id, own, true);
+            if (now < w.C.StormOdds && !(now >= 1 && l.StillT > w.C.StormWait)) continue;
+            LogEvent(w, $"{SideName(l.Side)} assaulters {l.Call} storm the {s.Nodes[post.Target].Kind} at {Tn(w, place.Center)} ({Odds(now)} to 1)");
         }
         // storming: a hex of the place for every squad
         System.Collections.Generic.HashSet<int> after = new System.Collections.Generic.HashSet<int>();

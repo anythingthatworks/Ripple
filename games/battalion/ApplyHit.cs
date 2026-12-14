@@ -17,7 +17,7 @@ void ApplyHit(World w, ref UnitState a, ref UnitState t, float dmg)
     t.Strength -= dmg;
     ImmutableArray<HitRec> hits = t.Hits.Insert(0, new HitRec(w.T, a.Id, a.Type, Rnd2(dmg)));
     t.Hits = hits.Length > 8 ? hits.RemoveAt(8) : hits;
-    if (t.Strength <= 0)
+    if (t.Strength < 0.05f)
     {
         a.Kills++;
         Kill(w, ref t, a.Id);

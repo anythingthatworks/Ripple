@@ -22,7 +22,7 @@ void SquadsPhase(World w)
         for (int i = 0; i < w.U.Length; i++)
             if (w.U[i].Alive && w.U[i].Type == UnitType.Log && w.U[i].Owner == lead) { w.U[i].Owner = nid; w.U[ni].Truck = w.U[i].Id; }
         Trigger(w, ref w.U[ni], "orders released", $"took over from lead squad #{lead}");
-        LogEvent(w, $"{SideName(w.U[ni].Side)} {UnitName(w.U[ni])} leads its battalion now");
+        LogEvent(w, $"{SideName(w.U[ni].Side)} {UnitName(w.U[ni])} leads its platoon now");
     }
     for (int i = 0; i < w.U.Length; i++)
     {

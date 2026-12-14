@@ -39,6 +39,7 @@ function nodeLabel(v, perEntity) {
   if (typeof v === 'boolean') return String(v);
   if (typeof v === 'string') return v.length > 16 ? `"${v.slice(0, 14)}…"` : `"${v}"`;
   if (Array.isArray(v)) return v.length === 0 ? 'empty' : `${v.length} item${v.length === 1 ? '' : 's'}`;
+  if (isRecord(v) && Array.isArray(v.items) && typeof v.count === 'number' && Object.keys(v).length === 2) return `${v.count} items`; // a long list, cut short (LiveSession)
   if (isVector(v)) return formatValue(v, 18);
   const keys = Object.keys(v);
   return keys.length ? `{${keys.length} fields}` : '{}';

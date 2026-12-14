@@ -26,5 +26,5 @@ int[] PathFor(World w, UnitState u, int dest, bool stopAdj, bool safeOpt, int st
     Func<int, bool> goal = stopAdj
         ? t => Hdist(w.M, t, dest) <= 1 && (u.Type == UnitType.Log || t == u.Tile || ParkedFriend(w, u, t) == 0) && !StepBlocked(w, u, t) && !(Wet(w, t) && !Wet(w, dest))
         : t => t == dest;
-    return AStar(w.M, start, goal, dest, Cost, c.RoadMult * c.CostFlat / sp, 30000);
+    return AStar(w.M, start, goal, dest, Cost, Tc(w, u.Type).Road * c.CostFlat / sp, 30000);
 }

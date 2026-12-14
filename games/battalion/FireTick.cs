@@ -1,5 +1,6 @@
 // Phase 6: trucks overrun, player hits and the rounds that hit land, every AI unit fires (its rounds take off: Launched,
-// and go off one by one over the next seconds: Clock). The destroyed are removed (players and the vehicle are only downed).
+// and go off one by one over the next seconds: Clock). The destroyed are removed (players and the vehicle are only downed); the dead and
+// the wrecks stay where they fell (Fallen).
 void FireTick(Rising FireNow)
 {
     if (Winner >= 0 || Map.N == 0 || Sides.Length < 2 || AiPaused) return;
@@ -24,19 +25,37 @@ void FireTick(Rising FireNow)
         }
         return CanHit(Map, w.C.HexMeters, obs, from, targets);
     }
-    System.Collections.Generic.SortedDictionary<int, float> lost = new System.Collections.Generic.SortedDictionary<int, float>();
-    foreach ((int body, float hp) in FirePhase(w, Shots, ShotsDone, Impacts, ImpactsDone, Clear)) lost[body] = (lost.TryGetValue(body, out float hadB) ? hadB : 0) + hp;
-    foreach (PlayerShot s in Shots)
+    System.Collections.Generic.Dictionary<int, float> hp = new System.Collections.Generic.Dictionary<int, float>();
+    System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<(int Unit, int Body)>> riders = new System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<(int Unit, int Body)>>();
+    foreach ((Entity b, BodyInfo info) in Body)
     {
-        if (s.Seq <= ShotsDone || s.Body < 0) continue;
-        Entity target = new Entity(s.Target);
-        if (Unit.Has(target) && !(w.C.Types[(int)Unit[target]].Hard && !s.Cannon)) lost[s.Body] = (lost.TryGetValue(s.Body, out float hadS) ? hadS : 0) + s.Damage;
+        hp[b.Id] = info.Hp;
+        if (!HasUnit(w, info.Platoon) || Un(w, info.Platoon).Ride < 0) continue;
+        int truck = Un(w, info.Platoon).Ride;
+        if (!riders.TryGetValue(truck, out System.Collections.Generic.List<(int Unit, int Body)> aboard)) riders[truck] = aboard = new System.Collections.Generic.List<(int Unit, int Body)>();
+        aboard.Add((info.Platoon, b.Id));
     }
-    foreach ((int id, float hp) in lost)
+    FirePhase(w, new FireField(Hitboxes, hp, obs, riders), Shots, ShotsDone, Impacts, ImpactsDone, Clear);
+    System.Collections.Generic.Dictionary<int, int> living = new System.Collections.Generic.Dictionary<int, int>();
+    foreach ((Entity b, BodyInfo info) in Body)
     {
-        Entity b = new Entity(id);
-        if (Body.Has(b)) Body[b] = Body[b] with { Hp = Body[b].Hp - hp };
+        bool gone = info.Platoon < w.Ix.Length && w.Ix[info.Platoon] >= 0 && !HasUnit(w, info.Platoon); // its unit is destroyed (a truck overrun, the last man hit)
+        if (hp[b.Id] > 0 && !gone)
+        {
+            living[info.Platoon] = (living.TryGetValue(info.Platoon, out int n) ? n : 0) + 1;
+            if (hp[b.Id] != info.Hp) Body[b] = info with { Hp = hp[b.Id] };
+            continue;
+        }
+        Body.Remove(b);
+        if (Covering.Has(b)) Covering.Remove(b);
+        if (!Placed.Has(b)) continue;
+        BodyAt at = Placed[b];
+        Fallen[b] = new FallenAt(at.To.X, at.To.Z, at.Yaw, at.Turret, at.Kind, at.Side, at.Rocket, w.T);
+        Placed.Remove(b);
     }
+    for (int i = 0; i < w.U.Length; i++)
+        if (w.U[i].Alive && !IsPlayerT(w.U[i].Type) && living.TryGetValue(w.U[i].Id, out int men)) w.U[i].Fit = 100f * men / w.C.Types[(int)w.U[i].Type].Bodies;
+    foreach ((Entity b, FallenAt f) in Fallen) if (w.T - f.T > w.C.FallenSeconds) Destroy(b);
     if (Shots.Length > 0) ShotsDone = Shots.Max(s => s.Seq);
     if (Impacts.Length > 0 && Impacts.Max(i => i.Seq) != ImpactsDone) ImpactsDone = Impacts.Max(i => i.Seq);
     bool burnt = Keep(Forest, w.Forest) != Forest; // a forest is gone: everyone looks again (UpdateVision)
@@ -47,7 +66,6 @@ void FireTick(Rising FireNow)
         if (!u.Alive && !IsPlayerT(u.Type))
         {
             Destroy(e);
-            foreach ((Entity b, BodyInfo info) in Body) if (info.Platoon == u.Id) Destroy(b);
             continue;
         }
         Strength[e] = u.Strength;

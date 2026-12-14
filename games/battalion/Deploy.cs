@@ -8,5 +8,5 @@ void Deploy(World w, StrategyMap s, int f)
         if (p.Owner != f || p.Kind is not ("town" or "factory" or "oil")) continue;
         if (AddBattalion(w, s, UnitType.Inf, f, p.Tile, p, p.Tile, $"holding the {p.Kind}", -1)) count++;
     }
-    LogEvent(w, $"{SideName(f)} opens with {count} infantry battalions");
+    LogEvent(w, $"{SideName(f)} opens with {count} infantry platoons");
 }

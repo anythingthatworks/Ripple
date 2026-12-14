@@ -12,7 +12,7 @@ float MoveCost(World w, UnitType type, int a, int b)
     if (up > 0) cost += up * c.CostPerUphill;
     if (veh && ScarStage(w, b) >= 2) cost *= c.CraterVehCost;
     if (w.M.Feat[b] == Feature.City) cost *= c.CostCity;
-    if (RoadE(w.M, a, b)) cost *= c.RoadMult;
+    if (RoadE(w.M, a, b)) cost *= Tc(w, type).Road;
     else if (type == UnitType.Log) cost *= c.LogOffroadMult;
     return cost;
 }

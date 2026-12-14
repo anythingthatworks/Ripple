@@ -4,7 +4,9 @@ record TypeCfg
     public float Speed { get; init; }
     public float Range { get; init; }
     public float FireCooldown { get; init; }
-    public int Burst { get; init; } = 1; // rounds a body fires each time (LaunchRounds)
+    public float Road { get; init; } = 1; // what a road leaves of the effort of a step: a truck does 70 km/h on one, a man on foot hardly goes faster
+    public int Burst { get; init; } = 1; // a gun's shells in a fire mission (LaunchRounds)
+    public int Rounds { get; init; } // what the unit carries with full supply (shown to players): rifle and machine gun rounds, or shells
     public float SoftAttack { get; init; }
     public float HardAttack { get; init; }
     public bool Hard { get; init; }

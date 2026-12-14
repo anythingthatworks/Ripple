@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 
 namespace Battalion;
@@ -20,6 +21,10 @@ public partial class UnitsView : Node3D
         public int Side, Platoon, Stance;
         public bool Rocket;
         public float TurretFrom, TurretTo, GunFrom, GunTo;
+        public int Ride = -1, Seat;
+        /// <summary>How a vehicle is drawn this frame (its riders sit in it); when a wreck was first seen, and its smoke last rose.</summary>
+        public Transform3D Hull;
+        public float FellAt, SmokedAt;
     }
 
     /// <summary>The models drawn: soldiers by stance (standing, crouching, prone), with a rifle or the rocket launcher; tanks and SPGs in hull, turret and barrel; trucks.</summary>
@@ -33,6 +38,8 @@ public partial class UnitsView : Node3D
     /// <summary>The players' dropship (players aboard are drawn in its frame).</summary>
     public CraftController Craft;
     private Terrain _terrain;
+    private Sounds _sounds;
+    private Smoke _smoke;
     private NetClient _net;
     private int _seenTables = -1, _seenPlaced = -1;
     private float _clock;
@@ -72,6 +79,8 @@ public partial class UnitsView : Node3D
     {
         _terrain = terrain;
         _net = net;
+        AddChild(_sounds = new Sounds());
+        AddChild(_smoke = new Smoke());
         foreach (string k in Kinds)
         {
             _alive[k] = AddMulti(MeshFor(k), false);
@@ -155,9 +164,18 @@ public partial class UnitsView : Node3D
                 Terrain.AddBox(st, new Vector3(0, 0, -3.4f), new Vector3(0.28f, 0.28f, 5f));
                 Terrain.AddBox(st, new Vector3(0, 0, -5.8f), new Vector3(0.45f, 0.4f, 0.6f));
                 break;
-            default: // supply truck
-                Terrain.AddBox(st, new Vector3(0, 1.4f, -2.2f), new Vector3(2.3f, 2.0f, 1.8f));
-                Terrain.AddBox(st, new Vector3(0, 1.2f, 1.0f), new Vector3(2.4f, 1.6f, 4.4f));
+            default: // supply truck: a cab, and an open bed with low sides, benches and some crates behind the cab
+                Terrain.AddBox(st, new Vector3(0, 1.5f, -2.3f), new Vector3(2.3f, 1.9f, 1.7f));
+                Terrain.AddBox(st, new Vector3(0, 1.0f, 1.0f), new Vector3(2.5f, 0.12f, 4.5f));
+                foreach (float side in new[] { -1.2f, 1.2f }) Terrain.AddBox(st, new Vector3(side, 1.35f, 1.0f), new Vector3(0.08f, 0.6f, 4.5f));
+                Terrain.AddBox(st, new Vector3(0, 1.35f, -1.2f), new Vector3(2.4f, 0.7f, 0.1f));
+                st.SetColor(new Color(0.6f, 0.5f, 0.35f));
+                Terrain.AddBox(st, new Vector3(0, 1.3f, 0.4f), new Vector3(0.6f, 0.45f, 2.2f));
+                st.SetColor(new Color(0.15f, 0.15f, 0.15f));
+                Terrain.AddBox(st, new Vector3(0, 0.75f, 0.2f), new Vector3(1.0f, 0.3f, 6.0f));
+                foreach (float side in new[] { -1.05f, 1.05f })
+                    foreach (float axle in new[] { -2.3f, 1.2f, 2.5f }) Terrain.AddBox(st, new Vector3(side, 0.5f, axle), new Vector3(0.35f, 1.0f, 1.0f));
+                st.SetColor(Colors.White);
                 break;
         }
         st.GenerateNormals();
@@ -312,9 +330,16 @@ public partial class UnitsView : Node3D
                     tr.From = new Vector3(b.FromX, 0, b.FromZ); tr.YawFrom = b.FromYaw;
                 }
                 tr.To = new Vector3(b.X, 0, b.Z); tr.YawTo = b.Yaw;
-                tr.Alive = b.Alive; tr.Kind = b.Kind; tr.Side = b.Side; tr.Platoon = b.Platoon; tr.Stance = b.Stance; tr.Rocket = b.Rocket; tr.TurretTo = b.Turret; tr.GunTo = b.Gun;
+                tr.Alive = b.Alive; tr.Kind = b.Kind; tr.Side = b.Side; tr.Platoon = b.Platoon; tr.Stance = b.Stance; tr.Rocket = b.Rocket; tr.TurretTo = b.Turret; tr.GunTo = b.Gun; tr.Ride = b.Ride; tr.Seat = b.Seat;
             }
-            foreach (int id in new List<int>(_tracks.Keys)) if (!_net.Bodies.ContainsKey(id)) _tracks.Remove(id);
+            foreach (BodyView b in _net.Fallen.Values)
+            {
+                if (!_tracks.TryGetValue(b.Id, out Track tr)) _tracks[b.Id] = tr = new Track { GunTo = b.Gun, FellAt = _clock - ((float)_net.SimTime - b.FellT) }; // (it fell before we came)
+                else if (tr.Alive) tr.FellAt = _clock;
+                tr.Alive = false; tr.Kind = b.Kind; tr.Side = b.Side; tr.Rocket = b.Rocket; tr.Ride = -1; tr.Stance = 2;
+                tr.PrevFrom = tr.From = tr.To = new Vector3(b.X, 0, b.Z); tr.PrevYaw = tr.YawFrom = tr.YawTo = b.Yaw; tr.TurretFrom = tr.TurretTo = b.Turret; tr.GunFrom = tr.GunTo;
+            }
+            foreach (int id in new List<int>(_tracks.Keys)) if (!_net.Bodies.ContainsKey(id) && !_net.Fallen.ContainsKey(id)) _tracks.Remove(id);
         }
         // how far into its slide each body is: live, by the server frame drawn (a negative slide: still on the last tick's);
         // otherwise (phase + 1) / 10, from 0 right after a tick
@@ -332,14 +357,14 @@ public partial class UnitsView : Node3D
         Dictionary<string, int> count = new Dictionary<string, int>();
         Dictionary<string, int> countDead = new Dictionary<string, int>();
         foreach (string k in Kinds) { count[k] = 0; countDead[k] = 0; }
-        foreach (Track tr in _tracks.Values)
+        foreach (Track tr in _tracks.Values.OrderBy(t => t.Ride >= 0)) // trucks before their riders
         {
             Vector3 p = prevSlide < 1 ? tr.PrevFrom.Lerp(tr.From, prevSlide) : tr.From.Lerp(tr.To, slide);
             tr.Yaw = prevSlide < 1 ? Mathf.LerpAngle(tr.PrevYaw, tr.YawFrom, prevSlide) : Mathf.LerpAngle(tr.YawFrom, tr.YawTo, slide);
             p.Y = _terrain.HeightAt(p.X, p.Z);
             tr.Now = p;
             if (!_alive.ContainsKey(tr.Kind)) continue;
-            Color col = tr.Alive ? SideColor(tr.Side) : new Color(0.18f, 0.17f, 0.16f);
+            Color col = tr.Alive ? SideColor(tr.Side) : tr.Kind == "Inf" ? SideColor(tr.Side).Darkened(0.62f) : new Color(0.1f, 0.09f, 0.085f); // wrecks are burnt out
             void Draw(string model, Transform3D at, Color? own = null)
             {
                 MultiMesh mm = (tr.Alive ? _alive : _dead)[model];
@@ -347,6 +372,18 @@ public partial class UnitsView : Node3D
                 if (i >= mm.InstanceCount) return;
                 mm.SetInstanceTransform(i, at);
                 mm.SetInstanceColor(i, tr.Alive && own is { } o ? o : col);
+            }
+            if (tr.Ride >= 0 && _tracks.TryGetValue(tr.Ride, out Track truck) && truck.Alive)
+            {
+                // on the benches along both sides of the bed, facing in
+                bool left = (tr.Seat & 1) == 0;
+                int along = tr.Seat / 2;
+                Vector3 seat = new Vector3(left ? -0.72f : 0.72f, 0.95f, along < 9 ? -0.75f + along * 0.45f : -0.5f + (along - 9) * 0.45f);
+                Transform3D sits = truck.Hull * new Transform3D(new Basis(Vector3.Up, left ? -Mathf.Pi / 2 : Mathf.Pi / 2), seat);
+                tr.Now = sits.Origin;
+                Draw(tr.Rocket ? "Rocket1" : "Inf1", sits);
+                if (tr.Rocket) Draw("Tube1", sits, new Color(1f, 0.82f, 0.2f));
+                continue;
             }
             if (tr.Kind == "Inf")
             {
@@ -358,7 +395,13 @@ public partial class UnitsView : Node3D
                 continue;
             }
             Transform3D hull = new Transform3D(OnGround(p, tr.Yaw), p);
+            tr.Hull = hull;
             Draw(tr.Kind, hull);
+            if (!tr.Alive && _clock - tr.FellAt < 240 && _clock - tr.SmokedAt > 0.35f)
+            {
+                tr.SmokedAt = _clock;
+                _smoke.Puff(p + new Vector3(0, 2.2f, 0), new Vector3(1.2f, 3.2f, 0.5f), 1.1f, 6, 9, new Color(0.07f, 0.07f, 0.07f, 0.75f));
+            }
             if (tr.Kind is not ("Tank" or "Art")) continue;
             // the turret turns on the hull, and the barrel rises and falls in the turret
             float t = prevSlide < 1 ? 0 : Math.Min(slide, 1);
@@ -492,7 +535,7 @@ public partial class UnitsView : Node3D
     private void CollectBoxes()
     {
         _boxes.Clear();
-        foreach ((int id, Track tr) in _tracks) if (tr.Alive) _boxes.Add((id, tr.Side, tr.Kind, tr.Now, tr.Yaw, tr.Stance));
+        foreach ((int id, Track tr) in _tracks) if (tr.Alive && tr.Ride < 0) _boxes.Add((id, tr.Side, tr.Kind, tr.Now, tr.Yaw, tr.Stance));
         foreach (PlayerView p in _net.Players.Values)
             if (p.Client != _net.MyId && p.Seat == 0 && !p.Down) _boxes.Add((-1, 0, "Player", new Vector3(p.X, p.Y, p.Z), 0, 0));
         if (LocalPlayer is { } me) _boxes.Add((-1, 0, "Player", me, 0, 0));
@@ -619,7 +662,7 @@ public partial class UnitsView : Node3D
         Vector3 b = o + dir * maxDist;
         foreach ((int id, Track tr) in _tracks)
         {
-            if (!tr.Alive || tr.Side == mySide) continue;
+            if (!tr.Alive || tr.Ride >= 0 || tr.Side == mySide) continue;
             float t = SegHit(tr.Kind, tr.Now, tr.Yaw, o, b, tr.Stance);
             if (t >= 0 && t < bt) { bt = t; best = id; }
         }
@@ -647,11 +690,14 @@ public partial class UnitsView : Node3D
     private void UpdateFx()
     {
         float dt = _serverStep; // server time: stands still while it is paused, moves by a frame per step
+        Vector3 eyeAt = GetViewport().GetCamera3D()?.GlobalPosition ?? Vector3.Zero;
         foreach (FxView fx in _net.NewFx)
         {
             // it went off fx.Lead before the newest round of its message: it has flown that far already
             float lead = Math.Clamp(fx.Lead, 0, 1);
             _shells.Add(new Shell { P = fx.P + fx.V * lead + Gravity * (0.5f * lead * lead), V = fx.V + Gravity * lead, Age = lead, Kind = fx.Kind, Side = fx.Side });
+            _sounds.Play(fx.Kind switch { "rifle" => "rifle", "rocket" => "pop", _ => "cannon" }, fx.P);
+            if (fx.Kind is "tank" or "art" or "rocket") _smoke.Puff(fx.P + fx.V.Normalized() * 2, fx.V.Normalized() * 5 + Vector3.Up, 0.8f, 3.5f, 2.2f, new Color(0.75f, 0.73f, 0.7f, 0.5f));
             if (fx.Kind != "art") LastLaunch = (fx.P, fx.P + fx.V * 0.4f);
         }
         _net.NewFx.Clear();
@@ -692,6 +738,7 @@ public partial class UnitsView : Node3D
             {
                 if (s.Kind == "art") SpawnBlast(end, 0, 14);
                 else if (s.Kind is "tank" or "rocket") SpawnBlast(end, 0, 4);
+                else if (eyeAt.DistanceTo(end) < 500) _smoke.Puff(end, Vector3.Up * 1.5f, 0.15f, 0.7f, 0.7f, new Color(0.55f, 0.47f, 0.36f, 0.6f)); // it kicks up the dirt
                 _shells.RemoveAt(i);
                 continue;
             }
@@ -748,10 +795,10 @@ public partial class UnitsView : Node3D
             float age = _clock - t0;
             if (age < 0) { m.Visible = false; continue; }
             m.Visible = true;
-            if (age > 1.2f) { m.QueueFree(); _blasts.RemoveAt(i); continue; }
-            float sc = 1 + age * 6;
+            if (age > 0.22f) { m.QueueFree(); _blasts.RemoveAt(i); continue; }
+            float sc = 1 + age * 9;
             m.Scale = new Vector3(sc, sc, sc);
-            ((StandardMaterial3D)m.MaterialOverride).AlbedoColor = new Color(1, 0.6f, 0.2f, Math.Clamp(1 - age / 1.2f, 0, 1) * 0.8f);
+            ((StandardMaterial3D)m.MaterialOverride).AlbedoColor = new Color(1, 0.85f, 0.5f, Math.Clamp(1 - age / 0.22f, 0, 1) * 0.9f);
         }
     }
 
@@ -775,9 +822,11 @@ public partial class UnitsView : Node3D
 
     private static readonly (int, int)[] Edges = [(0, 1), (2, 3), (4, 5), (6, 7), (0, 2), (1, 3), (4, 6), (5, 7), (0, 4), (1, 5), (2, 6), (3, 7)];
 
-    /// <summary>A flash and fireball at p, delay seconds from now.</summary>
+    /// <summary>A burst at p, delay seconds from now: a short flash, then earth thrown up (a shell, radius 14) or a puff of smoke (4), and dust that hangs.</summary>
     public void SpawnBlast(Vector3 p, float delay, float radius)
     {
+        _sounds.Play(radius > 8 ? "blast" : "pop", p);
+        _smoke.Burst(p, radius);
         MeshInstance3D m = new MeshInstance3D
         {
             Mesh = new SphereMesh { Radius = radius / 4, Height = radius / 2 },

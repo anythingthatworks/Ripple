@@ -24,6 +24,8 @@ public partial class RippleSpectator : Node3D
     public Func<Vector3, Vector3, (int Entity, Vector3 At)?> Pick;
     /// <summary>Where a picked entity stands now (its feet), or null when it is gone.</summary>
     public Func<int, Vector3?> Locate;
+    /// <summary>What the game says about a picked entity, under its id (empty: nothing).</summary>
+    public Func<int, string> Describe;
     /// <summary>The server's clock: the frame on screen, whether time runs, and the time scale.</summary>
     public Func<(long Frame, bool Running, float Speed)> Clock;
 
@@ -155,13 +157,13 @@ public partial class RippleSpectator : Node3D
             _ring.GlobalPosition = p + Vector3.Up * 0.3f;
             _ring.Scale = new Vector3(k, 1, k) * (1 + 0.25f * Mathf.Max(0, 1 - (float)(_now - _noteAt) * 3));
             _tag.GlobalPosition = p + Vector3.Up * (3.5f * k);
-            _tag.Text = at is null ? $"#{Selected} (gone)" : $"#{Selected}";
+            _tag.Text = at is null ? $"#{Selected} (gone)" : $"#{Selected}" + (Describe?.Invoke(Selected) is { Length: > 0 } about ? $"\n{about}" : "");
         }
 
         (long Frame, bool Running, float Speed)? clock = Clock?.Invoke();
         string time = clock is { } c ? $"frame {c.Frame}   {(c.Running ? $"{c.Speed:0.##}×" : "paused")}" : "";
         _hud.Text = $"DEBUG CAMERA   {time}   {(Selected >= 0 ? $"selected #{Selected}" : "")}" + (_now - _noteAt < 3 ? $"   {_note}" : "") +
-            "\nWASD fly  E/Q up/down  Shift fast  right mouse look  left click select  Space pause  ← → step  [ ] speed";
+            "\nWASD fly  E/Q up/down  Shift fast  right mouse look  left click select  F4 to the fight  Space pause  ← → step  [ ] speed";
     }
 
     /// <summary>Picks what is under a point of the screen, as a left click does.</summary>

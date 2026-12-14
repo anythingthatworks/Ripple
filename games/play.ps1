@@ -14,7 +14,7 @@ $host_ = "127.0.0.1"
 
 if ($Join -eq "") {
     Get-Process ripple -ErrorAction SilentlyContinue | Stop-Process -Force
-    Start-Process -FilePath "dotnet" -ArgumentList "run --project `"$root\src\Ripple.Cli`" -- run `"$root\games\battalion`" --serve 7777 --tick-rate 20 --editor --port 5050" -WorkingDirectory $root
+    Start-Process -FilePath "dotnet" -ArgumentList "run -c Release --project `"$root\src\Ripple.Cli`" -- run `"$root\games\battalion`" --serve 7777 --tick-rate 20 --editor --port 5050" -WorkingDirectory $root
     Write-Host "Server starting: game on udp 7777, editor on http://localhost:5050"
     # dotnet run may rebuild first: wait for the editor port (the game socket opens with it), up to 2 minutes.
     $deadline = (Get-Date).AddMinutes(2)

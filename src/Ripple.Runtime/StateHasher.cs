@@ -9,67 +9,91 @@ namespace Ripple.Runtime;
 
 /// <summary>
 /// Per-variable hashes of the state at the end of a frame, plus their combination (HISTORY_SPEC H2). Built-ins other than
-/// <c>Entities</c> are left out: they come from the tape (Keys) or the frame number (Time, FrameCount).
+/// <c>Entities</c> are left out: they come from the tape (Keys) or the frame number (Time, FrameCount). Nothing is hashed
+/// until it is asked for: live frames, whose hashes are only needed when they are replayed, cost a few references. Frames
+/// share the part of a variable that did not change between them, so it is hashed once, and comparing two frames only hashes what
+/// may differ.
 /// </summary>
-public sealed record FrameHash(ImmutableSortedDictionary<string, ulong> Variables, ulong Combined)
+public sealed class FrameHash
 {
+    private readonly ImmutableSortedDictionary<string, HashPart> _parts;
+    private readonly Lazy<ImmutableSortedDictionary<string, ulong>> _variables;
+    private readonly Lazy<ulong> _combined;
+
+    internal FrameHash(ImmutableSortedDictionary<string, HashPart> parts)
+    {
+        _parts = parts;
+        _variables = new(() => _parts.ToImmutableSortedDictionary(p => p.Key, p => p.Value.Hash, StringComparer.Ordinal));
+        _combined = new(() => StateHasher.Combine(Variables));
+    }
+
+    internal ImmutableSortedDictionary<string, HashPart> Parts => _parts;
+
+    public ImmutableSortedDictionary<string, ulong> Variables => _variables.Value;
+
+    public ulong Combined => _combined.Value;
+
     /// <summary>Variables present on both sides whose hashes differ, in name order.</summary>
     public IReadOnlyList<string> DifferencesFrom(FrameHash other) =>
-        Variables.Where(v => other.Variables.TryGetValue(v.Key, out ulong h) && h != v.Value).Select(v => v.Key).ToList();
+        _parts.Where(v => other._parts.TryGetValue(v.Key, out HashPart? o) && !ReferenceEquals(o, v.Value) && o.Hash != v.Value.Hash).Select(v => v.Key).ToList();
 
     /// <summary>Variables present on only one side, in name order.</summary>
     public IReadOnlyList<string> OnlyOneSide(FrameHash other) =>
-        Variables.Keys.Except(other.Variables.Keys).Concat(other.Variables.Keys.Except(Variables.Keys)).Order(StringComparer.Ordinal).ToList();
+        _parts.Keys.Except(other._parts.Keys).Concat(other._parts.Keys.Except(_parts.Keys)).Order(StringComparer.Ordinal).ToList();
+
+    /// <summary>Whether both frames ended in the same state.</summary>
+    public bool Same(FrameHash other) => _parts.Count == other._parts.Count && OnlyOneSide(other).Count == 0 && DifferencesFrom(other).Count == 0;
 }
 
-/// <summary>
-/// Hashes values by serializing them through <see cref="StateJson"/> into a 64-bit XxHash. One instance per runtime; it
-/// reuses its buffers, so hashing allocates little. Not thread-safe (the runtime calls it under its lock).
-/// </summary>
+/// <summary>One variable's immutable value at the end of a frame, and its hash once someone has asked for it (the value is let go then).</summary>
+internal sealed class HashPart(Action<Utf8JsonWriter> write)
+{
+    private Action<Utf8JsonWriter>? _write = write;
+    private ulong _hash;
+
+    public ulong Hash
+    {
+        get
+        {
+            lock (this)
+            {
+                if (_write is null) return _hash;
+                ArrayBufferWriter<byte> buffer = new ArrayBufferWriter<byte>(4096);
+                using (Utf8JsonWriter writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { SkipValidation = true })) _write(writer);
+                _hash = XxHash64.HashToUInt64(buffer.WrittenSpan);
+                _write = null;
+                return _hash;
+            }
+        }
+    }
+}
+
+/// <summary>Takes the hash of a frame's state: each value serialized through <see cref="StateJson"/> into a 64-bit XxHash, when needed.</summary>
 internal sealed class StateHasher
 {
     public const string EntitiesName = BuiltinNames.Entities;
 
-    private readonly ArrayBufferWriter<byte> _buffer = new(4096);
-    private readonly Utf8JsonWriter _writer;
+    private static HashPart Value(object? value, Type type) =>
+        new(w => JsonSerializer.Serialize(w, value, value?.GetType() ?? type, StateJson.Options));
 
-    public StateHasher() => _writer = new Utf8JsonWriter(_buffer, new JsonWriterOptions { SkipValidation = true });
-
-    private ulong Finish()
+    private static HashPart Table(ImmutableSortedDictionary<int, object?> live, Type valueType) => new(w =>
     {
-        _writer.Flush();
-        ulong hash = XxHash64.HashToUInt64(_buffer.WrittenSpan);
-        _buffer.ResetWrittenCount();
-        _writer.Reset(_buffer);
-        return hash;
-    }
-
-    public ulong Value(object? value, Type type)
-    {
-        JsonSerializer.Serialize(_writer, value, value?.GetType() ?? type, StateJson.Options);
-        return Finish();
-    }
-
-    public ulong Table(ImmutableSortedDictionary<int, object?> live, Type valueType)
-    {
-        _writer.WriteStartArray();
+        w.WriteStartArray();
         foreach ((int id, object? value) in live)
         {
-            _writer.WriteNumberValue(id);
-            JsonSerializer.Serialize(_writer, value, value?.GetType() ?? valueType, StateJson.Options);
+            w.WriteNumberValue(id);
+            JsonSerializer.Serialize(w, value, value?.GetType() ?? valueType, StateJson.Options);
         }
-        _writer.WriteEndArray();
-        return Finish();
-    }
+        w.WriteEndArray();
+    });
 
-    public ulong Entities(EntityStore entities)
+    private static HashPart Entities(EntitySnapshot entities) => new(w =>
     {
-        _writer.WriteStartArray();
-        _writer.WriteNumberValue(entities.NextId);
-        foreach (int id in entities.Live) _writer.WriteNumberValue(id);
-        _writer.WriteEndArray();
-        return Finish();
-    }
+        w.WriteStartArray();
+        w.WriteNumberValue(entities.NextId);
+        foreach (int id in entities.Live) w.WriteNumberValue(id);
+        w.WriteEndArray();
+    });
 
     public static ulong Combine(ImmutableSortedDictionary<string, ulong> variables)
     {
@@ -85,22 +109,21 @@ internal sealed class StateHasher
     }
 
     /// <summary>
-    /// The hash of the state at the end of a frame. Variables in <paramref name="changed"/> are hashed again; the rest keep
-    /// their hash from <paramref name="previous"/>.
-    /// Without a previous hash every variable is hashed.
+    /// The hash of the state at the end of a frame. Variables in <paramref name="changed"/> are taken again; the rest keep
+    /// theirs from <paramref name="previous"/>.
+    /// Without a previous hash every variable is taken.
     /// </summary>
     public FrameHash Hash(StateStore state, IReadOnlySet<string> changed, FrameHash? previous)
     {
-        ImmutableSortedDictionary<string, ulong>.Builder builder = previous is null ? ImmutableSortedDictionary.CreateBuilder<string, ulong>(StringComparer.Ordinal) : previous.Variables.ToBuilder();
+        ImmutableSortedDictionary<string, HashPart>.Builder builder = previous is null ? ImmutableSortedDictionary.CreateBuilder<string, HashPart>(StringComparer.Ordinal) : previous.Parts.ToBuilder();
         foreach ((string? name, StateStore.GlobalSlot? slot) in state.Globals)
             if (previous is null || changed.Contains(name) || !builder.ContainsKey(name)) builder[name] = Value(slot.Cell.Committed, slot.Type);
         foreach ((string? name, StateStore.TableSlot? slot) in state.Tables)
             if (previous is null || changed.Contains(name) || !builder.ContainsKey(name)) builder[name] = Table(slot.Table.Live, slot.Table.ValueType);
-        if (previous is null || changed.Contains(EntitiesName) || !builder.ContainsKey(EntitiesName)) builder[EntitiesName] = Entities(state.Entities);
+        if (previous is null || changed.Contains(EntitiesName) || !builder.ContainsKey(EntitiesName)) builder[EntitiesName] = Entities(state.Entities.Capture());
         if (previous is not null)
             foreach (string? name in builder.Keys.Where(n => n != EntitiesName && !state.Globals.ContainsKey(n) && !state.Tables.ContainsKey(n)).ToList())
                 builder.Remove(name);
-        ImmutableSortedDictionary<string, ulong> variables = builder.ToImmutable();
-        return new FrameHash(variables, Combine(variables));
+        return new FrameHash(builder.ToImmutable());
     }
 }

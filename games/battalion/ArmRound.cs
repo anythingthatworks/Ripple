@@ -1,12 +1,10 @@
 // A round goes off: from its body's muzzle (Muzzle) where it is now; a tank or SPG only once its turret points there. Rifles and tank guns aim at a body of the target they have a
-// clear shot at (trying three), leading it while it moves, with a scatter that grows with distance and suppression; with
+// clear shot at (trying three; a rifleman who sees none of them takes the nearest enemy he does see), leading it while it moves, with a scatter that grows with distance and suppression; with
 // no clear shot the round does not go off now (null; FlyRounds tries again for a while). Shells arc onto the target hex with a scatter of a fifth of a hex (a third,
 // unseen). f: how far into the tick the bodies are.
-Round? ArmRound(Round r, HexMap m, float hm, float tickDt, ObstacleGrid obs, ImmutableArray<Hitbox> boxes, float f)
+Round? ArmRound(Round r, HexMap m, float hm, float tickDt, ObstacleGrid obs, HitIndex boxes, float f)
 {
-    Hitbox gun = null;
-    foreach (Hitbox h in boxes) if (h.Body == r.ShooterBody) { gun = h; break; }
-    if (gun is null) return null;
+    if (!boxes.ByBody.TryGetValue(r.ShooterBody, out Hitbox gun)) return null;
     Vector3 muzzle = Vector3.Lerp(gun.From, gun.To, f);
     Vector3 from = Muzzle(gun, muzzle), aim;
     float time;
@@ -25,25 +23,31 @@ Round? ArmRound(Round r, HexMap m, float hm, float tickDt, ObstacleGrid obs, Imm
     {
         bool tank = r.Kind == "tank";
         bool rocket = r.Kind == "rocket";
-        System.Collections.Generic.List<Hitbox> targets = boxes.Where(h => h.Unit == r.Target).ToList();
-        if (targets.Count == 0) return null;
+        bool turret = gun.Kind == UnitType.Tank;
+        System.Collections.Generic.List<Hitbox> targets = boxes.ByUnit.TryGetValue(r.Target, out System.Collections.Generic.List<Hitbox> own) ? own : new System.Collections.Generic.List<Hitbox>();
         int first = (int)(Hash01(r.Seq, 3) * targets.Count);
         Vector3? at = null;
         Vector3 vel = Vector3.Zero;
-        for (int k = 0; k < Math.Min(3, targets.Count) && at is null; k++)
+        bool Try(Hitbox tb)
         {
-            Hitbox tb = targets[(first + k) % targets.Count];
-            Vector3 p = Vector3.Lerp(tb.From, tb.To, f) + new Vector3(0, tb.Kind is UnitType.Inf or UnitType.Player ? EyeUp(tb.Stance) * 0.7f : 1.3f, 0);
-            if (tank && MathF.Abs(WrapPi(MathF.Atan2(p.X - muzzle.X, muzzle.Z - p.Z) - gun.Turret)) > 0.1f) continue; // the turret is still coming round
-            if (!ClearShot(m, hm, obs, from, p)) continue;
+            Vector3 p = AimPoint(tb, Vector3.Lerp(tb.From, tb.To, f));
+            if (turret && MathF.Abs(WrapPi(MathF.Atan2(p.X - muzzle.X, muzzle.Z - p.Z) - gun.Turret)) > 0.1f) return false; // the turret is still coming round
+            if (!ClearShot(m, hm, obs, from, p)) return false;
             at = p;
             if (f < 1) vel = (tb.To - tb.From) / tickDt;
+            return true;
         }
+        for (int k = 0; k < Math.Min(3, targets.Count) && at is null; k++) Try(targets[(first + k) % targets.Count]);
+        // none of them in sight of this man: whoever he does see, the nearest enemy of three other squads
+        if (at is null && r.Kind == "rifle" && !turret)
+            foreach (Hitbox tb in boxes.ByUnit.Values.Where(u => u[0].Side != r.Side && u[0].Unit != r.Target && u[0].Kind != UnitType.Log && Vector3.DistanceSquared(u[0].To, muzzle) < r.Reach * r.Reach)
+                .Select(u => u.MinBy(h => Vector3.DistanceSquared(h.To, muzzle))).OrderBy(h => Vector3.DistanceSquared(h.To, muzzle)).Take(3))
+                if (Try(tb)) break;
         if (at is not { } target) return null;
         float dist = MathF.Max(1, Vector3.Distance(from, target));
         time = dist / (tank ? 1100f : rocket ? 240f : 800f);
         target += vel * MathF.Min(time, (1 - f) * tickDt);
-        float spread = (tank ? 0.0012f : rocket ? 0.002f : 0.003f) * (1 + r.From.Supp) * dist;
+        float spread = (tank ? 0.0012f : rocket ? 0.002f : 0.003f) * (1 + r.From.Unit.Supp) * dist;
         Vector3 fwd = Vector3.Normalize(target - from);
         Vector3 side = Vector3.Cross(fwd, Vector3.UnitY);
         side = side.LengthSquared() < 1e-6f ? Vector3.UnitX : Vector3.Normalize(side);

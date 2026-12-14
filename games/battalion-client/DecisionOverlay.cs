@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using Godot;
 
@@ -63,7 +64,7 @@ public partial class DecisionOverlay : Node3D
         _used = 0;
         if (d == null)
         {
-            _text.Text = selected < 0 ? "" : $"[b]Unit #{selected}[/b]\n\n[color=#9aa1ab]Asking the server about its battalion… (the AI decides twice a second; players and the IFV have no AI)[/color]";
+            _text.Text = selected < 0 ? "" : $"[b]Unit #{selected}[/b]\n\n[color=#9aa1ab]Asking the server about its battalion… (the AI decides twice a second; players and the IFV have no AI)[/color]{(net.Units.TryGetValue(selected, out UnitView own) ? $"\n\n[b]{own.Name}[/b]   {own.Ammo}" : "")}";
             _panel.Visible = selected >= 0;
             foreach (Label3D l in _labels) l.Visible = false;
             return;
@@ -109,10 +110,10 @@ public partial class DecisionOverlay : Node3D
         }
         _mesh.SurfaceEnd();
         for (int i = _used; i < _labels.Count; i++) _labels[i].Visible = false;
-        _text.Text = PanelText(d, selected);
+        _text.Text = PanelText(d, selected, net);
     }
 
-    private static string PanelText(DecisionView d, int selected)
+    private static string PanelText(DecisionView d, int selected, NetClient net)
     {
         string Hex(Color c) => c.ToHtml(false);
         string E(string s) => (s ?? "").Replace("[", "[lb]");
@@ -120,6 +121,16 @@ public partial class DecisionOverlay : Node3D
         StringBuilder sb = new StringBuilder();
         sb.Append($"[font_size=20][b][color=#{Hex(SideCol[d.Side & 1])}]{side} {d.Kind} battalion[/color][/b][/font_size]\n");
         sb.Append($"[color=#9aa1ab]{d.Squads.Length} squads at {d.Strength:0}%   lead squad #{d.Lead}{(selected != d.Lead ? $"   (you picked #{selected})" : "")}[/color]\n\n");
+        sb.Append("[b]Ammo[/b]\n");
+        // its squads (3A, 3B...) and its truck (3)
+        string number = net.Units.TryGetValue(d.Lead, out UnitView l) ? l.Call.TrimEnd('A', 'B', 'C', 'D') : "";
+        foreach (UnitView u in net.Units.Values.Where(v => Array.IndexOf(d.Squads, v.Id) >= 0 || (v.CargoMax > 0 && v.Side == d.Side && v.Call == number && number != "")).OrderBy(v => v.CargoMax > 0).ThenBy(v => v.Call, StringComparer.Ordinal))
+        {
+            float left = u.CargoMax > 0 ? u.Cargo / u.CargoMax : u.MaxShots > 0 ? u.Shots / (float)u.MaxShots : 1;
+            string mark = u.Id == selected ? "▶" : "  ", col = left < 0.1f ? "#ff6b5e" : left < 0.3f ? "#ffd166" : "#c8ccd4";
+            sb.Append($"  [color={col}]{mark} {u.Name}   {u.Ammo}[/color]\n");
+        }
+        sb.Append('\n');
         sb.Append($"[b]Goal[/b]   {(d.HasGoal ? $"[color=#ffd166]{d.GoalMode} {d.GoalKind}[/color]" : "[color=#9aa1ab]none[/color]")}\n");
         sb.Append($"[b]Trigger[/b]   {E(d.Trigger)}\n");
         sb.Append($"[b]Plan[/b]   [color=#{Hex(PlanColor(d.Plan))}]{E(d.Plan)}[/color]  chosen by [b]{E(d.Node)}[/b]\n");

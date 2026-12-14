@@ -1,5 +1,5 @@
 // One frame of flight. Waiting rounds count down and go off (ArmRound; those are returned in Fired for clients); one that cannot yet (its man is
-// behind cover, its turret still turning) tries again every 0.2 s for a few seconds, then is not fired. Flying
+// behind cover, its turret still turning) tries again every 0.3 s for a few seconds, then is not fired. Flying
 // rounds move dt under gravity and stop at the first thing they meet: the ground, a tree or building, or an enemy hit box
 // (where it is drawn this far into the tick: f). Bullets and tank shells that hit a hit box become impacts; artillery shells
 // become impacts wherever they land. A round past its life is dropped.
@@ -10,6 +10,7 @@
     ImmutableArray<Impact>.Builder hits = ImmutableArray.CreateBuilder<Impact>();
     ImmutableArray<Round>.Builder fired = ImmutableArray.CreateBuilder<Round>();
     Vector3 g = new Vector3(0, -9.8f, 0);
+    HitIndex ix = IndexHits(boxes, f);
     foreach (Round round in rounds)
     {
         Round r = round;
@@ -20,10 +21,10 @@
                 next.Add(r with { Age = r.Age + dt });
                 continue;
             }
-            if (ArmRound(r, m, hm, tickDt, obs, boxes, f) is not { } armed)
+            if (ArmRound(r, m, hm, tickDt, obs, ix, f) is not { } armed)
             {
-                float most = r.Kind switch { "art" => 12f, "tank" => 6f, _ => 2.5f };
-                if (r.Held < most) next.Add(r with { Age = -0.2f, Held = r.Held + 0.2f });
+                float most = r.Kind switch { "art" => 12f, "tank" => 5f, _ => 2f };
+                if (r.Held < most) next.Add(r with { Age = -0.3f, Held = r.Held + 0.3f });
                 continue;
             }
             r = armed;
@@ -54,18 +55,24 @@
         }
         Vector3 mid = (a + b) * 0.5f;
         float reach = len * 0.5f + 8;
-        foreach (Hitbox h in boxes)
-        {
-            if (h.Side == r.Side) continue;
-            Vector3 p = Vector3.Lerp(h.From, h.To, f);
-            if (Vector3.DistanceSquared(p, mid) > reach * reach) continue;
-            float t = SegHit(h.Kind, p, h.Yaw, a, b, h.Stance);
-            if (t < 0 || t >= best) continue;
-            best = t;
-            unit = h.Unit;
-            body = h.Body;
-            solid = false;
-        }
+        int x0 = (int)MathF.Floor((MathF.Min(a.X, b.X) - 8) / 100), x1 = (int)MathF.Floor((MathF.Max(a.X, b.X) + 8) / 100);
+        int z0 = (int)MathF.Floor((MathF.Min(a.Z, b.Z) - 8) / 100), z1 = (int)MathF.Floor((MathF.Max(a.Z, b.Z) + 8) / 100);
+        for (int x = x0; x <= x1; x++)
+            for (int z = z0; z <= z1; z++)
+            {
+                if (!ix.Cells.TryGetValue((x, z), out System.Collections.Generic.List<(Hitbox Box, Vector3 P)> cell)) continue;
+                foreach ((Hitbox h, Vector3 p) in cell)
+                {
+                    if (h.Side == r.Side) continue;
+                    if (Vector3.DistanceSquared(p, mid) > reach * reach) continue;
+                    float t = SegHit(h.Kind, p, h.Yaw, a, b, h.Stance);
+                    if (t < 0 || t >= best) continue;
+                    best = t;
+                    unit = h.Unit;
+                    body = h.Body;
+                    solid = false;
+                }
+            }
         if (best <= 1)
         {
             Vector3 at = Vector3.Lerp(a, b, best);

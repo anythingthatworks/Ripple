@@ -22,6 +22,9 @@ public sealed class ChangeLog
         if (!_changes.TryGetValue(variable, out List<Change>? list)) _changes[variable] = list = [];
         list.Add(change);
         if (list.Count > PerVariable * 2) list.RemoveRange(0, list.Count - PerVariable);
+        // A global that changes nearly every frame is as well covered by the ring, and its values can be big: only as many as that.
+        else if (change.Entity is null && list.Count > TraceBuffer.DefaultCapacity * 2 && change.Frame - list[^TraceBuffer.DefaultCapacity].Frame < TraceBuffer.DefaultCapacity * 2)
+            list.RemoveRange(0, list.Count - TraceBuffer.DefaultCapacity);
     }
 
     internal void EndFrame(long frame) => Head = Math.Max(Head, frame);

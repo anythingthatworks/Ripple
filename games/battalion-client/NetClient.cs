@@ -48,6 +48,13 @@ public sealed class UnitView
     /// <summary>Its battalion's number and its own letter (3B); whether its battalion storms towns.</summary>
     public string Call = "";
     public bool Assaulter;
+    /// <summary>How many times it can still fire, and with full supply; what a truck carries, of how much (0: not a truck).</summary>
+    public int Shots, MaxShots;
+    public float Cargo, CargoMax;
+
+    public string Name => $"{(Assaulter ? "ASSAULT" : Kind == "Log" ? "TRUCK" : Kind.ToUpperInvariant())} {Call}".TrimEnd();
+    /// <summary>Its ammo as shown for a picked unit ("ammo 62%, 124 shots"; a truck: "carries 240 of 400 supply"); empty when it uses none.</summary>
+    public string Ammo => CargoMax > 0 ? $"carries {Cargo:0} of {CargoMax:0} supply" : MaxShots > 0 ? $"ammo {100f * Shots / MaxShots:0}%, {Shots} shots" : "";
 }
 
 /// <summary>An objective as an inspected battalion weighed it (the server's NetGoalMark).</summary>
@@ -380,6 +387,7 @@ public sealed class NetClient : INetEventListener
                 JsonElement v = p.Value;
                 u.Kind = S(v, "Kind"); u.Side = I(v, "Side"); u.X = F(v, "X"); u.Z = F(v, "Z"); u.Strength = F(v, "Strength"); u.Supply = F(v, "Supply");
                 u.Plan = S(v, "Plan"); u.Node = S(v, "Node"); u.Why = S(v, "Why"); u.Trigger = S(v, "Trigger"); u.Call = S(v, "Call"); u.Assaulter = B(v, "Assaulter");
+                u.Shots = I(v, "Shots"); u.MaxShots = I(v, "MaxShots"); u.Cargo = F(v, "Cargo"); u.CargoMax = F(v, "CargoMax");
             }
             foreach (int id in new List<int>(Units.Keys)) if (!seen.Contains(id)) Units.Remove(id);
         }

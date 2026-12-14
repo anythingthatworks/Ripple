@@ -121,9 +121,11 @@
         {
             int ne = NearestEnemyDist(w, k, u.Tile);
             if (c.NoDamage) return (false, null, "nothing hurts");
-            if (ne > c.LogFleeRadius) return (false, null, $"nearest enemy {ne}");
-            int d = NearestDepot(w, u.Side, u.Tile);
-            return (true, d >= 0 && Hdist(w.M, d, u.Tile) > 1 ? new PlanState { Kind = "flee", Dest = d, StopAdj = true, Why = "threatened" } : null, $"nearest enemy {ne}");
+            if (ne > (u.P.Kind == "deliver" && !u.P.Done ? c.LogDeliverFlee : c.LogFleeRadius)) return (false, null, $"nearest enemy {ne}");
+            int d = TruckSpot(w, u, k);
+            if (d >= 0) return (true, d == u.Tile ? null : new PlanState { Kind = "flee", Dest = d, Why = "threatened" }, $"nearest enemy {ne}");
+            int home = NearestDepot(w, u.Side, u.Tile);
+            return (true, home >= 0 && Hdist(w.M, home, u.Tile) > 1 ? new PlanState { Kind = "flee", Dest = home, StopAdj = true, Why = "threatened" } : null, $"nearest enemy {ne}");
         }
         case "empty":
         {
@@ -144,20 +146,13 @@
         }
         case "standby":
         {
-            if (u.Cargo < c.LogCapacity)
+            if (u.Cargo < c.LogCapacity) // only when the supply point is close by: otherwise it stays with its battalion until nearly empty
             {
                 int d = NearestEntrySafe(w, u.Side, u.Tile);
-                if (d >= 0) return (true, new PlanState { Kind = "resupply", Dest = d, StopAdj = true, Why = "top up" }, "top up");
+                if (d >= 0 && Hdist(w.M, d, u.Tile) <= c.LogWaitDist) return (true, new PlanState { Kind = "resupply", Dest = d, StopAdj = true, Why = "top up" }, "top up");
             }
             if (!HasUnit(w, u.Owner)) return (true, new PlanState { Kind = "wait", Until = w.T + 10, Why = "no platoon" }, "no platoon");
-            UnitState o = Un(w, u.Owner);
-            int best = -1; float bs = float.MaxValue;
-            foreach (int h in InRadius(w.M, o.Tile, c.LogWaitDist))
-            {
-                if (UnsafeFor(w, u.Side, h) || !Passable(w, UnitType.Log, h)) continue;
-                float s = Math.Abs(Hdist(w.M, h, o.Tile) - c.LogWaitDist) + Hdist(w.M, h, w.F[u.Side].Base) * 0.2f;
-                if (s < bs) { bs = s; best = h; }
-            }
+            int best = TruckSpot(w, u, k);
             return (true, best >= 0 ? new PlanState { Kind = "standby", Dest = best, Why = "wait behind platoon" } : new PlanState { Kind = "wait", Until = w.T + 10, Why = "no safe waiting hex" }, "standby");
         }
     }

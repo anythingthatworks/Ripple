@@ -13,7 +13,7 @@ ImmutableArray<(int Body, float Hp)> LandImpacts(World w, ImmutableArray<Impact>
     {
         if (imp.Seq <= done) continue;
         Round r = imp.R;
-        UnitState from = HasUnit(w, r.Shooter) ? w.U[w.Ix[r.Shooter]] : r.From;
+        UnitState from = HasUnit(w, r.Shooter) ? w.U[w.Ix[r.Shooter]] : r.From.Unit;
         shooters[r.Shooter] = from;
         if (r.Kind == "art")
         {

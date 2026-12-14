@@ -26,6 +26,8 @@ void LogiTick(World w, ref UnitState u, float dt)
         float omax = Tc(w, o.Type).MaxSupply;
         if (u.Cargo <= 0.01f || o.Supply >= omax - 0.01f) PlanOver(w, ref u, "delivered", u.Cargo <= 0.01f ? "cargo empty" : $"#{o.Id} full");
     }
+    // it keeps up with a battalion on the march
+    if (u.P.Kind == "standby" && HasUnit(w, u.Owner) && Hdist(w.M, u.Tile, Un(w, u.Owner).Tile) > c.LogWaitDist + 4 && Ago(w, u.LastDecideT) >= 5) PlanOver(w, ref u, "battalion moved on", "");
     if (u.P.Kind == "disband" && Hdist(w.M, u.Tile, u.P.Dest) <= 1)
     {
         u.Cargo = 0;

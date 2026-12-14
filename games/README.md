@@ -41,17 +41,18 @@ Controls:
 - **F2** draws the strategy layer: the points worth holding and the pathways between them.
 - **F3** draws every hit box: soldiers are upright capsules, vehicles boxes the size of their models.
 - **F1** toggles the debug camera (`RippleSpectator.cs`, which knows nothing about Battalion). WASD fly, E/Q up and down,
-  Shift fast, hold the right mouse button to look. Left click selects a soldier, vehicle or player: it is ringed here, and
+  Shift fast, hold the right mouse button to look. Left click selects a soldier, vehicle or player: it is ringed here with its name and ammo
+  (a truck: what it carries), and
   the server's editor (http://localhost:5050) inspects that entity, with the code that changes and reads it. Space
   pauses, Left / Right step a frame back / forward while paused, [ ] run slower / faster. Pausing, stepping and seeking
   in the editor show that frame in 3D too (every connected client follows the editor's frame; inputs are ignored while it
   is not live). Your soldier stays where you left it, exposed.
   Selecting an AI soldier or vehicle also explains its battalion's thinking (`DecisionOverlay.cs`, from the server's
   `NetDecisions`): in the world, lines from the lead squad to its other squads, a dashed line to the objective it chose, a
-  bright line to where its plan takes it and every objective it could choose with its score; in a panel on the right, its
-  goal, trigger, plan and why, what every node of the decision behind its plan said, its latest triggers and what came of
+  bright line to where its plan takes it and every objective it could choose with its score; in a panel on the right, the
+  ammo of every squad and its truck's load, its goal, trigger, plan and why, what every node of the decision behind its plan said, its latest triggers and what came of
   each, and the terms of every objective's score.
-- **F4** puts you (on foot) 80 m behind the blue soldier or vehicle nearest the enemy, where the fighting is.
+- **F4** puts you (on foot) 80 m behind the blue soldier or vehicle nearest the enemy, where the fighting is; in the debug camera (F1) it takes the camera there instead.
 - **F5 / F6** run the battle slower / faster (0.25× to 8×) through the server's editor (`--server-editor-port`, default 5050);
   the HUD shows the speed the battle is actually running at, and rounds and bodies are drawn at that speed.
 - Rounds are glowing slugs with fading trails, drawn larger the further off they are; trees and buildings stop them.
@@ -87,7 +88,6 @@ while it has fewer than 20 (`MaxBattalions`): two for the barrage points, then t
 marches to a barrage point in its own territory against an enemy point that no other battalion holds or is heading to, the one
 furthest from the side's squads first: infantry where the target is within 600 m, tanks within 1 km, artillery further.
 
-
 Assaulters are infantry squads that storm towns, factories and oil fields. They march to the assault point where their side is
 most superior (`PickAssault`: every squad that can hit the place from where it is or is going, over the enemies known near it; a place
 nobody is known at counts as held by a battalion), gather there, and go in (`AssaultPhase`): each squad makes for the nearest
@@ -99,10 +99,12 @@ seconds for the best hex within 3 (tanks 4) of it to fight from (`SupportHex`): 
 height, near the lead. On the march they keep together: those ahead wait, and the lead waits for those behind.
 
 Supply is unlimited at
-each side's entry roads; trucks carry it from there to their battalions (`LogiTick`). A battalion that loses its truck gets a
+each side's entry roads; trucks carry it from there to their battalions (`LogiTick`). A truck holds enough to
+fill four squads from empty (400), waits about 600 m behind its battalion and keeps up with it on the march, brings supply to the squad that
+has least, and goes back to load only when nearly empty. Threatened, it backs off to a safe place near its battalion (`TruckSpot`). A battalion that loses its truck gets a
 new one with the next reinforcements (`ReplaceTrucks`).
 
-A battery posted against an enemy point shells it once there (`Plan.Aim`) at any range; everyone else shoots at what it sees in reach.
+A battery posted against an enemy point shells it once there (`Plan.Aim`) at any range; everyone else shoots at what it sees in reach and has a clear shot at (`CanHit`: from where its men step out to fire, past walls, trees and rises).
 
 For now lead squads take no decisions of their own (`Config.SquadsHold`): a battalion marches to its post and holds it to the last,
 and only trucks answer triggers (they go out of their way to avoid danger, and serve one squad at a time until it is full).
@@ -136,7 +138,7 @@ triggers ends with `DecidePhase`). Each trigger runs its response chain (`Respon
 - **used ammo**: retreat to resupply under 25% supply (`resupply`; a battery also scoots after a few volleys);
 - the end of a plan (**arrived**, **hold over**, **recovered**, **resupplied**, **target lost**, **out of range**,
   **objective taken**, **no path**) chooses the objective again and plans (`retreat`, `resupply`, `attack`, `objective`);
-- trucks answer **squad needs supply**, **delivered**, **loaded** and **squad lost**.
+- trucks answer **squad needs supply**, **delivered**, **loaded**, **battalion moved on** and **squad lost**.
 
 Squads field full bodies: infantry 9 soldiers, tanks 1, SPG squads 2. Each body moves on its own toward its place in
 the platoon's formation (`BodiesTick`, `BodyStep`): soldiers walk; vehicles run on tracks, only ever moving along their hull, building up and losing speed, bending their way
@@ -150,11 +152,11 @@ building's corner, stepping out to fire and back again; in the open he lies down
 Squads on the move in a fight run crouched. Hit boxes and muzzles follow the stance. The man with the rocket launcher
 is drawn with it in yellow.
 
-All fire is rounds. When a platoon fires, each of its living bodies fires one round, carrying its share of the volley's
-damage (`LaunchRounds`). The rounds go off one by one over the next 1.5 s (2.5 s for tanks, 3 s for guns), so a platoon
-fires raggedly. When a round goes off (`ArmRound`) it leaves its body's muzzle where the body is then: rifles and tank guns
+All fire is rounds. When a platoon fires, each of its living bodies fires a burst (`TypeCfg.Burst`: 5 rounds a rifleman, 4 shells a gun; a tank one
+shell, and six rounds of its machine gun at soft targets), the rounds sharing its part of the volley's damage (`LaunchRounds`). The
+bodies start at random within a second or so, so a platoon fires raggedly. When a round goes off (`ArmRound`) it leaves its body's muzzle where the body is then: rifles and tank guns
 aim at a body of the target they have a clear shot at (`ClearShot`: no ground and no tree or building in between; three
-tries; a round that cannot go off yet waits a few seconds, then is dropped), leading it, with a scatter that grows with range and suppression; artillery shells arc
+tries; a rifleman who sees none of them takes the nearest enemy he does see; a round that cannot go off yet waits a few seconds, then is dropped), leading it, with a scatter that grows with range and suppression; artillery shells arc
 onto the target hex with a scatter of a fifth of a hex (a third, unseen). `Clock` moves the rounds every frame
 (`FlyRounds`) against the ground (`GroundY`, the same heightfield clients draw), trees and buildings (`Obstacles`: every
 tree trunk and crown and every building where clients draw them, by 25 m cell; `SegObstacle`) and the hit

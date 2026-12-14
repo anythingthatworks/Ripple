@@ -296,7 +296,7 @@ public sealed partial class RippleRuntime
         record.Trace = report.Trace;
         if (compareOnly)
         {
-            if (expected is not null && hash is not null && expected.Combined != hash.Combined)
+            if (expected is not null && hash is not null && !hash.Same(expected))
                 ReportNondeterminism(record.Frame, hash.DifferencesFrom(expected));
         }
         else

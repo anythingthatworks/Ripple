@@ -122,6 +122,7 @@ public partial class Main : Node3D
             EditorUrl = $"http://{_host}:{_serverEditorPort}",
             Pick = (o, dir) => _units.Pick(o, dir),
             Locate = id => _units.Locate(id),
+            Describe = id => _net.Units.TryGetValue(_net.Bodies.TryGetValue(id, out BodyView b) ? b.Platoon : id, out UnitView u) ? $"{u.Name}  {u.Ammo}" : "",
             Clock = () => (_net.Clock.Cursor, _net.Clock.Running, _net.Clock.Speed),
         };
         AddChild(_spectator);
@@ -196,6 +197,7 @@ public partial class Main : Node3D
     {
         if (e is InputEventKey f1 && f1.Pressed && !f1.Echo && f1.Keycode == Key.F1) { ToggleSpectator(); return; }
         if (e is InputEventKey f2 && f2.Pressed && !f2.Echo && f2.Keycode == Key.F2) { _strategy.Toggle(); return; }
+        if (e is InputEventKey f4 && f4.Pressed && !f4.Echo && f4.Keycode == Key.F4) { ToTheFight(); return; }
         if (_spectator.Active) return; // the debug camera has the mouse and keys
         if (OverviewInput(e)) return;
         if (e is InputEventMouseButton mb && mb.Pressed && Input.MouseMode != Input.MouseModeEnum.Captured && _bot == "")
@@ -205,7 +207,6 @@ public partial class Main : Node3D
         }
         if (e is InputEventKey k && k.Pressed && !k.Echo && k.Keycode == Key.Escape) Input.MouseMode = Input.MouseModeEnum.Visible;
         if (e is InputEventKey f3 && f3.Pressed && !f3.Echo && f3.Keycode == Key.F3) _units.ShowHitboxes = !_units.ShowHitboxes; // draw every hit box
-        if (e is InputEventKey f4 && f4.Pressed && !f4.Echo && f4.Keycode == Key.F4) ToTheFight();
         if (e is InputEventKey f5 && f5.Pressed && !f5.Echo && (f5.Keycode == Key.F5 || f5.Keycode == Key.F6)) StepServerSpeed(f5.Keycode == Key.F6 ? 1 : -1);
         if (e is InputEventMouseMotion mm) _mouseDelta += mm.Relative;
     }
@@ -286,9 +287,11 @@ public partial class Main : Node3D
 
     // ------------------------------------------------------------------ testing tools
 
-    /// <summary>F4: puts the player (on foot) 80 m behind the blue body nearest the enemy, where the fighting is.</summary>
+    /// <summary>F4: puts the player (on foot) 80 m behind the blue body nearest the enemy, where the fighting is; in the debug
+    /// camera, flies it there instead.</summary>
     private void ToTheFight()
     {
+        if (_spectator.Active) { SpectateFight(); return; }
         if (_player == null || !_player.Visible || _inCraft) return;
         List<BodyView> blue = _net.Bodies.Values.Where(b => b.Alive && b.Side == 0).ToList();
         List<BodyView> red = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1).ToList();

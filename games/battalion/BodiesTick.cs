@@ -47,9 +47,11 @@ void BodiesTick(Rising BodiesNow)
         }
         float yaw = FormYaw.Has(e) ? TurnToward(FormYaw[e], heading, (foot ? 3f : 0.8f) * dt) : heading;
         if (!FormYaw.Has(e) || FormYaw[e] != yaw) FormYaw[e] = yaw;
-        NetUnit[e] = new NetUnitView(u.Type, u.Side, pos.X, pos.Y, u.Strength, u.Supply, u.P.Kind, u.P.Node, u.P.Why, u.TrigName, u.Call, u.Assaulter);
-        if (!byPlatoon.TryGetValue(u.Id, out ImmutableArray<(Entity B, BodyInfo I)> bodies)) continue;
         TypeCfg tc = c.Types[(int)u.Type];
+        bool truck = u.Type == UnitType.Log;
+        NetUnit[e] = new NetUnitView(u.Type, u.Side, pos.X, pos.Y, u.Strength, u.Supply, u.P.Kind, u.P.Node, u.P.Why, u.TrigName, u.Call, u.Assaulter,
+            tc.AmmoCost > 0 ? (int)(u.Supply / tc.AmmoCost * tc.Burst) : 0, tc.AmmoCost > 0 ? (int)(tc.MaxSupply / tc.AmmoCost * tc.Burst) : 0, truck ? u.Cargo : 0, truck ? c.LogCapacity : 0);
+        if (!byPlatoon.TryGetValue(u.Id, out ImmutableArray<(Entity B, BodyInfo I)> bodies)) continue;
         int n = bodies.Length;
         int alive = u.Strength <= 0 ? 0 : Math.Clamp((int)MathF.Ceiling(u.Strength / 100 * n - 0.001f), 1, n);
         ImmutableHashSet<int> dead = bodies.OrderBy(x => x.I.Hp).ThenBy(x => foot && x.I.Slot == n - 1 ? 1 : 0).ThenByDescending(x => x.I.Slot).Take(n - alive).Select(x => x.B.Id).ToImmutableHashSet();

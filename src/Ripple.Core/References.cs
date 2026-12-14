@@ -18,7 +18,7 @@ public static class RoslynSetup
         new(OutputKind.DynamicallyLinkedLibrary,
             nullableContextOptions: NullableContextOptions.Disable,
             allowUnsafe: false,
-            optimizationLevel: OptimizationLevel.Debug);
+            optimizationLevel: OptimizationLevel.Release);
 
     /// <summary>The usings every fragment gets (section 3 of the spec).</summary>
     public const string Prelude = """

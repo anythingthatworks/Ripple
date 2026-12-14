@@ -4,6 +4,7 @@ record TypeCfg
     public float Speed { get; init; }
     public float Range { get; init; }
     public float FireCooldown { get; init; }
+    public int Burst { get; init; } = 1; // rounds a body fires each time (LaunchRounds)
     public float SoftAttack { get; init; }
     public float HardAttack { get; init; }
     public bool Hard { get; init; }

@@ -4,8 +4,28 @@ void FireTick(Rising FireNow)
 {
     if (Winner >= 0 || Map.N == 0 || Sides.Length < 2 || AiPaused) return;
     World w = MakeWorld(Map, Settings, Battle, AllUnits);
+    // where each unit's bodies are, and where its men fire from (out of their cover); worked out when asked for
+    ObstacleGrid obs = Obstacles;
+    System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<Hitbox>> bodies = Hitboxes.GroupBy(h => h.Unit).ToDictionary(g => g.Key, g => g.ToList());
+    System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<Vector3>> eyes = new System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<Vector3>>();
+    bool Clear(UnitState u, UnitState e)
+    {
+        if (!bodies.TryGetValue(u.Id, out System.Collections.Generic.List<Hitbox> men) || !bodies.TryGetValue(e.Id, out System.Collections.Generic.List<Hitbox> targets)) return false;
+        if (!eyes.TryGetValue(u.Id, out System.Collections.Generic.List<Vector3> from))
+        {
+            eyes[u.Id] = from = new System.Collections.Generic.List<Vector3>();
+            foreach (Hitbox h in men)
+            {
+                CoverSpot spot = h.Body >= 0 && Covering.Has(new Entity(h.Body)) ? Covering[new Entity(h.Body)] : null;
+                if (u.Type == UnitType.Tank) from.Add(h.To + new Vector3(0, 2, 0));
+                else if (spot is null) from.Add(h.To + new Vector3(0, EyeUp(1), 0));
+                else from.Add(new Vector3(spot.Peek.X, GroundY(Map, w.C.HexMeters, spot.Peek.X, spot.Peek.Y) + EyeUp(spot.PeekStance), spot.Peek.Y));
+            }
+        }
+        return CanHit(Map, w.C.HexMeters, obs, from, targets);
+    }
     System.Collections.Generic.SortedDictionary<int, float> lost = new System.Collections.Generic.SortedDictionary<int, float>();
-    foreach ((int body, float hp) in FirePhase(w, Shots, ShotsDone, Impacts, ImpactsDone)) lost[body] = (lost.TryGetValue(body, out float hadB) ? hadB : 0) + hp;
+    foreach ((int body, float hp) in FirePhase(w, Shots, ShotsDone, Impacts, ImpactsDone, Clear)) lost[body] = (lost.TryGetValue(body, out float hadB) ? hadB : 0) + hp;
     foreach (PlayerShot s in Shots)
     {
         if (s.Seq <= ShotsDone || s.Body < 0) continue;

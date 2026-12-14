@@ -144,7 +144,7 @@ public partial class Main
 
 public partial class Main
 {
-    /// <summary>--spectate s: the debug camera, 60 m behind and 30 m above the blue body nearest a red one, facing it.</summary>
+    /// <summary>--spectate s, and F4 in the debug camera: the debug camera, 60 m behind and 30 m above the blue body nearest a red one, facing it.</summary>
     private void SpectateFight()
     {
         List<BodyView> blue = _net.Bodies.Values.Where(b => b.Alive && b.Side == 0).ToList();

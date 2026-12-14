@@ -102,27 +102,29 @@ record Config
     public float WeakBonus { get; init; } = 2;
     public float IsoBonus { get; init; } = 1.5f;
     public float FocusBonus { get; init; } = 3;
-    public int ScootAfter { get; init; } = 3;
+    public int ScootAfter { get; init; } = 7;
     // battle damage
-    public float ScarArt { get; init; } = 3;
-    public float ScarArtSplash { get; init; } = 1;
+    public float ScarArt { get; init; } = 1.2f;
+    public float ScarArtSplash { get; init; } = 0.4f;
     public float ScarHit { get; init; } = 0.25f;
     public float ScarDeath { get; init; } = 4;
     public float Stage1 { get; init; } = 2;
     public float Stage2 { get; init; } = 6;
     public float Stage3 { get; init; } = 14;
-    public float ArtVeg { get; init; } = 0.12f;
+    public float ArtVeg { get; init; } = 0.05f;
     public float HitVeg { get; init; } = 0.02f;
     public float CraterCover { get; init; } = 0.2f;
     public float CraterVehCost { get; init; } = 1.3f;
     public float TrenchHead { get; init; } = 0.5f;
     // logistics
-    public float LogCapacity { get; init; } = 100; // one squad, empty to full
+    public float LogCapacity { get; init; } = 400; // a battalion of four squads, empty to full
     public float LogTransferRate { get; init; } = 8;
-    public float LogLoadRate { get; init; } = 15;
+    public float LogLoadRate { get; init; } = 60;
     public float LogOffroadMult { get; init; } = 1.6f;
+    // A truck backs off from known enemies this near (hexes); one bringing supply to a squad only from those within LogDeliverFlee.
     public int LogFleeRadius { get; init; } = 5;
-    public float LogReloadFrac { get; init; } = 0.25f;
+    public int LogDeliverFlee { get; init; } = 1;
+    public float LogReloadFrac { get; init; } = 0.1f; // under this it goes back to load
     public float LogDeliverBelow { get; init; } = 0.9f;
     public int LogWaitDist { get; init; } = 12;
     public float LogMaxThreat { get; init; } = 0.35f;

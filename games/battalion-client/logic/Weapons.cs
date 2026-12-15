@@ -1,17 +1,21 @@
-// Every frame: a pulled trigger fires a round when the weapon is ready (rifle 0.13 s, door gun 0.08 s, cannon 0.35 s), and every round in
-// flight moves on. The host casts each round's step as a ray (from where it was to where it is now) against the ground,
-// buildings and the enemies' hit boxes; when the answer says it hit an enemy body the hit goes to the server (a rifle does
-// nothing to armour; the cannon also hits soldiers within 4 m). Rounds fall under gravity and give up after their range.
-// With the rangefinder out (key 2) the trigger lases instead, four times a second: the host casts the beam (ground,
-// buildings, trees and enemy bodies, out to 4 km), the range shows in the middle of the screen, and the mark goes to the
-// server so every player sees the beam and a dot where it lands.
+// Every frame: a pulled trigger fires when the weapon is ready (rifle 0.13 s, door gun 0.08 s, cannon 0.35 s, the gunship's chin guns 0.06 s and
+// rockets 0.4 s), and every round in flight moves on. Rounds are bolts that fly straight; the host casts each one's step as a ray (from where it was to
+// where it is now) against the ground, buildings and the enemies' hit boxes; when the answer says it hit an enemy body the hit goes to the server (a rifle
+// does nothing to armour; the cannon and chin guns also hit soldiers within 4 m, a rocket within 10 m).
+// The pilot (seat 3): the left button fires the chin guns, the right button a rocket, F a flare. Chin bolts carry the gunship's own speed and scatter;
+// rockets fly straight. Pointed (within 6 degrees, with a clear line) at a spot a squad mate is lasing (Snap), the chin guns aim right onto it, allowing
+// for the gunship's speed, and rockets steer to it. What is fired comes off the gunship's stores on the server.
+// The designator (key 2): a click pings where it points (every player sees it), holding the right button lases: four times a second the host casts the
+// beam (ground, buildings, trees and enemy bodies, out to 4 km), the range shows in the middle of the screen, and the spot goes to the server, which
+// shows it to everyone and to the pilot as a target while it is held.
 void Weapons(Written<float> Time)
 {
     float t = Time.Value;
     float dt = DeltaTime;
     Controls c = Wants;
+    bool designator = c.Fire || c.Zoom ? Tool == 2 && Walking && !Overview && !Down : false;
 
-    // the rangefinder: last frame's beam, then this frame's
+    // the designator: last frame's beam, then this frame's
     if (LaserPending != 0)
     {
         RayHit beam = Rays.FirstOrDefault(a => a.Query.Id == LaserPending);
@@ -22,24 +26,49 @@ void Weapons(Written<float> Time)
             {
                 Vector3 end = beam.Query.From + beam.Query.Dir * beam.Distance;
                 string what = beam.Body >= 0 ? $"   {beam.BodyKind}" : "";
-                RangeNote = new Note($"RANGE {beam.Distance:0} m{what}", t);
-                LaserSent = new Sent(t, [new ClientAction("laser", beam.Body, end, beam.Query.Dir, beam.Distance)]);
+                bool ping = beam.Query.Kind == "ping";
+                RangeNote = new Note(ping ? $"PING {beam.Distance:0} m{what}" : $"LASING {beam.Distance:0} m{what}", t);
+                LaserSent = new Sent(t, [new ClientAction(ping ? "ping" : "laser", beam.Body, end, beam.Query.Dir, beam.Distance)]);
             }
-            else RangeNote = new Note("RANGE ----   no return", t);
+            else RangeNote = new Note("no return", t);
         }
         else if (t > NextLaserAt + 1) LaserPending = 0; // the host never answered (the view changed): try again
     }
-    if (c.Fire && Tool == 2 && Walking && !Overview && !Down && LaserPending == 0 && t >= NextLaserAt)
+    bool click = c.Fire && !FireWas;
+    FireWas = c.Fire;
+    if (designator && LaserPending == 0 && ((c.Zoom && t >= NextLaserAt) || (click && !c.Zoom)))
     {
         long id = FrameCount * 64 + 63;
-        LaserQueries = [new RayQuery(id, "laser", Body.Eye, AimDir, 4000, -1)];
+        LaserQueries = [new RayQuery(id, c.Zoom ? "laser" : "ping", Body.Eye, AimDir, 4000, -1)];
         LaserPending = id;
         NextLaserAt = t + 0.25f;
     }
     else if (LaserQueries.Length > 0) LaserQueries = ImmutableArray<RayQuery>.Empty;
 
+    // the pilot's guns: the nose, and a lased spot to snap to (seen clearly last frame)
+    CraftInfo k = Server.Craft;
+    bool pilot = Seat == 3 && !Overview && !Down && k.Exists && !k.Lost;
+    Vector3 nose = Body.Craft + new Vector3(MathF.Sin(-Body.CraftYaw), 0, -MathF.Cos(-Body.CraftYaw)) * 6 + new Vector3(0, 0.8f, 0);
+    Lase snap = null;
+    if (pilot)
+    {
+        Lase best = Server.Lases.Where(l => l.Client != Server.MyId && Vector3.Distance(l.Point, nose) < 3500)
+            .OrderBy(l => Vector3.Dot(Vector3.Normalize(l.Point - nose), Body.ViewDir)).LastOrDefault();
+        if (best is not null && Vector3.Dot(Vector3.Normalize(best.Point - nose), Body.ViewDir) > MathF.Cos(6 * MathF.PI / 180))
+        {
+            RayHit seen = Rays.FirstOrDefault(a => a.Query.Kind == "los" && a.Query.Target == best.Client);
+            if (seen is not null && seen.Distance >= Vector3.Distance(nose, best.Point) - 6) snap = best;
+            SnapQueries = [new RayQuery(FrameCount * 64 + 62, "los", nose, Vector3.Normalize(best.Point - nose), Vector3.Distance(nose, best.Point) + 2, best.Client)];
+        }
+        else if (SnapQueries.Length > 0) SnapQueries = ImmutableArray<RayQuery>.Empty;
+    }
+    else if (SnapQueries.Length > 0) SnapQueries = ImmutableArray<RayQuery>.Empty;
+    if (snap != SnapTo) SnapTo = snap;
+    // what the server has not taken off the stores yet
+    if (k.Chin != StoresSeen.X || k.Rockets != StoresSeen.Y) { StoresSeen = new Vector2(k.Chin, k.Rockets); ChinSince = 0; RocketsSince = 0; }
+    ImmutableArray<ClientAction>.Builder spend = ImmutableArray.CreateBuilder<ClientAction>();
+
     bool door = Seat == 4 || Seat == 5; // the dropship's door guns: heavy rifle rounds, fast
-    Vector3 g = Vector3.Zero; // bolts fly straight
     ImmutableArray<Round>.Builder flying = MyRounds.ToBuilder();
     if (c.Fire && !Overview && !Down && (Seat == 2 || door || (Walking && Tool == 1)) && t >= NextFireAt)
     {
@@ -50,12 +79,60 @@ void Weapons(Written<float> Time)
         Vector3 dir = cannon ? Body.MuzzleDir : door ? Body.GunDir : AimDir;
         flying.Insert(0, new Round(FrameCount * 64, cannon, from + dir * 0.5f, dir * (cannon ? 300 : door ? 250 : 220), 0, 0));
     }
+    if (pilot && c.Fire && t >= NextFireAt && k.Chin - ChinSince > 0)
+    {
+        // the chin guns: on a lased spot, allowing for the gunship's speed; otherwise down the view with its speed added and a scatter
+        NextFireAt = t + 0.06f;
+        ShotsFired++;
+        ChinSince++;
+        ChinUnsent++;
+        float side = (FrameCount % 2) * 1.2f - 0.6f;
+        Vector3 from = nose + new Vector3(MathF.Cos(-Body.CraftYaw), 0, MathF.Sin(-Body.CraftYaw)) * side;
+        Vector3 v;
+        if (snap is not null)
+        {
+            Vector3 want = Vector3.Normalize(snap.Point - from) * 300 - Body.CraftVelocity;
+            v = Vector3.Normalize(want) * 300 + Body.CraftVelocity;
+        }
+        else
+        {
+            float a = Hash01(FrameCount, 1) * MathF.Tau, r = Hash01(FrameCount, 2) * 0.03f;
+            Vector3 up = MathF.Abs(Body.ViewDir.Y) > 0.9f ? Vector3.UnitX : Vector3.UnitY;
+            Vector3 x = Vector3.Normalize(Vector3.Cross(Body.ViewDir, up)), y = Vector3.Cross(x, Body.ViewDir);
+            v = Vector3.Normalize(Body.ViewDir + (x * MathF.Cos(a) + y * MathF.Sin(a)) * r) * 300 + Body.CraftVelocity;
+        }
+        flying.Insert(0, new Round(FrameCount * 64, true, from, v, 0, 0));
+    }
+    if (pilot && c.Zoom && t >= NextRocketAt && k.Rockets - RocketsSince > 0)
+    {
+        NextRocketAt = t + 0.4f;
+        RocketsSince++;
+        ShotsFired++;
+        float side = (RocketsSince % 2) * 4f - 2f;
+        Vector3 from = Body.Craft + new Vector3(MathF.Cos(-Body.CraftYaw), 0, MathF.Sin(-Body.CraftYaw)) * side + new Vector3(0, 1.2f, 0);
+        Vector3 dir = snap is not null ? Vector3.Normalize(snap.Point - from) : Body.ViewDir;
+        flying.Insert(0, new Round(FrameCount * 64 + 30, true, from, dir * 160 + Body.CraftVelocity * 0.5f, 0, 0, true, snap is not null ? snap.Point : default, snap is not null));
+        spend.Add(new ClientAction("spend", 1, from, dir, 1));
+    }
+    if (pilot && c.Flare && t >= NextFlareAt && k.Flares > 0)
+    {
+        NextFlareAt = t + 1;
+        spend.Add(new ClientAction("spend", 2, Body.Craft, Vector3.Zero, 1));
+    }
+    if (ChinUnsent > 0 && (t - ChinSentAt > 0.25f || !c.Fire))
+    {
+        spend.Add(new ClientAction("spend", 0, Vector3.Zero, Vector3.Zero, ChinUnsent));
+        ChinUnsent = 0;
+        ChinSentAt = t;
+    }
+    if (spend.Count > 0) SpendSent = new Sent(t, spend.ToImmutable());
+
     ImmutableArray<Round>.Builder next = ImmutableArray.CreateBuilder<Round>();
     ImmutableArray<RayQuery>.Builder queries = ImmutableArray.CreateBuilder<RayQuery>();
     ImmutableArray<Tracer>.Builder lines = ImmutableArray.CreateBuilder<Tracer>();
     ImmutableArray<ClientAction>.Builder actions = ImmutableArray.CreateBuilder<ClientAction>();
     int hits = 0;
-    int k = 0;
+    int n = 0;
     foreach (Round round in flying)
     {
         Round r = round;
@@ -79,24 +156,35 @@ void Weapons(Written<float> Time)
                 }
                 ImmutableArray<int>.Builder targets = ImmutableArray.CreateBuilder<int>();
                 if (body >= 0) targets.Add(body);
+                float splash = r.Rocket ? 10 : 4;
                 if (r.Cannon)
                     foreach (EnemyBody e in Server.Enemies)
-                        if (e.Kind == "Inf" && e.Id != body && new Vector2(e.Position.X - end.X, e.Position.Z - end.Z).Length() < 4) targets.Add(e.Id);
-                foreach (int id in targets) actions.Add(new ClientAction(r.Cannon ? "cannon" : "hit", id, end, answer.Query.Dir, 0));
+                        if (e.Id != body && (e.Kind == "Inf" || r.Rocket) && Vector3.Distance(e.Position, end) < (e.Kind == "Inf" ? splash : 6)) targets.Add(e.Id);
+                foreach (int id in targets) actions.Add(new ClientAction(r.Rocket ? "rocket" : r.Cannon ? "cannon" : "hit", id, end, answer.Query.Dir, 0));
                 if (targets.Count > 0) hits++;
                 continue;
             }
             r = r with { Pending = 0 };
         }
-        float life = r.Cannon ? 9f : 4.5f; // ranges about 2.7 km and 1 km
+        float life = r.Rocket ? 14 : r.Cannon ? 9f : 4.5f; // ranges about 2.7 km and 1 km
         if (r.Age >= life) continue;
-        Vector3 p = r.P + r.V * dt + g * (0.5f * dt * dt);
+        Vector3 vel = r.V;
+        if (r.Guided)
+        {
+            // a guided rocket turns (1.5 rad/s at most) toward the lased spot
+            Vector3 dir = Vector3.Normalize(vel), want = Vector3.Normalize(r.Goal - r.P);
+            float ang = MathF.Acos(Math.Clamp(Vector3.Dot(dir, want), -1, 1)), turn = 1.5f * dt;
+            Vector3 nd = ang <= turn || ang < 1e-4f ? want : Vector3.Normalize(Vector3.Lerp(dir, want, turn / ang));
+            vel = nd * MathF.Min(260, vel.Length() + 120 * dt);
+        }
+        else if (r.Rocket) vel = Vector3.Normalize(vel) * MathF.Min(260, vel.Length() + 120 * dt);
+        Vector3 p = r.P + vel * dt;
         Vector3 step = p - r.P;
         float len = step.Length();
-        long qid = FrameCount * 64 + 1 + k++;
+        long qid = FrameCount * 64 + 1 + n++;
         queries.Add(new RayQuery(qid, r.Cannon ? "cannon" : "rifle", r.P, step / len, len, -1));
         lines.Add(new Tracer(r.P, p, r.Cannon, false));
-        next.Add(r with { P = p, V = r.V + g * dt, Age = r.Age + dt, Pending = qid });
+        next.Add(r with { P = p, V = vel, Age = r.Age + dt, Pending = qid });
     }
     if (next.Count > 0 || MyRounds.Length > 0) MyRounds = next.ToImmutable();
     if (queries.Count > 0 || ShotQueries.Length > 0) ShotQueries = queries.ToImmutable();

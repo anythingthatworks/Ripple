@@ -11,6 +11,28 @@ players fight in it as Blue infantry with a Bradley-type IFV and the Heron, a ho
   own editor: http://localhost:5051 for the first, 5052 for the second (`--editor-port`).
 - **`src/Ripple.Net`**: runs any Ripple program as a UDP game server (`ripple run <dir> --serve`).
 
+## The playtest mission (branch playtest-1, `Config.Mission`, on by default)
+
+A 2 × 3 km map: the players' staging area at the south edge, and in the north a great gun on a turntable that fires off the map every
+`GunEvery` (75) seconds (a flash, smoke, a boom you hear when the sound gets to you, a shake near it). Red holds it with 18 dug-in squads on
+three lines (outposts 1 km out, trench lines at 600 and 300 m, two squads at the gun) and three Gepards (single tanks) behind the lines.
+Nothing else happens: no second side, no reinforcements.
+
+- **Bolts**: every rifle, machine gun and tank gun fires bolts that fly straight and slowly enough to see (220 m/s; heavy ones 300),
+  players' too. Tank guns and rockets glow and whine for 1.2 s before they fire.
+- **The gunship** (the dropship): the pilot fires the chin guns (left button; the bolts carry the gunship's speed and scatter) and
+  rockets (right button; straight), and pops flares (F). Stores: 900 chin rounds, 16 rockets, 6 flares (`ChinRounds`, `CraftRockets`,
+  `Flares`); land within 120 m of where it starts to reload and repair. The pilot's line shows them and the hull.
+- **Designator** (key 2): a click pings the spot (a yellow diamond with your name, for everyone, 10 s); holding the right button lases
+  it. The pilot sees lased spots, and pointing within 6 degrees of one he can see puts the guns on it: the chin guns aim right onto it
+  and rockets steer to it.
+- **Air defence**: above 150 m over the ground (`Ceiling`) the off-map missile site tracks the gunship (a slow beep, "RADAR LOCK"); after 4 s
+  it fires a missile (a fast beep, "MISSILE"). Get low with the ground between you and it, or pop flares (2 in 3 take it). A hit costs 55.
+  Gepards see it within 2.2 km over open ground, spin up for 2 s ("GEPARD FIRING"), then fire bursts that hit more the nearer and slower it is.
+- **Respawn**: the dead come back aboard the gunship, on a free door gun (else in the bay). A gunship that is shot down kills everyone
+  aboard; a new one comes to the start after 60 s, and nobody respawns until it does.
+- Bots: `--bot highpilot` flies at 220 m (to be shot at), pops flares and fires now and then. `--watch-gun s` points the debug camera at the gun.
+
 ## Play
 
 ```powershell

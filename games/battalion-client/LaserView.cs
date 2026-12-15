@@ -10,7 +10,7 @@ namespace Battalion;
 /// </summary>
 public partial class LaserView : Node3D
 {
-    private const float Life = 12, Fade = 2;
+    private const float Life = 1.2f, Fade = 0.6f; // a lase shows while it is held, and a moment after
     private const int Pieces = 24;
 
     private sealed class Mark
@@ -91,6 +91,7 @@ public partial class LaserView : Node3D
             string who = p.Client == _net.MyId ? "you" : p.Name;
             m.Label.Text = $"{who}  {p.LaserDistance:0} m";
         }
+        Pings();
         foreach (int id in new List<int>(_marks.Keys))
         {
             if (seen.Contains(id)) continue;

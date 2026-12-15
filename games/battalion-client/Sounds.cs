@@ -25,6 +25,7 @@ public partial class Sounds : Node3D
         _kinds["blast"] = (Make(2.8f, (t, hiss, rumble) => hiss * MathF.Exp(-t * 18) * 0.5f + rumble * MathF.Exp(-t * 2.2f) * 2.6f + MathF.Sin(MathF.Tau * 38 * t) * MathF.Exp(-t * 3) * 0.6f), 50, 4000, 3);
         _kinds["charge"] = (Make(1.2f, (t, hiss, rumble) => MathF.Sin(MathF.Tau * (180 * t + 260 * t * t)) * MathF.Min(1, t * 2) * 0.35f + hiss * 0.05f), 20, 700, -2); // a rising whine
         _kinds["gun"] = (Make(6f, (t, hiss, rumble) => hiss * MathF.Exp(-t * 9) * 0.7f + rumble * MathF.Exp(-t * 0.8f) * 3.2f + MathF.Sin(MathF.Tau * (28 * t - 2 * t * t)) * MathF.Exp(-t * 0.9f) * 1.1f), 400, 12000, 8); // the great gun
+        _kinds["beep"] = (Make(0.09f, (t, hiss, rumble) => MathF.Sin(MathF.Tau * 1400 * t) * 0.5f), 1, 10, -6); // the lock warning
         _kinds["pop"] = (Make(0.9f, (t, hiss, rumble) => hiss * MathF.Exp(-t * 25) * 0.6f + rumble * MathF.Exp(-t * 6) * 2), 35, 2500, 0);
         for (int i = 0; i < 40; i++)
         {
@@ -59,6 +60,13 @@ public partial class Sounds : Node3D
         float d = cam.GlobalPosition.DistanceTo(p);
         if (d > _kinds[kind].Far || _coming.Count > 300) return;
         _coming.Add((_clock + d / 343f, kind, p, 0.9f + 0.2f * (float)_rng.NextDouble()));
+    }
+
+    /// <summary>A sound in the listener's ears (a cockpit warning).</summary>
+    public void PlayHere(string kind)
+    {
+        if (GetViewport().GetCamera3D() is not { } cam) return;
+        _coming.Add((_clock, kind, cam.GlobalPosition, 1));
     }
 
     public override void _Process(double delta)

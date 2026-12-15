@@ -32,6 +32,11 @@ void Players(ImmutableArray<NetClient> Clients)
     bool hasCraft = craft.Id >= 0 && Stations.Has(craft);
     CraftState cs = hasCraft ? Craft[craft] : new CraftState(default, default, 0, 0, 0, 0, 0, 0, 0);
     CraftSeats st = hasCraft ? Stations[craft] : new CraftSeats(-1, -1, -1);
+    Arsenal ars = hasCraft && Munitions.Has(craft) ? Munitions[craft] : FullArsenal(c);
+    bool craftOk = hasCraft && ars.Hp > 0; // a lost gunship takes nobody aboard until its replacement comes
+    ImmutableArray<Vector3>.Builder flares = Flares.ToBuilder();
+    int redUnit = -1; // who gets the kill when the gunship goes down with men aboard
+    foreach ((Entity e, UnitType ty) in Unit) if (Side.Has(e) && Side[e] == 1 && Strength[e] > 0) { redUnit = e.Id; break; }
     ImmutableHashSet<int> ids = Clients.Select(x => x.Id).ToImmutableHashSet();
     foreach ((int cid, Entity e) in byClient)
     {
@@ -68,6 +73,7 @@ void Players(ImmutableArray<NetClient> Clients)
             Tile[e] = HexAt(Map, hm, at.X, at.Z);
         }
         bool down = Combat.Has(e) && Combat[e].DownUntil >= 0;
+        bool wasDown = NetPlayer.Has(e) && NetPlayer[e].Down;
         if (down)
         {
             if (crew.Driver == ci.Id) crew = crew with { Driver = -1 };
@@ -76,6 +82,12 @@ void Players(ImmutableArray<NetClient> Clients)
         }
         int seat = crew.Driver == ci.Id ? 1 : crew.Gunner == ci.Id ? 2 : st.Pilot == ci.Id ? 3 : st.GunL == ci.Id ? 4 : st.GunR == ci.Id ? 5 : 0;
         if (seat == 0 && hasCraft && !down && Pose.Has(e) && Pose[e].Seat >= 6) seat = Pose[e].Seat; // still aboard, standing or seated
+        if (wasDown && !down && craftOk && seat == 0)
+        {
+            // back from the dead aboard the gunship: on a free door gun, else in the bay
+            seat = st.GunL < 0 ? 4 : st.GunR < 0 ? 5 : 6;
+            st = seat == 4 ? st with { GunL = ci.Id } : seat == 5 ? st with { GunR = ci.Id } : st;
+        }
         int before = seat; // what the client's state below was reported from (a seat taken this frame reports from the next)
         LaserMark mark = Laser.Has(e) ? Laser[e] : new LaserMark(0, default, default, 0);
         foreach (ClientAction a in ci.Actions)
@@ -84,6 +96,10 @@ void Players(ImmutableArray<NetClient> Clients)
             {
                 case "inspect":
                     if (a.Target < 0) inspect.Remove(ci.Id); else inspect[ci.Id] = (int)a.Target;
+                    break;
+                case "ping":
+                    if (down || (seat != 0 && seat != 6)) break;
+                    Ping[e] = new PingMark((Ping.Has(e) ? Ping[e].Seq : 0) + 1, a.Point);
                     break;
                 case "laser":
                     if (down || (seat != 0 && seat != 6)) break;
@@ -101,13 +117,13 @@ void Players(ImmutableArray<NetClient> Clients)
                     if (seat <= 2) seat = 0;
                     break;
                 case "board":
-                    if (!hasCraft || down || seat != 0) break;
+                    if (!craftOk || down || seat != 0) break;
                     seat = 6;
                     break;
                 case "seat":
                 {
                     // aboard: take the cockpit (3), a door gun (4, 5), a bench (7), or stand up (6), if that station is free
-                    if (!hasCraft || down || seat < 3) break;
+                    if (!craftOk || down || seat < 3) break;
                     int want = (int)a.Value;
                     bool free = want switch { 3 => st.Pilot < 0, 4 => st.GunL < 0, 5 => st.GunR < 0, 6 or 7 => true, _ => false };
                     if (!free) break;
@@ -122,6 +138,14 @@ void Players(ImmutableArray<NetClient> Clients)
                     st = Vacate(st, ci.Id);
                     seat = 0;
                     break;
+                case "spend":
+                    // the pilot fired: chin gun rounds (Target 0, Value how many), a rocket (1) or a flare (2)
+                    if (seat != 3 || !craftOk) break;
+                    if (a.Target == 0) ars = ars with { Chin = Math.Max(0, ars.Chin - (int)a.Value) };
+                    if (a.Target == 1) ars = ars with { Rockets = Math.Max(0, ars.Rockets - 1) };
+                    if (a.Target == 2 && ars.Flares > 0) { ars = ars with { Flares = ars.Flares - 1 }; flares.Add(cs.Position + new Vector3(0, -2, 0)); }
+                    break;
+                case "rocket":
                 case "hit":
                 case "cannon":
                 {
@@ -131,9 +155,9 @@ void Players(ImmutableArray<NetClient> Clients)
                     if (Body.Has(te)) { unit = Body[te].Platoon; body = te.Id; }
                     else if (UnitId.Has(te)) unit = te.Id;
                     if (unit < 0) break;
-                    bool cannon = a.Kind == "cannon";
+                    bool cannon = a.Kind is "cannon" or "rocket";
                     int shooter = cannon && seat == 2 && hasVeh ? veh.Id : e.Id;
-                    shots.Add(new PlayerShot(++seq, shooter, unit, body, cannon ? c.CannonDamage : c.RifleDamage, cannon, SimTime));
+                    shots.Add(new PlayerShot(++seq, shooter, unit, body, a.Kind == "rocket" ? c.RocketDamage : cannon ? c.CannonDamage : c.RifleDamage, cannon, SimTime));
                     break;
                 }
             }
@@ -149,7 +173,7 @@ void Players(ImmutableArray<NetClient> Clients)
         if (seat == 5 && before == 5 && hasCraft) cs = cs with { GunRYaw = ci.AimYaw, GunRPitch = ci.AimPitch };
         Pose[e] = new PlayerPose(ci.Position, ci.Yaw, ci.Pitch, seat);
         float health = Strength.Has(e) ? Strength[e] : 100;
-        NetPlayer[e] = new NetPlayerView(ci.Id, ci.Name, ci.Position.X, ci.Position.Y, ci.Position.Z, ci.Yaw, ci.Pitch, health, down, seat, hasVeh ? veh.Id : -1, mark);
+        NetPlayer[e] = new NetPlayerView(ci.Id, ci.Name, ci.Position.X, ci.Position.Y, ci.Position.Z, ci.Yaw, ci.Pitch, health, down, seat, hasVeh ? veh.Id : -1, mark, Ping.Has(e) ? Ping[e] : new PingMark(0, default));
     }
     if (hasVeh)
     {
@@ -159,6 +183,56 @@ void Players(ImmutableArray<NetClient> Clients)
     }
     if (hasCraft)
     {
+        // the air war: the missile site, the Gepards
+        System.Collections.Generic.Dictionary<int, Vector3> at = new System.Collections.Generic.Dictionary<int, Vector3>();
+        foreach ((Entity b, BodyInfo bi) in Body) if (Placed.Has(b)) at[bi.Platoon] = Placed[b].To;
+        ImmutableArray<(int, Vector3)>.Builder gepards = ImmutableArray.CreateBuilder<(int, Vector3)>();
+        if (c.Mission)
+            foreach ((Entity g, UnitType ty) in Unit)
+                if (ty == UnitType.Tank && Side[g] == 1 && Strength[g] > 0 && at.TryGetValue(g.Id, out Vector3 gp)) gepards.Add((g.Id, gp));
+        bool wasLost = ars.Hp <= 0;
+        (Arsenal na, ImmutableArray<Missile> ms, ImmutableSortedDictionary<int, float> spin, ImmutableArray<Flak> flak, ImmutableArray<Vector3> fl) =
+            AirWar(Map, c, SimTime, DeltaTime, cs, ars, Missiles, flares.ToImmutable(), AaSpin, gepards.ToImmutable(), FlakShown, 0, (long)(SimTime * 1000));
+        ars = na;
+        if (!ms.SequenceEqual(Missiles)) Missiles = ms;
+        if (!spin.SequenceEqual(AaSpin)) AaSpin = spin;
+        if (!flak.SequenceEqual(FlakShown)) FlakShown = flak;
+        if (!fl.SequenceEqual(Flares)) Flares = fl;
+        if (!wasLost && ars.Hp <= 0)
+        {
+            // shot down: everyone aboard dies with it
+            foreach ((Entity pe, PlayerPose pp) in Pose)
+                if (pp.Seat >= 3 && UnitId.Has(pe) && redUnit >= 0) shots.Add(new PlayerShot(++seq, redUnit, pe.Id, -1, 1000, true, SimTime));
+            st = new CraftSeats(-1, -1, -1);
+            { ImmutableArray<string>.Builder note = ImmutableArray.CreateBuilder<string>(); note.Add($"t{SimTime:0} The gunship is down. A new one in {c.CraftRespawn:0} s"); Events = MergeEvents(Events, note); }
+        }
+        if (ars.Hp <= 0)
+        {
+            st = new CraftSeats(-1, -1, -1);
+            if (SimTime - ars.LostAt >= c.CraftRespawn)
+            {
+                Vector2 home = CraftHome(Map, hm);
+                cs = new CraftState(new Vector3(home.X, CraftGround(Map, hm, new Vector3(home.X, 0, home.Y), 0), home.Y), Vector3.Zero, 0, 0, 0, 0, 0, 0, 0);
+                ars = FullArsenal(c);
+            }
+        }
+        else
+        {
+            // loading and repairs, landed at home
+            Vector2 home = CraftHome(Map, hm);
+            float agl = cs.Position.Y - CraftGround(Map, hm, cs.Position, cs.Yaw);
+            if (agl < 3 && Vector2.Distance(new Vector2(cs.Position.X, cs.Position.Z), home) < c.ResupplyRadius)
+            {
+                bool Every(float s) => (int)(SimTime / s) != (int)((SimTime - DeltaTime) / s);
+                ars = ars with
+                {
+                    Chin = Math.Min(c.ChinRounds, ars.Chin + (Every(0.1f) ? 20 : 0)),
+                    Rockets = Math.Min(c.CraftRockets, ars.Rockets + (Every(2) ? 1 : 0)),
+                    Flares = Math.Min(c.Flares, ars.Flares + (Every(4) ? 1 : 0)),
+                    Hp = MathF.Min(100, ars.Hp + 4 * DeltaTime),
+                };
+            }
+        }
         if (st.Pilot < 0)
         {
             // nobody flying: it levels out and lets itself down gently where it is
@@ -169,7 +243,9 @@ void Players(ImmutableArray<NetClient> Clients)
         Craft[craft] = cs;
         Stations[craft] = st;
         NetCraft[craft] = new NetCraftView(cs.Position.X, cs.Position.Y, cs.Position.Z, cs.Velocity.X, cs.Velocity.Y, cs.Velocity.Z, cs.Yaw, cs.Pitch, cs.Roll,
-            cs.GunLYaw, cs.GunLPitch, cs.GunRYaw, cs.GunRPitch, st.Pilot, st.GunL, st.GunR);
+            cs.GunLYaw, cs.GunLPitch, cs.GunRYaw, cs.GunRPitch, st.Pilot, st.GunL, st.GunR, ars.Chin, ars.Rockets, ars.Flares, ars.Hp, ars.Lock, ars.Hp <= 0,
+            ars.Hp > 0 && Vector2.Distance(new Vector2(cs.Position.X, cs.Position.Z), CraftHome(Map, hm)) < c.ResupplyRadius && cs.Position.Y - CraftGround(Map, hm, cs.Position, cs.Yaw) < 3);
+        if (Munitions[craft] != ars) Munitions[craft] = ars;
     }
     foreach (int cid in inspect.Keys.ToArray()) if (!Clients.Any(k => k.Id == cid)) inspect.Remove(cid);
     ImmutableSortedDictionary<int, int> insp = inspect.ToImmutable();

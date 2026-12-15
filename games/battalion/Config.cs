@@ -19,6 +19,23 @@ record Config
     // The playtest's mission (Mission): no war between two sides, only Red's defences around the great gun, which fires every GunEvery seconds, and the players.
     public bool Mission { get; init; } = true;
     public float GunEvery { get; init; } = 75;
+    // The gunship: chin gun rounds, rockets, flares; what a rocket does to what it hits (and to soldiers within RocketSplash m: the client says who); its
+    // resupply (landed within ResupplyRadius m of where it starts), and how long a lost one takes to be replaced.
+    public int ChinRounds { get; init; } = 900;
+    public int CraftRockets { get; init; } = 16;
+    public int Flares { get; init; } = 6;
+    public float RocketDamage { get; init; } = 120;
+    public float ResupplyRadius { get; init; } = 120;
+    public float CraftRespawn { get; init; } = 60;
+    // Air defence (AirWar): the missile site's ceiling (m above the ground), how long it tracks before it fires, its missiles; the Gepards.
+    public float Ceiling { get; init; } = 150;
+    public float LockTime { get; init; } = 4;
+    public float MissileSpeed { get; init; } = 280;
+    public float MissileTurn { get; init; } = 0.9f;
+    public float MissileDamage { get; init; } = 55;
+    public float AaRange { get; init; } = 2200;
+    public float AaSpinUp { get; init; } = 2;
+    public float AaDamage { get; init; } = 0.35f;
     // A battalion comes to each side this often (Reinforce), in battle seconds.
     public float ReinforceSeconds { get; init; } = 60;
     // No battalion comes to a side that has this many.

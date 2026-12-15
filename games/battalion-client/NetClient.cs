@@ -89,6 +89,11 @@ public sealed class PlayerView
     public int LaserSeq;
     public Godot.Vector3 LaserFrom, LaserTo;
     public float LaserDistance;
+    /// <summary>Godot's ticks (ms) when the laser mark last changed: a mark that keeps changing is being held on its spot.</summary>
+    public ulong LaserAt;
+    // the newest ping (PingSeq 0: none yet)
+    public int PingSeq;
+    public Godot.Vector3 PingPoint;
 }
 
 public sealed class VehicleView
@@ -103,7 +108,9 @@ public sealed class CraftView
 {
     public int Id, Pilot = -1, GunL = -1, GunR = -1;
     public Godot.Vector3 Position, Velocity;
-    public float Yaw, Pitch, Roll, GunLYaw, GunLPitch, GunRYaw, GunRPitch;
+    public float Yaw, Pitch, Roll, GunLYaw, GunLPitch, GunRYaw, GunRPitch, Hp = 100;
+    public int Chin, Rockets, Flares, Lock;
+    public bool Lost, Loading;
     /// <summary>Godot's ticks (ms) when it arrived.</summary>
     public ulong At;
 }
@@ -175,6 +182,12 @@ public sealed class NetClient : INetEventListener
     private readonly HashSet<long> _fxSeen = new();
     /// <summary>The mission's great gun (null: none).</summary>
     public GunInfo Gun;
+    /// <summary>The air war (NetAir): missiles in flight (where, velocity, chasing a flare), flares burning, the Gepards' latest bursts (from, to, SimTime).</summary>
+    public List<(Godot.Vector3 P, Godot.Vector3 V, bool Fooled)> Missiles = new();
+    public List<Godot.Vector3> FlaresBurning = new();
+    /// <summary>Godot's ticks (ms) when the air war last came.</summary>
+    public ulong AirAt;
+    public List<(Godot.Vector3 From, Godot.Vector3 To, float T)> Flak = new();
     public readonly ServerClock Clock = new();
     public int ClockVersion;
     /// <summary>The frame of the server's AI tick (0..9) at Clock.Cursor: bodies are (Phase + 1) / 10 of the way, 0 at 9.</summary>
@@ -343,6 +356,14 @@ public sealed class NetClient : INetEventListener
                 Recent = Arr(x, "Recent", q => q.GetString()),
                 Goals = Arr(x, "Goals", q => new GoalMarkView(F(q, "X"), F(q, "Z"), S(q, "Kind"), S(q, "Mode"), F(q, "Score"), B(q, "Chosen"), S(q, "Terms"))),
             });
+        if (g.TryGetProperty("NetAir", out JsonElement air) && air.ValueKind == JsonValueKind.Object)
+        {
+            Godot.Vector3 P(JsonElement q) => new Godot.Vector3(F(q, "X"), F(q, "Y"), F(q, "Z"));
+            AirAt = Godot.Time.GetTicksMsec();
+            Missiles = new(Arr(air, "Missiles", q => (P(q.GetProperty("P")), P(q.GetProperty("V")), B(q, "Fooled"))));
+            FlaresBurning = new(Arr(air, "Flares", P));
+            Flak = new(Arr(air, "Flak", q => (P(q.GetProperty("From")), P(q.GetProperty("To")), F(q, "T"))));
+        }
         if (g.TryGetProperty("NetGun", out JsonElement gun) && gun.ValueKind == JsonValueKind.Object)
             Gun = new GunInfo(F(gun, "X"), F(gun, "Z"), F(gun, "Yaw"), F(gun, "Last"), I(gun, "Shots"), F(gun, "Hp"));
         if (g.TryGetProperty("NetStatus", out JsonElement s) && s.ValueKind == JsonValueKind.Object)
@@ -443,9 +464,16 @@ public sealed class NetClient : INetEventListener
                 pl.Pitch = F(v, "Pitch"); pl.Health = F(v, "Health"); pl.Down = B(v, "Down"); pl.Seat = I(v, "Seat"); pl.Vehicle = I(v, "Vehicle");
                 if (v.TryGetProperty("Laser", out JsonElement mark) && mark.ValueKind == JsonValueKind.Object)
                 {
-                    pl.LaserSeq = I(mark, "Seq"); pl.LaserDistance = F(mark, "Distance");
+                    int lseq = I(mark, "Seq");
+                    if (lseq != pl.LaserSeq) pl.LaserAt = Godot.Time.GetTicksMsec();
+                    pl.LaserSeq = lseq; pl.LaserDistance = F(mark, "Distance");
                     if (mark.TryGetProperty("From", out JsonElement lf)) pl.LaserFrom = new Godot.Vector3(F(lf, "X"), F(lf, "Y"), F(lf, "Z"));
                     if (mark.TryGetProperty("To", out JsonElement lt)) pl.LaserTo = new Godot.Vector3(F(lt, "X"), F(lt, "Y"), F(lt, "Z"));
+                }
+                if (v.TryGetProperty("Ping", out JsonElement ping) && ping.ValueKind == JsonValueKind.Object)
+                {
+                    pl.PingSeq = I(ping, "Seq");
+                    if (ping.TryGetProperty("Point", out JsonElement pp)) pl.PingPoint = new Godot.Vector3(F(pp, "X"), F(pp, "Y"), F(pp, "Z"));
                 }
             }
             foreach (int id in new List<int>(Players.Keys)) if (!seen.Contains(id)) Players.Remove(id);
@@ -478,6 +506,7 @@ public sealed class NetClient : INetEventListener
                 k.Yaw = F(v, "Yaw"); k.Pitch = F(v, "Pitch"); k.Roll = F(v, "Roll");
                 k.GunLYaw = F(v, "GunLYaw"); k.GunLPitch = F(v, "GunLPitch"); k.GunRYaw = F(v, "GunRYaw"); k.GunRPitch = F(v, "GunRPitch");
                 k.Pilot = I(v, "Pilot"); k.GunL = I(v, "GunL"); k.GunR = I(v, "GunR");
+                k.Chin = I(v, "Chin"); k.Rockets = I(v, "Rockets"); k.Flares = I(v, "Flares"); k.Hp = F(v, "Hp"); k.Lock = I(v, "Lock"); k.Lost = B(v, "Lost"); k.Loading = B(v, "Loading");
                 k.At = Godot.Time.GetTicksMsec();
             }
             foreach (int id in new List<int>(Crafts.Keys)) if (!seen.Contains(id)) Crafts.Remove(id);

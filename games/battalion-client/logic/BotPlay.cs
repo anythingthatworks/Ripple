@@ -28,7 +28,7 @@ void BotPlay(Written<long> FrameCount)
         }
         ImmutableArray<int> seen = BotSight.Visible;
         bool vehOk = v.Exists && !v.Down;
-        if (Args.Bot is "pilot" or "rider" or "jumper") (c, m) = CraftBot(Args.Bot, Server, Body, Seat, InCraft, m, t, dt, seen);
+        if (Args.Bot is "pilot" or "highpilot" or "rider" or "jumper") (c, m) = CraftBot(Args.Bot, Server, Body, Seat, InCraft, m, t, dt, seen);
         else if (Seat == 0)
         {
             float toVeh = Vector3.Distance(Body.Player, Body.Vehicle);

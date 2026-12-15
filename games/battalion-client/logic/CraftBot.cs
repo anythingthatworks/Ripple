@@ -1,4 +1,4 @@
-// The dropship bots. "pilot" walks to the dropship, climbs in, goes to the cockpit and, once it has been aboard 12 s (time
+// The dropship bots ("highpilot": a pilot that flies too high, below). "pilot" walks to the dropship, climbs in, goes to the cockpit and, once it has been aboard 12 s (time
 // for others to board), climbs to about 50 m and heads for the battlefield's middle, then circles it 600 m out. "rider"
 // climbs in, walks around the bay for 8 s, then takes the left door gun and shoots the nearest enemy it can see (or sprays
 // the ground below now and then). "jumper" climbs in, rides for 20 s, then steps out of the right door. m.StuckT counts the
@@ -23,8 +23,8 @@
     if (seat == 6)
     {
         Vector3[] round = [new(-1.2f, 0.6f, 3.2f), new(1.2f, 0.6f, -2.0f), new(1.2f, 0.6f, 3.2f), new(-1.2f, 0.6f, -2.0f)];
-        bool settle = role == "pilot" || (role == "rider" && m.StuckT >= 8);
-        Vector3 goal = role == "pilot" ? StationSpot(3) : role == "jumper" ? (m.StuckT > 20 ? new Vector3(4, 0.6f, 0) : new Vector3(0.5f, 0.6f, 0)) : settle ? StationSpot(4) : round[(int)(m.StuckT / 2) % 4];
+        bool settle = role is "pilot" or "highpilot" || (role == "rider" && m.StuckT >= 8);
+        Vector3 goal = role is "pilot" or "highpilot" ? StationSpot(3) : role == "jumper" ? (m.StuckT > 20 ? new Vector3(4, 0.6f, 0) : new Vector3(0.5f, 0.6f, 0)) : settle ? StationSpot(4) : round[(int)(m.StuckT / 2) % 4];
         Vector3 to = goal - b.Aboard;
         float d = new Vector2(to.X, to.Z).Length();
         if (d < 0.8f && settle)
@@ -41,8 +41,12 @@
         Vector3 flat = new Vector3(b.Craft.X, 0, b.Craft.Z);
         float r = Vector3.Distance(flat, middle);
         float yaw = r > 700 ? YawTo(flat, middle) : YawTo(middle, flat) + MathF.PI / 2 - Math.Clamp((r - 600) / 200, -0.5f, 0.5f);
-        float lift = b.CraftAgl < 40 ? 1 : b.CraftAgl > 60 ? -0.6f : 0;
+        // "highpilot" flies too high (220 m, for the missile site), pops flares when a missile comes, and fires the chin guns and rockets now and then
+        bool high = role == "highpilot";
+        float want = high ? 220 : 50;
+        float lift = b.CraftAgl < want - 10 ? 1 : b.CraftAgl > want + 10 ? -0.6f : 0;
         c = c with { Move = new Vector2(0, b.CraftAgl < 25 ? 0 : 1), Lift = lift, Aim = true, AimYawTo = yaw };
+        if (high) c = c with { Flare = s.Craft.Lock == 2, Fire = t % 6 < 1, Zoom = t % 15 < 0.5f };
     }
     else if (seat == 4 || seat == 5)
     {

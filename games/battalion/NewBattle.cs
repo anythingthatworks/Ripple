@@ -62,7 +62,12 @@ craft:
     // the dropship, landed on the other side of the start
     foreach ((Entity e, CraftState _) in Craft) Destroy(e);
     Entity k = Spawn();
-    Vector2 kp = new Vector2(p.X - 18, p.Y + 4);
+    Vector2 kp = CraftHome(Map, c.HexMeters);
     Craft[k] = new CraftState(new Vector3(kp.X, CraftGround(Map, c.HexMeters, new Vector3(kp.X, 0, kp.Y), 0), kp.Y), Vector3.Zero, 0, 0, 0, 0, 0, 0, 0);
     Stations[k] = new CraftSeats(-1, -1, -1);
+    Munitions[k] = FullArsenal(c);
+    Missiles = ImmutableArray<Missile>.Empty;
+    Flares = ImmutableArray<Vector3>.Empty;
+    FlakShown = ImmutableArray<Flak>.Empty;
+    AaSpin = ImmutableSortedDictionary<int, float>.Empty;
 }

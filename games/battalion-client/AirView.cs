@@ -1,0 +1,93 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+
+namespace Battalion;
+
+/// <summary>
+/// The air war as the server reports it (NetAir): missiles from the off-map site (a hot glow with a smoke trail and a rising whistle), flares (white-hot
+/// falling balls), and the Gepards' bursts (streams of tracers toward the gunship that pop into black puffs). The pilot hears the missile site's lock as a
+/// beeping tone: slow while its radar has him, fast while a missile is coming.
+/// </summary>
+public partial class AirView : Node3D
+{
+    private NetClient _net;
+    private UnitsView _units;
+    private Sounds _sounds;
+    private Smoke _smoke;
+    private readonly List<MeshInstance3D> _missiles = new(), _flares = new();
+    private float _lastFlak = -1, _beep;
+    private StandardMaterial3D _hot, _white;
+
+    public void Init(NetClient net, UnitsView units)
+    {
+        (_net, _units, _sounds, _smoke) = (net, units, units.SoundsNode, units.SmokeNode);
+        _hot = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(1, 0.6f, 0.25f), EmissionEnabled = true, Emission = new Color(1, 0.5f, 0.2f), EmissionEnergyMultiplier = 8 };
+        _white = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(1, 1, 0.9f), EmissionEnabled = true, Emission = new Color(1, 1, 0.85f), EmissionEnergyMultiplier = 10 };
+    }
+
+    private MeshInstance3D Ball(List<MeshInstance3D> pool, int i, StandardMaterial3D m, float r)
+    {
+        while (pool.Count <= i)
+        {
+            MeshInstance3D b = new MeshInstance3D { Mesh = new SphereMesh { Radius = r, Height = 2 * r, RadialSegments = 8, Rings = 4 }, MaterialOverride = m, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            AddChild(b);
+            pool.Add(b);
+        }
+        return pool[i];
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_net == null) return;
+        float dt = (float)delta;
+        Vector3 eye = GetViewport().GetCamera3D()?.GlobalPosition ?? Vector3.Zero;
+        float Big(Vector3 p) => Math.Max(1, eye.DistanceTo(p) / 150);
+        int i = 0;
+        foreach ((Vector3 p, Vector3 v, bool _) in _net.Missiles)
+        {
+            MeshInstance3D b = Ball(_missiles, i++, _hot, 1.2f);
+            // where it is now: it flies on between messages
+            float age = Math.Min(0.3f, (Godot.Time.GetTicksMsec() - _net.AirAt) / 1000f);
+            b.GlobalPosition = p + v * age;
+            b.Scale = Vector3.One * Big(b.GlobalPosition);
+            b.Visible = true;
+            _smoke.Puff(b.GlobalPosition - v.Normalized() * 3, Vector3.Up * 0.5f, 1.2f, 4, 5, new Color(0.85f, 0.85f, 0.85f, 0.6f));
+        }
+        for (; i < _missiles.Count; i++) _missiles[i].Visible = false;
+        i = 0;
+        foreach (Vector3 p in _net.FlaresBurning)
+        {
+            MeshInstance3D b = Ball(_flares, i++, _white, 0.8f);
+            b.GlobalPosition = p;
+            b.Scale = Vector3.One * Big(p);
+            b.Visible = true;
+            if ((Engine.GetProcessFrames() + (ulong)i) % 3 == 0) _smoke.Puff(p, Vector3.Up, 0.8f, 3, 4, new Color(0.9f, 0.9f, 0.9f, 0.5f));
+        }
+        for (; i < _flares.Count; i++) _flares[i].Visible = false;
+        // Gepard bursts: each once
+        foreach ((Vector3 from, Vector3 to, float t) in _net.Flak)
+        {
+            if (t <= _lastFlak) continue;
+            for (int k = 0; k < 6; k++)
+            {
+                Vector3 jitter = new Vector3(MathF.Sin(t * 13 + k * 7), MathF.Sin(t * 17 + k * 3), MathF.Sin(t * 11 + k * 5)) * 6;
+                _units.LocalTracer(from, to + jitter, true, false);
+                _smoke.Puff(to + jitter * 1.5f, Vector3.Zero, 1.5f, 4, 2.5f, new Color(0.1f, 0.1f, 0.1f, 0.7f));
+            }
+            _sounds.Play("cannon", from);
+        }
+        foreach ((Vector3 _, Vector3 _, float t) in _net.Flak) _lastFlak = Math.Max(_lastFlak, t);
+        // the pilot's lock tone
+        CraftView craft = null;
+        foreach (CraftView k in _net.Crafts.Values) craft = k;
+        PlayerView me = _net.Me();
+        bool pilot = me != null && me.Seat == 3 && craft != null;
+        _beep -= dt;
+        if (pilot && craft.Lock is 1 or 2 && _beep <= 0)
+        {
+            _beep = craft.Lock == 2 ? 0.15f : 0.6f;
+            _sounds.PlayHere("beep");
+        }
+    }
+}

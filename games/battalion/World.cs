@@ -22,6 +22,8 @@ record World
     public byte[] OccMaskL { get; init; }
     public ImmutableArray<int> Territory { get; init; } // StrategyMap.Territory
     public int Winner { get; set; }
+    // The dead players wait (no respawn): their gunship is lost and its replacement has not come yet.
+    public bool HoldDead { get; init; }
     public ImmutableArray<FxRec>.Builder Fx { get; init; }
     public ImmutableArray<string>.Builder Log { get; init; }
     public ImmutableArray<SpawnReq>.Builder Spawns { get; init; }

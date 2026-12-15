@@ -66,7 +66,8 @@ public partial class Main : Node3D
     private Vector3 _ovFocus;
     private float _ovZoom = 1;
     private ImmutableArray<RayHit> _answers = ImmutableArray<RayHit>.Empty;
-    private float _teleportAt = -99, _mountAt = -99, _craftAt = -99, _hitsAt = -99, _laserAt = -99, _tracersAt = -99;
+    private float _teleportAt = -99, _mountAt = -99, _craftAt = -99, _hitsAt = -99, _laserAt = -99, _tracersAt = -99, _spendAt = -99;
+    private bool _wasLasing;
     private HudView _hudView = new("", "", false, 0, "");
     private CameraCmd _camera = new("overview", 75, 55, 0);
 
@@ -118,6 +119,9 @@ public partial class Main : Node3D
         _gun = new GunView();
         AddChild(_gun);
         _gun.Init(_terrain, _units.SoundsNode, _units.SmokeNode);
+        AirView air = new AirView();
+        AddChild(air);
+        air.Init(_net, _units);
         LaserView lasers = new LaserView();
         AddChild(lasers);
         lasers.Init(_net);
@@ -481,7 +485,10 @@ public partial class Main : Node3D
             R.SetInput("Mouse", new MouseState(new V2(_mouseDelta.X, _mouseDelta.Y), mouse && Input.IsMouseButtonPressed(MouseButton.Left),
                 mouse && Input.IsMouseButtonPressed(MouseButton.Right), mouse && Input.MouseMode == Input.MouseModeEnum.Captured));
             R.SetInput("Body", report);
-            if (_serverSeen != _net.Version) { _serverSeen = _net.Version; R.SetInput("Server", ServerNow()); }
+            // a lase goes stale without a message: while any is fresh, the server's view is looked at again every frame
+            bool lasing = _net.Players.Values.Any(p => p.LaserSeq > 0 && Godot.Time.GetTicksMsec() - p.LaserAt < 800);
+            if (_serverSeen != _net.Version || lasing || _wasLasing) { _serverSeen = _net.Version; R.SetInput("Server", ServerNow()); }
+            _wasLasing = lasing;
             if (!_waterSent && _net.Map != null) { _waterSent = true; R.SetInput("Water", WaterNow()); }
             R.SetInput("Rays", _answers);
             return _keys;
@@ -523,7 +530,15 @@ public partial class Main : Node3D
             me == null ? new PlayerInfo(false, 0, 100, false) : new PlayerInfo(true, me.Seat, me.Health, me.Down),
             v == null ? new VehicleInfo(false, -1, V3.Zero, 0, 100, false, -1, -1) : new VehicleInfo(true, v.Id, new V3(v.X, v.Y, v.Z), v.Yaw, v.Health, v.Down, v.Driver, v.Gunner),
             sides, [.. _net.Events], enemies,
-            k == null ? new CraftInfo(false, -1, V3.Zero, 0, -1, -1, -1) : new CraftInfo(true, k.Id, N(k.Position), k.Yaw, k.Pilot, k.GunL, k.GunR));
+            k == null ? new CraftInfo(false, -1, V3.Zero, 0, -1, -1, -1) : new CraftInfo(true, k.Id, N(k.Position), k.Yaw, k.Pilot, k.GunL, k.GunR, k.Chin, k.Rockets, k.Flares, k.Hp, k.Lock, k.Lost, k.Loading),
+            Lasing());
+    }
+
+    /// <summary>The spots players are lasing now: their mark changed within the last 0.7 s.</summary>
+    private ImmutableArray<Lase> Lasing()
+    {
+        ulong now = Godot.Time.GetTicksMsec();
+        return _net.Players.Values.Where(p => p.LaserSeq > 0 && !p.Down && now - p.LaserAt < 700).Select(p => new Lase(p.Client, p.Name, N(p.LaserTo))).ToImmutableArray();
     }
 
     private WaterMap WaterNow()
@@ -590,6 +605,8 @@ public partial class Main : Node3D
         if (boarding.At != _craftAt && boarding.At >= 0) { _craftAt = boarding.At; foreach (ClientAction a in boarding.Actions) _net.SendAction(a); }
         Sent hits = Out<Sent>("HitsSent");
         if (hits.At != _hitsAt) { _hitsAt = hits.At; foreach (ClientAction a in hits.Actions) _net.SendAction(a); }
+        Sent spend = Out<Sent>("SpendSent");
+        if (spend.At != _spendAt && spend.At >= 0) { _spendAt = spend.At; foreach (ClientAction a in spend.Actions) _net.SendAction(a); }
         Sent laser = Out<Sent>("LaserSent");
         if (laser.At != _laserAt && laser.At >= 0) { _laserAt = laser.At; foreach (ClientAction a in laser.Actions) _net.SendAction(a); }
         _sendT -= 1f / 60;

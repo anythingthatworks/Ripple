@@ -7,7 +7,7 @@ void UpkeepPhase(World w)
         ref UnitState u = ref w.U[i];
         if (!u.Alive)
         {
-            if (IsPlayerT(u.Type) && u.DownUntil >= 0 && w.T >= u.DownUntil)
+            if (IsPlayerT(u.Type) && u.DownUntil >= 0 && w.T >= u.DownUntil && !w.HoldDead)
             {
                 u.Strength = 100;
                 u.DownUntil = -1;

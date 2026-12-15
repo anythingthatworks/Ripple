@@ -19,6 +19,7 @@
         return (c, m with { StuckT = 0 });
     }
     if (!aboard) return (c, m);
+    if (role is "pilot" or "highpilot" && seat is 4 or 5 or 7) return (c with { Mount = t % 2 < 0.2f }, m); // respawned on a gun or bench: up, to the cockpit
     m = m with { StuckT = m.StuckT + dt };
     if (seat == 6)
     {

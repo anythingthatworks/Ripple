@@ -12,7 +12,7 @@ void DirectFire(World w, ref UnitState u, Func<UnitState, UnitState, bool, bool>
     for (int j = 0; j < w.U.Length; j++)
     {
         UnitState e = w.U[j];
-        if (!e.Alive || e.Side == u.Side || e.Ride >= 0) continue;
+        if (!e.Alive || e.Side == u.Side || e.Ride >= 0 || e.BleedUntil >= 0) continue; // a downed player is no target (stray rounds can still find him)
         float d = UDist(w, u, e);
         if (d > RangeOf(w, u.Type, u.Tile, e.Tile) + 1e-6f) continue;
         if (!CanSpot(w, u, e)) continue;

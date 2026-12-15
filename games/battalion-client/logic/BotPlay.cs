@@ -34,8 +34,10 @@ void BotPlay(Written<long> FrameCount)
         {
             Mate held = Dragging;
             Mate hurt = Server.Mates.Where(x => x.Client != Server.MyId && x.Bleed >= 0 && !x.Down && x.Seat == 0).OrderBy(x => Vector3.Distance(x.Position, Body.Player)).FirstOrDefault();
-            Vector3 home = new(Server.StartX, 0, Server.StartZ);
-            if (held is not null) c = c with { Move = new Vector2(0, 1), Aim = true, AimYawTo = YawTo(Body.Player, home), AimPitchTo = 0 };
+            // to the gunship when there is one (E there takes him aboard: medevac), else to the start
+            bool ship = Server.Craft.Exists && !Server.Craft.Lost;
+            Vector3 home = ship ? Body.Craft : new(Server.StartX, 0, Server.StartZ);
+            if (held is not null) c = c with { Move = new Vector2(0, 1), Aim = true, AimYawTo = YawTo(Body.Player, home), AimPitchTo = 0, Mount = ship && Vector3.Distance(Body.Player, Body.Craft) < 9 && t % 1 < 0.5f };
             else if (hurt is not null)
             {
                 float dh = Vector3.Distance(hurt.Position, Body.Player);
@@ -65,8 +67,13 @@ void BotPlay(Written<long> FrameCount)
                 c = c with { Move = new Vector2(0, 1), Sprint = true, Aim = true, AimYawTo = YawTo(Body.Player, Body.Vehicle), AimPitchTo = 0 };
             else if (!(Args.Bot == "gunner" && vehOk && toVeh < 150))
             {
+                // the anti-tank man fires his launcher at armour he can see within 500 m
+                EnemyBody armour = Server.Me.Kit == "at" && AtRockets > 0 ? Server.Enemies.Where(e => e.Kind != "Inf" && seen.Contains(e.Id) && Vector3.Distance(e.Position, Body.Eye) < 500)
+                    .OrderBy(e => Vector3.Distance(e.Position, Body.Eye)).FirstOrDefault() : null;
                 (EnemyBody target, float _) = NearestEnemy(Server.Enemies, Body.Player, Args.Bot == "lase" ? 1500 : 350, seen, true, Args.Bot != "lase");
-                if (target is not null)
+                if (armour is not null)
+                    c = c with { Aim = true, AimYawTo = YawTo(Body.Eye, armour.Position), AimPitchTo = PitchTo(Body.Eye, armour.Position), Tool = 3, Fire = Tool == 3 };
+                else if (target is not null)
                 {
                     float jitter = ChaosRange(-0.005f, 0.005f, FrameCount.Value);
                     c = c with { Aim = true, AimYawTo = YawTo(Body.Eye, target.Position) + jitter, AimPitchTo = PitchTo(Body.Eye, target.Position) + jitter, Zoom = true, Fire = true, Tool = Args.Bot == "lase" ? 2 : 1 };

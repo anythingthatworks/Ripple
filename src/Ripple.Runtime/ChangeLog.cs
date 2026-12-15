@@ -5,13 +5,14 @@ public sealed record Change(long Frame, int? Entity, object? Value, string By);
 
 /// <summary>
 /// The long, sparse history next to the frame ring: every change of every variable, the last <see cref="PerVariable"/> per
-/// variable. A variable that changes rarely (a unit's plan, an owner) is covered far further back than the ring's 600
+/// component and <see cref="PerGlobal"/> per global (a global's value is often a whole map or list, so thousands of them would
+/// keep a running game's memory growing for an hour). A variable that changes rarely (a unit's plan, an owner) is covered far further back than the ring's 600
 /// frames, which is what "why has this been stuck for two minutes" needs. Values are the immutable state values themselves,
 /// so a change costs one reference. A timeline cut by an edit in the past drops its later changes.
 /// </summary>
 public sealed class ChangeLog
 {
-    public const int PerVariable = 4096;
+    public const int PerVariable = 4096, PerGlobal = 256;
     private readonly Dictionary<string, List<Change>> _changes = new(StringComparer.Ordinal);
 
     /// <summary>The newest frame recorded: frames at or before it are not recorded again when history recomputes them.</summary>
@@ -21,10 +22,8 @@ public sealed class ChangeLog
     {
         if (!_changes.TryGetValue(variable, out List<Change>? list)) _changes[variable] = list = [];
         list.Add(change);
-        if (list.Count > PerVariable * 2) list.RemoveRange(0, list.Count - PerVariable);
-        // A global that changes nearly every frame is as well covered by the ring, and its values can be big: only as many as that.
-        else if (change.Entity is null && list.Count > TraceBuffer.DefaultCapacity * 2 && change.Frame - list[^TraceBuffer.DefaultCapacity].Frame < TraceBuffer.DefaultCapacity * 2)
-            list.RemoveRange(0, list.Count - TraceBuffer.DefaultCapacity);
+        int keep = change.Entity is null ? PerGlobal : PerVariable;
+        if (list.Count > keep * 2) list.RemoveRange(0, list.Count - keep);
     }
 
     internal void EndFrame(long frame) => Head = Math.Max(Head, frame);

@@ -1,10 +1,12 @@
 // The fire phase's shots become rounds waiting to go off, raggedly, at the pace real weapons fire aimed.
 //  An infantry squad's shot is four seconds of fire: its machine gunners each fire a burst of 10, and every rifleman a quick burst of three
 //  (45 a minute) when they fire heavily, else one gunner and a third of the riflemen in turn. Pinned men mostly keep their heads down.
+//  Heavy weapons (tank guns, rockets) go off no sooner than Charge seconds after the order, and clients draw them charging up (Clock), so their target can see it coming.
 //  A rocket comes from the man with the launcher (Arms). A tank fires its main gun when the shot is heavy, and at soft targets ten rounds
 //  of its machine gun. A battery's fire mission is TypeCfg.Burst shells a gun, a quarter of a minute apart.
 ImmutableArray<Round> LaunchRounds(World w, ImmutableArray<Hitbox> boxes, long seq)
 {
+    const float Charge = 1.2f;
     ImmutableArray<Round>.Builder rounds = ImmutableArray.CreateBuilder<Round>();
     foreach (FxRec s in w.Fx)
     {
@@ -17,6 +19,7 @@ ImmutableArray<Round> LaunchRounds(World w, ImmutableArray<Hitbox> boxes, long s
         void Fire(Hitbox h, string kind, int count, float after, float late, float apart)
         {
             float start = after + Hash01(seq + 1, 9) * late;
+            if (kind is "tank" or "rocket") start = MathF.Max(start, Charge); // a heavy weapon charges up where all can see it first
             long burst = seq + 1;
             for (int i = 0; i < count; i++)
                 rounds.Add(new Round(++seq, kind, s.Side, s.From, shooter, h.Body, s.To, s.ToTile, Vector3.Zero, Vector3.Zero, -(start + i * apart), 0, s.Unseen, s.Hidden, 0, reach, -1, burst));

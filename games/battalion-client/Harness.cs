@@ -22,7 +22,7 @@ public partial class Main
     private Vector3 _watchAt, _watchFrom;
     private float _watchT;
     private float _spectateAt = -1, _pickAt = -1;
-    private float _vistaAt = -1;
+    private float _vistaAt = -1, _gunAt = -1;
     private bool _watchRiders, _watchWreck;
     private bool _strategyAtStart;
     private float _ovStartZoom = 1;
@@ -52,6 +52,7 @@ public partial class Main
             if (args[i] == "--spectate") _spectateAt = F();
             if (args[i] == "--pick") _pickAt = F();
             if (args[i] == "--vista") _vistaAt = F();
+            if (args[i] == "--watch-gun") _gunAt = F();
             if (args[i] == "--strategy") _strategyAtStart = v == "1";
             if (args[i] == "--ov-zoom") _ovStartZoom = F();
             if (args[i] == "--ov-hex") _ovStartHex = int.Parse(v);
@@ -72,6 +73,7 @@ public partial class Main
         if (_watchTrench || _watchRocket) WatchSoldiers(dt);
         if (_spectateAt >= 0 && _clock > _spectateAt && _terrain?.Map != null && _net.Bodies.Count > 0) { _spectateAt = -1; SpectateFight(); }
         if (_vistaAt >= 0 && _clock > _vistaAt && _terrain?.Map != null) { _vistaAt = -1; Vista(); }
+        if (_gunAt >= 0 && _clock > _gunAt && _terrain?.Map != null && _net.Gun != null) { _gunAt = -1; WatchGun(); }
         if (_pickAt >= 0 && _clock > _pickAt && _spectator.Active) { _pickAt = -1; PickNearestRed(); }
         if (_net.Events.Length > 0 && _net.Events[0] != _lastEvent)
         {
@@ -243,6 +245,17 @@ public partial class Main
         eye.Y = _terrain.HeightAt(eye.X, eye.Z) + 120;
         _spectator.Enter(new Transform3D(Basis.Identity, eye).LookingAt(centre, Vector3.Up));
         Log($"vista from ({eye.X:0},{eye.Y:0},{eye.Z:0})");
+    }
+
+    /// <summary>--watch-gun s: the debug camera 900 m in front of the great gun, on the players' side, 60 m up, looking at it.</summary>
+    private void WatchGun()
+    {
+        GunInfo g = _net.Gun;
+        Vector3 gun = new Vector3(g.X, _terrain.HeightAt(g.X, g.Z) + 30, g.Z);
+        Vector3 eye = gun + new Vector3(MathF.Sin(g.Yaw) * 900, 0, -MathF.Cos(g.Yaw) * 900) + new Vector3(250, 0, 0);
+        eye.Y = _terrain.HeightAt(eye.X, eye.Z) + 60;
+        _spectator.Enter(new Transform3D(Basis.Identity, eye).LookingAt(gun, Vector3.Up));
+        Log($"watching the gun from ({eye.X:0},{eye.Y:0},{eye.Z:0})");
     }
 
     /// <summary>--pick s: a left click on the red body nearest the debug camera that is in view.</summary>

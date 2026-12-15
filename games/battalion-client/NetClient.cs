@@ -172,6 +172,9 @@ public sealed class NetClient : INetEventListener
     public string[] Events = Array.Empty<string>();
     public (int Kills, int Losses, int Caps)[] Sides = Array.Empty<(int, int, int)>();
     public readonly List<FxView> NewFx = new();
+    private readonly HashSet<long> _fxSeen = new();
+    /// <summary>The mission's great gun (null: none).</summary>
+    public GunInfo Gun;
     public readonly ServerClock Clock = new();
     public int ClockVersion;
     /// <summary>The frame of the server's AI tick (0..9) at Clock.Cursor: bodies are (Phase + 1) / 10 of the way, 0 at 9.</summary>
@@ -291,7 +294,7 @@ public sealed class NetClient : INetEventListener
         {
             long cursor = c.TryGetProperty("cursor", out JsonElement cv) ? cv.GetInt64() : -1;
             // back in time, or far ahead: what was flying is gone, and the rounds of that moment arrive again below
-            if (Clock.Cursor >= 0 && (cursor < Clock.Cursor || cursor > Clock.Cursor + 40)) { Clock.Jumps++; _lastFxSeq = -1; }
+            if (Clock.Cursor >= 0 && (cursor < Clock.Cursor || cursor > Clock.Cursor + 40)) { Clock.Jumps++; _lastFxSeq = -1; _fxSeen.Clear(); }
             Clock.Cursor = cursor;
             Clock.Head = c.TryGetProperty("head", out JsonElement hv) ? hv.GetInt64() : -1;
             Clock.Mode = S(c, "mode");
@@ -340,6 +343,8 @@ public sealed class NetClient : INetEventListener
                 Recent = Arr(x, "Recent", q => q.GetString()),
                 Goals = Arr(x, "Goals", q => new GoalMarkView(F(q, "X"), F(q, "Z"), S(q, "Kind"), S(q, "Mode"), F(q, "Score"), B(q, "Chosen"), S(q, "Terms"))),
             });
+        if (g.TryGetProperty("NetGun", out JsonElement gun) && gun.ValueKind == JsonValueKind.Object)
+            Gun = new GunInfo(F(gun, "X"), F(gun, "Z"), F(gun, "Yaw"), F(gun, "Last"), I(gun, "Shots"), F(gun, "Hp"));
         if (g.TryGetProperty("NetStatus", out JsonElement s) && s.ValueKind == JsonValueKind.Object)
         {
             SimTime = F(s, "SimTime");
@@ -355,11 +360,14 @@ public sealed class NetClient : INetEventListener
             foreach (JsonElement x in fx.EnumerateArray())
             {
                 long seq = x.TryGetProperty("Seq", out JsonElement sv) && sv.ValueKind == JsonValueKind.Number ? sv.GetInt64() : 0;
-                if (seq <= _lastFxSeq) continue;
+                // each once: a heavy round comes twice (charging up, then fired), and rounds go off in any order
+                long key = S(x, "Kind") == "charge" ? -seq : seq;
+                if (seq <= _lastFxSeq - 4000 || !_fxSeen.Add(key)) continue;
                 NewFx.Add(new FxView { Seq = seq, T = F(x, "T"), Lead = newest - F(x, "T"), Kind = S(x, "Kind"), Side = I(x, "Side"), P = new Vector3(F(x, "PX"), F(x, "PY"), F(x, "PZ")), V = new Vector3(F(x, "VX"), F(x, "VY"), F(x, "VZ")) });
                 maxSeq = Math.Max(maxSeq, seq);
             }
             _lastFxSeq = maxSeq;
+            if (_fxSeen.Count > 8000) _fxSeen.RemoveWhere(k => Math.Abs(k) < maxSeq - 4000);
         }
     }
 

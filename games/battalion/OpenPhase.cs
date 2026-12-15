@@ -1,8 +1,15 @@
-// The first tick deploys each side's starting battalions (Deploy); then every Config.ReinforceSeconds each side gets another
+// In the mission, the first tick sets out Red's defences (MissionDeploy) and that is all. Otherwise the first tick deploys each side's starting battalions (Deploy); then every Config.ReinforceSeconds each side gets another
 // (Reinforce; before: the battle time a tick ago) and trucks for those that lost theirs. Supply is unlimited at each side's entry roads, from where trucks carry
 // it to the battalions.
-void OpenPhase(World w, StrategyMap s, float before)
+void OpenPhase(World w, StrategyMap s, float before, Mission layout)
 {
+    if (w.C.Mission)
+    {
+        // the mission: Red's defences, once
+        if (!w.F[1].S.Deployed) MissionDeploy(w, layout);
+        foreach (FacW f in w.F) f.S = f.S with { Deployed = true };
+        return;
+    }
     int nth = (int)(w.T / w.C.ReinforceSeconds);
     bool due = nth > (int)(before / w.C.ReinforceSeconds);
     foreach (FacW f in w.F)

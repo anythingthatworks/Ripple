@@ -23,6 +23,8 @@ public partial class Sounds : Node3D
         _kinds["rifle"] = (Make(0.45f, (t, hiss, rumble) => hiss * MathF.Exp(-t * 55) * 0.8f + rumble * MathF.Exp(-t * 13) * 1.4f), 14, 900, -4);
         _kinds["cannon"] = (Make(1.8f, (t, hiss, rumble) => hiss * MathF.Exp(-t * 30) * 0.5f + rumble * MathF.Exp(-t * 4) * 2 + MathF.Sin(MathF.Tau * (60 * t - 12 * t * t)) * MathF.Exp(-t * 4) * 0.7f), 60, 5000, 2);
         _kinds["blast"] = (Make(2.8f, (t, hiss, rumble) => hiss * MathF.Exp(-t * 18) * 0.5f + rumble * MathF.Exp(-t * 2.2f) * 2.6f + MathF.Sin(MathF.Tau * 38 * t) * MathF.Exp(-t * 3) * 0.6f), 50, 4000, 3);
+        _kinds["charge"] = (Make(1.2f, (t, hiss, rumble) => MathF.Sin(MathF.Tau * (180 * t + 260 * t * t)) * MathF.Min(1, t * 2) * 0.35f + hiss * 0.05f), 20, 700, -2); // a rising whine
+        _kinds["gun"] = (Make(6f, (t, hiss, rumble) => hiss * MathF.Exp(-t * 9) * 0.7f + rumble * MathF.Exp(-t * 0.8f) * 3.2f + MathF.Sin(MathF.Tau * (28 * t - 2 * t * t)) * MathF.Exp(-t * 0.9f) * 1.1f), 400, 12000, 8); // the great gun
         _kinds["pop"] = (Make(0.9f, (t, hiss, rumble) => hiss * MathF.Exp(-t * 25) * 0.6f + rumble * MathF.Exp(-t * 6) * 2), 35, 2500, 0);
         for (int i = 0; i < 40; i++)
         {

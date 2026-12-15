@@ -48,7 +48,7 @@ Round? ArmRound(Round r, HexMap m, float hm, float tickDt, ObstacleGrid obs, Hit
                 if (Try(tb)) break;
         if (at is not { } target) return null;
         float dist = MathF.Max(1, Vector3.Distance(from, target));
-        time = dist / (tank ? 1500f : rocket ? 250f : 880f);
+        time = dist / (rocket ? 250f : BoltSpeed(r.Kind));
         target += vel * MathF.Min(time, (1 - f) * tickDt);
         float unsteady = turret ? 1 : 1 + 2 * r.From.Unit.Supp + (r.From.Unit.Moving ? 0.6f : 0);
         // men under fire shoot far worse than on a range: some 12 mils for a rifle, 9 for a machine gun on its bipod, so most rounds miss
@@ -60,6 +60,6 @@ Round? ArmRound(Round r, HexMap m, float hm, float tickDt, ObstacleGrid obs, Hit
         float Off(int k) => (Hash01(r.Burst, k) + Hash01(r.Burst, k + 1) - 1) * 1.5f + (Hash01(r.Seq, k) + Hash01(r.Seq, k + 1) - 1) * 0.8f;
         aim = target + side * (Off(4) * spread) + up * (Off(6) * spread);
     }
-    Vector3 v = (aim - from) / time + new Vector3(0, 4.9f * time, 0);
+    Vector3 v = (aim - from) / time + (IsBolt(r.Kind) ? Vector3.Zero : new Vector3(0, 4.9f * time, 0)); // bolts fly straight
     return r with { P = from, V = v, Age = 0, Life = time + (r.Kind == "art" ? 3 : 1.5f) };
 }

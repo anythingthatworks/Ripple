@@ -36,10 +36,12 @@ void NewBattle(HexMap Map)
     CapT = zerosF;
     Shots = ImmutableArray<PlayerShot>.Empty;
     ShotsDone = ShotSeq;
+    Gun = new GunState(-100, 30, 0, 100);
 
     int start = StartTile(Map);
     Vector2 p = HexCenter(Map, c.HexMeters, start);
     Entity v = Spawn();
+    if (c.Mission) goto craft; // no IFV in the mission
     UnitId[v] = v.Id;
     Unit[v] = UnitType.Ifv;
     Side[v] = 0;
@@ -56,6 +58,7 @@ void NewBattle(HexMap Map)
     Crew[v] = new CrewState(-1, -1);
     Vehicle[v] = new VehicleState(new Vector3(p.X + 12, 0, p.Y), 0, 0, 0);
 
+craft:
     // the dropship, landed on the other side of the start
     foreach ((Entity e, CraftState _) in Craft) Destroy(e);
     Entity k = Spawn();

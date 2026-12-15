@@ -28,6 +28,7 @@ public partial class Main : Node3D
     private NetClient _net;
     private Terrain _terrain;
     private UnitsView _units;
+    private GunView _gun;
     private PlayerController _player;
     private VehicleController _vehicle;
     private CraftController _craft;
@@ -114,6 +115,9 @@ public partial class Main : Node3D
         AddChild(_units);
         _units.Init(_terrain, _net);
         _units.ShowHitboxes = _showHitboxesAtStart;
+        _gun = new GunView();
+        AddChild(_gun);
+        _gun.Init(_terrain, _units.SoundsNode, _units.SmokeNode);
         LaserView lasers = new LaserView();
         AddChild(lasers);
         lasers.Init(_net);
@@ -275,6 +279,7 @@ public partial class Main : Node3D
         VehicleView veh = _net.Vehicles.Values.FirstOrDefault();
         if (veh != null) { _vehicle.UnitId = veh.Id; _vehicle.SetNet(veh); }
         _craft.SetNet(_net.Crafts.Values.FirstOrDefault());
+        _gun.SetNet(_net.Gun);
 
         _hud.Text = _hudView.Text + $"\nF2 strategy   F3 hit boxes   F4 to the fight   F5/F6 battle slower/faster (now {_units.TimeScale:0.#}×)" + (_inOverview ? "\nOverview: wheel zooms, drag pans, Home shows it all" : "") + (_clock - _toastT < 3 ? "\n" + _toast : "");
         _center.Text = _hudView.Center;

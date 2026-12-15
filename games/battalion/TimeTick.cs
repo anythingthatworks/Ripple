@@ -1,4 +1,4 @@
-// Phase 0: the tick starts (battle time advances); on the first tick the starting battalions deploy, and
+// Phase 0: the tick starts (battle time advances; the great gun fires when its time comes); on the first tick the starting battalions deploy, and
 // every Config.ReinforceSeconds each side gets another (squads with their bodies, and two trucks each platoon).
 void TimeTick(Rising TimeNow)
 {
@@ -6,10 +6,11 @@ void TimeTick(Rising TimeNow)
     Config c = Settings;
     World w = MakeWorld(Map, c, Battle, AllUnits);
     w.T = SimTime + c.TickDt;
-    OpenPhase(w, LiveStrategy, SimTime);
+    OpenPhase(w, LiveStrategy, SimTime, Layout);
     SimTime = w.T;
     Tick += 1;
     Sides = [w.F[0].S, w.F[1].S];
+    if (c.Mission && SimTime >= Gun.Next && Gun.Hp > 0) Gun = Gun with { Last = SimTime, Next = SimTime + c.GunEvery, Shots = Gun.Shots + 1 }; // the great gun fires
     Events = MergeEvents(Events, w.Log);
     int[] ids = new int[w.Spawns.Count];
     for (int i = 0; i < w.Spawns.Count; i++)

@@ -47,7 +47,7 @@ void BotPlay(Written<long> FrameCount)
                 if (target is not null)
                 {
                     float jitter = ChaosRange(-0.005f, 0.005f, FrameCount.Value);
-                    c = c with { Aim = true, AimYawTo = YawTo(Body.Eye, target.Position) + jitter, AimPitchTo = PitchTo(Body.Eye, target.Position + Vector3.UnitY * Drop(Vector3.Distance(Body.Eye, target.Position), 800)) + jitter, Zoom = true, Fire = true, Tool = Args.Bot == "lase" ? 2 : 1 };
+                    c = c with { Aim = true, AimYawTo = YawTo(Body.Eye, target.Position) + jitter, AimPitchTo = PitchTo(Body.Eye, target.Position) + jitter, Zoom = true, Fire = true, Tool = Args.Bot == "lase" ? 2 : 1 };
                 }
                 else
                 {
@@ -86,7 +86,7 @@ void BotPlay(Written<long> FrameCount)
             if (target is not null)
             {
                 Vector3 p = target.Position + new Vector3(ChaosRange(-0.4f, 0.4f, FrameCount.Value, 1), ChaosRange(-0.4f, 0.4f, FrameCount.Value, 2), 0);
-                p += Vector3.UnitY * Drop(Vector3.Distance(Body.Muzzle, p), 1100); // aim over: the shell falls on the way
+                // bolts fly straight: aim right at it
                 // in the hull's frame: on a slope the hull tilts, and the turret turns and the gun lifts relative to it
                 Quaternion hull = Quaternion.CreateFromYawPitchRoll(Body.VehicleYaw, Body.HullPitch, Body.HullRoll);
                 Vector3 d = Vector3.Transform(p - Body.Turret, Quaternion.Inverse(hull));

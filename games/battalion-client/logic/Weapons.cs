@@ -39,7 +39,7 @@ void Weapons(Written<float> Time)
     else if (LaserQueries.Length > 0) LaserQueries = ImmutableArray<RayQuery>.Empty;
 
     bool door = Seat == 4 || Seat == 5; // the dropship's door guns: heavy rifle rounds, fast
-    Vector3 g = new Vector3(0, -9.8f, 0);
+    Vector3 g = Vector3.Zero; // bolts fly straight
     ImmutableArray<Round>.Builder flying = MyRounds.ToBuilder();
     if (c.Fire && !Overview && !Down && (Seat == 2 || door || (Walking && Tool == 1)) && t >= NextFireAt)
     {
@@ -48,7 +48,7 @@ void Weapons(Written<float> Time)
         ShotsFired++;
         Vector3 from = cannon ? Body.Muzzle : door ? Body.GunMuzzle : Body.Eye;
         Vector3 dir = cannon ? Body.MuzzleDir : door ? Body.GunDir : AimDir;
-        flying.Insert(0, new Round(FrameCount * 64, cannon, from + dir * 0.5f, dir * (cannon ? 1100 : door ? 950 : 800), 0, 0));
+        flying.Insert(0, new Round(FrameCount * 64, cannon, from + dir * 0.5f, dir * (cannon ? 300 : door ? 250 : 220), 0, 0));
     }
     ImmutableArray<Round>.Builder next = ImmutableArray.CreateBuilder<Round>();
     ImmutableArray<RayQuery>.Builder queries = ImmutableArray.CreateBuilder<RayQuery>();
@@ -88,7 +88,7 @@ void Weapons(Written<float> Time)
             }
             r = r with { Pending = 0 };
         }
-        float life = r.Cannon ? 2.5f : 1.2f;
+        float life = r.Cannon ? 9f : 4.5f; // ranges about 2.7 km and 1 km
         if (r.Age >= life) continue;
         Vector3 p = r.P + r.V * dt + g * (0.5f * dt * dt);
         Vector3 step = p - r.P;

@@ -16,6 +16,9 @@ record Config
     // While true, the AI's rounds fly and land but hurt nothing (no damage, suppression, craters or burnt forest), and trucks
     // fear nothing. Players' own shots still hurt.
     public bool NoDamage { get; init; } = false;
+    // The playtest's mission (Mission): no war between two sides, only Red's defences around the great gun, which fires every GunEvery seconds, and the players.
+    public bool Mission { get; init; } = true;
+    public float GunEvery { get; init; } = 75;
     // A battalion comes to each side this often (Reinforce), in battle seconds.
     public float ReinforceSeconds { get; init; } = 60;
     // No battalion comes to a side that has this many.

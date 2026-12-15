@@ -40,6 +40,8 @@ public partial class UnitsView : Node3D
     private Terrain _terrain;
     private Sounds _sounds;
     private Smoke _smoke;
+    public Sounds SoundsNode => _sounds;
+    public Smoke SmokeNode => _smoke;
     private NetClient _net;
     private int _seenTables = -1, _seenPlaced = -1;
     private float _clock;
@@ -720,6 +722,10 @@ public partial class UnitsView : Node3D
     public int ShellsInFlight => _shells.Count;
     public int TracersDrawn => _tracerMesh.VisibleInstanceCount;
     private static readonly Vector3 Gravity = new(0, -9.8f, 0);
+    /// <summary>Bolts (rifles, machine guns, tank guns) fly straight; rockets and shells fall.</summary>
+    private static bool Bolt(string kind) => kind is "rifle" or "tank";
+    /// <summary>Heavy weapons charging up: where, since when, for how long, whose.</summary>
+    private readonly List<(Vector3 P, float T0, float Life, int Side)> _charges = new();
 
     private void UpdateFx()
     {
@@ -727,9 +733,17 @@ public partial class UnitsView : Node3D
         Vector3 eyeAt = GetViewport().GetCamera3D()?.GlobalPosition ?? Vector3.Zero;
         foreach (FxView fx in _net.NewFx)
         {
+            if (fx.Kind == "charge")
+            {
+                // a heavy weapon charging up: it glows for VX seconds, then fires
+                _charges.Add((fx.P + Vector3.Up * 1.4f, _clock, Math.Max(0.3f, fx.V.X), fx.Side));
+                _sounds.Play("charge", fx.P);
+                continue;
+            }
             // it went off fx.Lead before the newest round of its message: it has flown that far already
             float lead = Math.Clamp(fx.Lead, 0, 1);
-            _shells.Add(new Shell { P = fx.P + fx.V * lead + Gravity * (0.5f * lead * lead), V = fx.V + Gravity * lead, Age = lead, Kind = fx.Kind, Side = fx.Side });
+            Vector3 fall = Bolt(fx.Kind) ? Vector3.Zero : Gravity;
+            _shells.Add(new Shell { P = fx.P + fx.V * lead + fall * (0.5f * lead * lead), V = fx.V + fall * lead, Age = lead, Kind = fx.Kind, Side = fx.Side });
             _sounds.Play(fx.Kind switch { "rifle" => "rifle", "rocket" => "pop", _ => "cannon" }, fx.P);
             if (fx.Kind is "tank" or "art" or "rocket") _smoke.Puff(fx.P + fx.V.Normalized() * 2, fx.V.Normalized() * 5 + Vector3.Up, 0.8f, 3.5f, 2.2f, new Color(0.75f, 0.73f, 0.7f, 0.5f));
             if (fx.Kind != "art") LastLaunch = (fx.P, fx.P + fx.V * 0.4f);
@@ -740,7 +754,8 @@ public partial class UnitsView : Node3D
         {
             Shell s = _shells[i];
             Vector3 a = s.P;
-            Vector3 b = a + s.V * dt + Gravity * (0.5f * dt * dt);
+            Vector3 fall = Bolt(s.Kind) ? Vector3.Zero : Gravity; // bolts fly straight
+            Vector3 b = a + s.V * dt + fall * (0.5f * dt * dt);
             float len = a.DistanceTo(b);
             float best = 2f;
             int n = Math.Max(1, (int)Math.Ceiling(len / 8));
@@ -762,10 +777,10 @@ public partial class UnitsView : Node3D
             s.Age += dt;
             Vector3 end = best <= 1 ? a.Lerp(b, best) : b;
             Color col = s.Kind is "art" or "rocket" ? new Color(1f, 0.75f, 0.35f) : s.Side == 0 ? new Color(0.6f, 0.8f, 1f) : new Color(1f, 0.55f, 0.4f);
-            _streaks.Add(new Streak { A = a, B = end, T0 = _clock, Life = s.Kind == "art" ? 0.5f : s.Kind == "rocket" ? 0.6f : s.Kind == "tank" ? 0.25f : 0.15f, Width = s.Kind == "art" ? 0.3f : s.Kind == "rocket" ? 0.22f : s.Kind == "tank" ? 0.12f : 0.05f, C = col });
+            _streaks.Add(new Streak { A = a, B = end, T0 = _clock, Life = s.Kind == "art" ? 0.5f : s.Kind == "rocket" ? 0.6f : s.Kind == "tank" ? 0.25f : 0.08f, Width = s.Kind == "art" ? 0.3f : s.Kind == "rocket" ? 0.22f : s.Kind == "tank" ? 0.2f : 0.1f, C = col });
             if (best > 1)
             {
-                (float w, float l) = s.Kind == "art" ? (0.7f, 2.2f) : s.Kind == "rocket" ? (0.3f, 1.4f) : s.Kind == "tank" ? (0.35f, 3f) : (0.12f, 1.8f);
+                (float w, float l) = s.Kind == "art" ? (0.7f, 2.2f) : s.Kind == "rocket" ? (0.3f, 1.4f) : s.Kind == "tank" ? (0.6f, 4f) : (0.22f, 2.6f); // bolts: fat and bright, to be seen coming
                 _bolts.Add((b, s.V, s.Kind is "art" or "rocket" ? "art" : s.Side == 0 ? "blue" : "red", w, l));
             }
             if (s.Kind == "rocket")
@@ -779,7 +794,7 @@ public partial class UnitsView : Node3D
                 continue;
             }
             s.P = b;
-            s.V += Gravity * dt;
+            s.V += fall * dt;
             if (s.Age > 15 || s.P.Y < -100) _shells.RemoveAt(i);
         }
 
@@ -814,6 +829,19 @@ public partial class UnitsView : Node3D
             bolts[cls] = i + 1;
         }
         foreach ((string cls, int n) in bolts) _boltMesh[cls].VisibleInstanceCount = n;
+        // charging weapons: a glow that swells until it fires (drawn as a bolt pointing up, growing)
+        _charges.RemoveAll(c => _clock - c.T0 > c.Life);
+        foreach ((Vector3 p, float t0, float life, int side) in _charges)
+        {
+            MultiMesh mm = _boltMesh["art"];
+            int i = bolts["art"];
+            if (i >= mm.InstanceCount) break;
+            float f = Math.Clamp((_clock - t0) / life, 0, 1);
+            float k = Far(p) * (0.4f + 1.2f * f) * (1 + 0.15f * MathF.Sin(_clock * 40));
+            mm.SetInstanceTransform(i, new Transform3D(Along(Vector3.Up, 0.9f * k, 0.9f * k), p));
+            bolts["art"] = i + 1;
+            _boltMesh["art"].VisibleInstanceCount = i + 1;
+        }
         BoltsDrawn = _bolts.Count;
         _bolts.Clear();
 

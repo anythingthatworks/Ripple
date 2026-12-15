@@ -1,6 +1,6 @@
 // One frame of flight. Waiting rounds count down and go off (ArmRound; those are returned in Fired for clients); one that cannot yet (its man is
 // behind cover, its turret still turning) tries again every 0.3 s for a few seconds, then is not fired. Flying
-// rounds move dt under gravity and stop at the first thing they meet: the ground, a tree or building, the edge of a man's trench (HitsLip), or an enemy hit box
+// rounds move dt (bolts straight, rockets and shells under gravity) and stop at the first thing they meet: the ground, a tree or building, the edge of a man's trench (HitsLip), or an enemy hit box
 // (where it is drawn this far into the tick: f). Bullets and tank shells that hit a hit box become impacts; shells and rockets
 // burst wherever they land, and a round that goes within 3 m of an enemy without hitting him makes one too (it keeps his squad down). A round past its life is dropped.
 (ImmutableArray<Round> Flying, ImmutableArray<Impact> Hits, ImmutableArray<Round> Fired, long Seq) FlyRounds(HexMap m, float hm, float tickDt,
@@ -30,8 +30,9 @@
             r = armed;
             fired.Add(r);
         }
+        Vector3 fall = IsBolt(r.Kind) ? Vector3.Zero : g; // bolts fly straight
         Vector3 a = r.P;
-        Vector3 b = a + r.V * dt + g * (0.5f * dt * dt);
+        Vector3 b = a + r.V * dt + fall * (0.5f * dt * dt);
         float len = Vector3.Distance(a, b);
         float best = 2f;
         int unit = -1, body = -1;
@@ -95,7 +96,7 @@
         }
         float age = r.Age + dt;
         if (age > r.Life || b.Y < -100) continue;
-        next.Add(r with { P = b, V = r.V + g * dt, Age = age });
+        next.Add(r with { P = b, V = r.V + fall * dt, Age = age });
     }
     return (next.ToImmutable(), hits.ToImmutable(), fired.ToImmutable(), seq);
 }

@@ -1,9 +1,9 @@
 // The playtesting bot. Every frame it decides its controls the way a person would: the driver walks to the IFV, gets in,
 // waits for a gunner, drives at the nearest enemy and holds once it can see one within 450 m; the gunner gets in once there
 // is a driver and shoots the nearest enemy it can see; the rifleman (and a bot without its vehicle) walks to the front and
-// shoots soldiers it can see within 350 m ("lase": marks any enemy it can see within 1.5 km with the rangefinder instead,
+// shoots soldiers it can see within 350 m (a medic first runs to a downed mate and gets him up; "lase": marks any enemy it can see within 1.5 km with the rangefinder instead,
 // and on the way there ranges the ground ahead every three seconds).
-// "pilot", "rider" and "jumper" fly, ride and jump out of the dropship (CraftBot).
+// "drag" drags a downed mate back to the start. "map" holds the hologram map out, pinging and drawing on it. "pilot", "rider" and "jumper" fly, ride and jump out of the dropship (CraftBot).
 // Four times a second it asks which of the nearest enemies it can see.
 void BotPlay(Written<long> FrameCount)
 {
@@ -28,12 +28,34 @@ void BotPlay(Written<long> FrameCount)
         }
         ImmutableArray<int> seen = BotSight.Visible;
         bool vehOk = v.Exists && !v.Down;
-        if (Args.Bot is "pilot" or "highpilot" or "rider" or "jumper") (c, m) = CraftBot(Args.Bot, Server, Body, Seat, InCraft, m, t, dt, seen);
+        if (Args.Bot == "map") // the hologram map out: the cursor wanders, it pings now and then and draws
+            c = c with { Tool = 4, Look = new Vector2(MathF.Sin(t * 0.7f) * 6, MathF.Cos(t * 0.5f) * 5), Fire = t % 5 < 0.1f, Zoom = t % 7 > 3 };
+        else if (Args.Bot == "drag" && Seat == 0) // goes to a downed mate, takes hold of him (G) and drags him back to the start
+        {
+            Mate held = Dragging;
+            Mate hurt = Server.Mates.Where(x => x.Client != Server.MyId && x.Bleed >= 0 && !x.Down && x.Seat == 0).OrderBy(x => Vector3.Distance(x.Position, Body.Player)).FirstOrDefault();
+            Vector3 home = new(Server.StartX, 0, Server.StartZ);
+            if (held is not null) c = c with { Move = new Vector2(0, 1), Aim = true, AimYawTo = YawTo(Body.Player, home), AimPitchTo = 0 };
+            else if (hurt is not null)
+            {
+                float dh = Vector3.Distance(hurt.Position, Body.Player);
+                c = c with { Move = new Vector2(0, dh > 1.5f ? 1 : 0), Aim = true, AimYawTo = YawTo(Body.Player, hurt.Position), AimPitchTo = 0, Drag = dh < 2.5f };
+            }
+        }
+        else if (Args.Bot is "pilot" or "highpilot" or "rider" or "jumper") (c, m) = CraftBot(Args.Bot, Server, Body, Seat, InCraft, m, t, dt, seen);
         else if (Seat == 0)
         {
             float toVeh = Vector3.Distance(Body.Player, Body.Vehicle);
             bool wantVeh = vehOk && toVeh < 150 && (Args.Bot == "driver" ? v.Driver < 0 : Args.Bot == "gunner" && v.Driver >= 0 && v.Gunner < 0);
-            if (wantVeh && toVeh < 6)
+            // a medic goes to the nearest downed mate (within 400 m) and holds E over him
+            Mate hurt = Server.Me.Kit == "medic" && !Downed ? Server.Mates.Where(x => x.Client != Server.MyId && x.Bleed >= 0 && !x.Down && x.Seat == 0 && Vector3.Distance(x.Position, Body.Player) < 400)
+                .OrderBy(x => Vector3.Distance(x.Position, Body.Player)).FirstOrDefault() : null;
+            if (hurt is not null)
+            {
+                float dh = Vector3.Distance(hurt.Position, Body.Player);
+                c = c with { Move = new Vector2(0, dh > 1.5f ? 1 : 0), Sprint = dh > 6, Aim = true, AimYawTo = YawTo(Body.Player, hurt.Position), AimPitchTo = 0, Mount = dh < 2.6f };
+            }
+            else if (wantVeh && toVeh < 6)
             {
                 float wait = m.WaitT - dt;
                 if (wait <= 0) { c = c with { Mount = true }; wait = 1.5f; }
@@ -94,6 +116,7 @@ void BotPlay(Written<long> FrameCount)
             }
         }
     }
+    if (Downed) c = c with { Move = Vector2.Zero, Sprint = false }; // downed, it lies still and fights
     Bot = m;
     BotControls = c;
     if (looks.Length > 0 || BotQueries.Length > 0) BotQueries = looks;

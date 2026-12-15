@@ -15,4 +15,6 @@ record CombatState
     public bool Recovering { get; init; }
     // A downed player or vehicle comes back at this time (-1: not down).
     public float DownUntil { get; init; } = -1;
+    // A downed player (in the mission) bleeds out at this time unless a medic gets him up (-1: not downed).
+    public float BleedUntil { get; init; } = -1;
 }

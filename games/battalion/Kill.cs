@@ -1,8 +1,17 @@
 // A unit destroyed (by a unit, or by nothing): battle damage and a wreck, its killer's side forgets it, losses and kills
-// counted. A player or the players' vehicle is only downed, and comes back after a while.
+// counted. A player or the players' vehicle is only downed, and comes back after a while. In the mission a player is first
+// downed: he bleeds out after BleedSeconds unless a medic gets him up, and fights on lying down; hit again, he is dead.
 void Kill(World w, ref UnitState u, int byId)
 {
     if (!u.Alive) return;
+    if (u.Type == UnitType.Player && w.C.Mission && u.BleedUntil < 0)
+    {
+        u.BleedUntil = w.T + w.C.BleedSeconds;
+        u.Strength = w.C.DownedHp;
+        LogEvent(w, $"a player is down");
+        return;
+    }
+    u.BleedUntil = -1;
     AddScar(w, u.Tile, w.C.ScarDeath);
     w.Wreck[u.Tile] = (byte)Math.Min(9, w.Wreck[u.Tile] + 1);
     for (int i = 0; i < w.U.Length; i++) if (w.U[i].Focus == u.Id) w.U[i].Focus = -1;

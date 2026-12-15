@@ -1,4 +1,5 @@
-// Every frame: looking and aiming, zoom, the body's wished velocity on foot (or aboard), the IFV's speed and heading when
+// Every frame (then the hands, below): looking and aiming (not while the hologram map is out), zoom, the body's wished velocity on foot (or aboard; crawling when
+// downed, slow dragging a man, pulled along when dragged), the IFV's speed and heading when
 // driving, and the dropship's flight when piloting it.
 void Move(Written<float> DeltaTime)
 {
@@ -14,7 +15,7 @@ void Move(Written<float> DeltaTime)
     }
     if (!Overview)
     {
-        if (seat == 0 || seat >= 6)
+        if ((seat == 0 || seat >= 6) && !HoloOut)
         {
             LookYaw = c.Aim ? c.AimYawTo : LookYaw - c.Look.X * Sens;
             LookPitch = Math.Clamp(c.Aim ? c.AimPitchTo : LookPitch - c.Look.Y * Sens, -1.45f, 1.45f);
@@ -32,7 +33,16 @@ void Move(Written<float> DeltaTime)
         else if (seat == 1) ChaseYaw -= c.Look.X * Sens;
     }
     Zoom += ((c.Zoom ? 1 : 0) - Zoom) * MathF.Min(1, dt * 14);
-    PlayerVelocity = Walking ? Walk(Body.PlayerVelocity, Body.OnFloor, c.Move, c.Sprint, LookYaw, dt) : Vector3.Zero;
+    Mate by = DraggedBy;
+    if (by is not null && Downed && Seat == 0)
+    {
+        // dragged: kept a little behind the mate dragging him
+        Vector3 off = new Vector3(Body.Player.X - by.Position.X, 0, Body.Player.Z - by.Position.Z);
+        Vector3 goal = by.Position + (off.Length() > 0.01f ? Vector3.Normalize(off) : Vector3.UnitZ) * 1.3f;
+        Vector3 pull = new Vector3(goal.X - Body.Player.X, 0, goal.Z - Body.Player.Z) * 4;
+        PlayerVelocity = pull.Length() > 6 ? Vector3.Normalize(pull) * 6 : pull;
+    }
+    else PlayerVelocity = Walking ? Walk(Body.PlayerVelocity, Body.OnFloor, c.Move, c.Sprint && !Downed && Dragging is null, LookYaw, dt, Downed ? 0.15f : Dragging is not null ? 0.45f : 1) : Vector3.Zero;
     if (seat == 1)
         (Speed, DriveYaw) = DriveStep(Speed, DriveYaw, c, Body.Vehicle, Water, dt);
     else
@@ -46,4 +56,62 @@ void Move(Written<float> DeltaTime)
         Flight = FlyStep(Flight, Overview ? Vector2.Zero : c.Move, Overview ? 0 : c.Lift, c.Sprint, turn, Body.CraftAgl, dt);
     }
     else Flight = new CraftFlight(Body.CraftVelocity, Body.CraftYaw, Body.CraftPitch, Body.CraftRoll);
+
+    // the hands: a medic holding E over a downed squad mate gets him up after three seconds. While the hologram map is out the mouse
+    // moves its cursor; a click pings the spot under it for everyone (the server places it on the ground: Y -9999), holding the right
+    // button draws a line every map shows (a point each 12 m the cursor moves), X wipes this player's lines.
+    float t = Time;
+    Mate m = Server.Me.Kit == "medic" && Wants.Mount ? NearDowned : null;
+    if (m is null)
+    {
+        if (ReviveStart >= 0) ReviveStart = -1;
+    }
+    else if (ReviveOf != m.Client || ReviveStart < 0)
+    {
+        ReviveOf = m.Client;
+        ReviveStart = t;
+    }
+    else if (t - ReviveStart >= 3)
+    {
+        CareSent = new Sent(t, [new ClientAction("revive", m.Client, Vector3.Zero, Vector3.Zero, 0)]);
+        CareNote = new Note($"{m.Name} is up", t);
+        ReviveStart = -1;
+    }
+    if (Args.Bot == "hurt" && Server.Me.Exists && !Downed && !Down && Server.Me.Health > 99 && t > 8 && t - CareSent.At > 2)
+        CareSent = new Sent(t, [new ClientAction("cheatdown", 0, Vector3.Zero, Vector3.Zero, 0)]); // testing: down himself
+    bool on = HoloOut;
+    Vector2 was = HoloWas;
+    Vector2 now = new(on && c.Fire ? 1 : 0, on && c.Clear ? 1 : 0);
+    if (now != was) HoloWas = now;
+    if (!on)
+    {
+        if (StrokeN > 0) { StrokeId++; StrokeN = 0; }
+        return;
+    }
+    float w = MathF.Max(1, Server.Width), d = MathF.Max(1, Server.Depth);
+    Vector2 cur = HoloCursor;
+    if (c.Look != Vector2.Zero)
+    {
+        cur = new Vector2(Math.Clamp(cur.X + c.Look.X * 0.0009f, 0, 1), Math.Clamp(cur.Y + c.Look.Y * 0.0009f * w / d, 0, 1));
+        HoloCursor = cur;
+    }
+    Vector3 at = new(cur.X * w, -9999, cur.Y * d);
+    ImmutableArray<ClientAction>.Builder acts = ImmutableArray.CreateBuilder<ClientAction>();
+    if (now.X > 0 && was.X == 0) acts.Add(new ClientAction("ping", -1, at, Vector3.Zero, 0));
+    if (now.Y > 0 && was.Y == 0) acts.Add(new ClientAction("clear", 0, Vector3.Zero, Vector3.Zero, 0));
+    if (c.Zoom)
+    {
+        if (StrokeN == 0 || Vector2.Distance(new Vector2(at.X, at.Z), new Vector2(StrokeLast.X, StrokeLast.Z)) > 12)
+        {
+            acts.Add(new ClientAction("draw", StrokeId, at, Vector3.Zero, StrokeN));
+            StrokeN++;
+            StrokeLast = at;
+        }
+    }
+    else if (StrokeN > 0)
+    {
+        StrokeId++;
+        StrokeN = 0;
+    }
+    if (acts.Count > 0) DrawSent = new Sent(t, acts.ToImmutable());
 }

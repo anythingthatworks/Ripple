@@ -42,7 +42,10 @@ public partial class Main : Node3D
     private Godot.Environment _env;
     private Label _hud, _center, _events, _cross;
     private ColorRect _flash;
-    private string _name = "player", _bot = "";
+    private string _name = "player", _bot = "", _kit = "";
+    private HelmetHud _helmet;
+    private HoloMap _holo;
+    private float _careAt = -99, _dragAt = -99, _spotAt = -99, _drawAt = -99;
     private string _host = "127.0.0.1";
     private int _serverEditorPort = 5050;
     private static readonly System.Net.Http.HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(2) };
@@ -82,6 +85,7 @@ public partial class Main : Node3D
             if (args[i] == "--port") port = int.Parse(args[i + 1]);
             if (args[i] == "--name") _name = args[i + 1];
             if (args[i] == "--bot") _bot = args[i + 1];
+            if (args[i] == "--kit") _kit = args[i + 1];
             if (args[i] == "--editor-port") _editorPort = int.Parse(args[i + 1]);
             if (args[i] == "--server-editor-port") _serverEditorPort = int.Parse(args[i + 1]);
             if (args[i] == "--overview") _forceOverview = args[i + 1] == "1";
@@ -124,7 +128,7 @@ public partial class Main : Node3D
         air.Init(_net, _units);
         LaserView lasers = new LaserView();
         AddChild(lasers);
-        lasers.Init(_net);
+        lasers.Init(_net, _terrain);
         // F1: the debug camera (fly, pick entities for the server's editor, run its clock)
         _spectator = new RippleTools.RippleSpectator
         {
@@ -173,6 +177,9 @@ public partial class Main : Node3D
         AddChild(layer);
         _flash = new ColorRect { Color = new Color(1, 0, 0, 0), AnchorRight = 1, AnchorBottom = 1, MouseFilter = Control.MouseFilterEnum.Ignore };
         layer.AddChild(_flash);
+        _helmet = new HelmetHud();
+        layer.AddChild(_helmet);
+        _helmet.Init(_net, _units);
         _hud = new Label { Position = new Vector2(12, 8) };
         _hud.AddThemeFontSizeOverride("font_size", 16);
         _hud.AddThemeColorOverride("font_outline_color", Colors.Black);
@@ -379,6 +386,9 @@ public partial class Main : Node3D
         AddChild(_craft);
         _craft.Init(_terrain);
         _units.Craft = _craft;
+        _holo = new HoloMap();
+        _player.Camera.AddChild(_holo);
+        _holo.Init(_net, _terrain, _units);
         _spawned = true;
         float x = _net.Map.StartX;
         float z = _net.Map.StartZ + 8;
@@ -480,7 +490,7 @@ public partial class Main : Node3D
         FrameReport ran = R.Advance(() =>
         {
             _keys = ReadKeys();
-            R.SetInput("Args", new HostArgs(_name, _bot));
+            R.SetInput("Args", new HostArgs(_name, _bot, _kit));
             bool mouse = !_spectator.Active; // the debug camera's clicks are not the player's
             R.SetInput("Mouse", new MouseState(new V2(_mouseDelta.X, _mouseDelta.Y), mouse && Input.IsMouseButtonPressed(MouseButton.Left),
                 mouse && Input.IsMouseButtonPressed(MouseButton.Right), mouse && Input.MouseMode == Input.MouseModeEnum.Captured));
@@ -527,11 +537,13 @@ public partial class Main : Node3D
             .Select(b => new EnemyBody(b.Id, b.Kind, new V3(b.X, _terrain.FloorAt(b.X, b.Z) + (b.Kind == "Inf" ? b.Stance switch { 0 => 1.1f, 1 => 0.7f, _ => 0.25f } : 1.6f), b.Z))).ToImmutableArray();
         MapView m = _net.Map;
         return new ServerView(_net.Connected, _net.MyId, m?.Seed ?? 0, m?.StartX ?? 0, m?.StartZ ?? 0, _terrain.Width, _terrain.Depth, _net.SimTime, _net.Winner,
-            me == null ? new PlayerInfo(false, 0, 100, false) : new PlayerInfo(true, me.Seat, me.Health, me.Down),
+            me == null ? new PlayerInfo(false, 0, 100, false) : new PlayerInfo(true, me.Seat, me.Health, me.Down, me.Bleed, me.Dragger, me.Kit),
             v == null ? new VehicleInfo(false, -1, V3.Zero, 0, 100, false, -1, -1) : new VehicleInfo(true, v.Id, new V3(v.X, v.Y, v.Z), v.Yaw, v.Health, v.Down, v.Driver, v.Gunner),
             sides, [.. _net.Events], enemies,
             k == null ? new CraftInfo(false, -1, V3.Zero, 0, -1, -1, -1) : new CraftInfo(true, k.Id, N(k.Position), k.Yaw, k.Pilot, k.GunL, k.GunR, k.Chin, k.Rockets, k.Flares, k.Hp, k.Lock, k.Lost, k.Loading),
-            Lasing());
+            Lasing(),
+            _net.Players.Values.Select(p => new Mate(p.Client, p.Name, new V3(p.X, p.Y, p.Z), p.Kit, p.Health, p.Bleed, p.Down, p.Seat, p.Leader, p.Dragger)).ToImmutableArray(),
+            [.. _net.Spots]);
     }
 
     /// <summary>The spots players are lasing now: their mark changed within the last 0.7 s.</summary>
@@ -573,6 +585,8 @@ public partial class Main : Node3D
         _player.Command(pc);
         _craft.Command(kc);
         _camera = Out<CameraCmd>("Camera");
+        _holo.Show(Out<HoloCmd>("Holo"), (float)GetProcessDeltaTime());
+        _helmet.Active = !_spectator.Active && _camera.Mode != "overview";
         _vehicle.Command(vc, _camera.ChaseYaw);
         // the local player and the vehicle as the AI's rounds see them (UnitsView draws those rounds stopping there)
         PlayerView me = _net.Me();
@@ -609,6 +623,18 @@ public partial class Main : Node3D
         if (spend.At != _spendAt && spend.At >= 0) { _spendAt = spend.At; foreach (ClientAction a in spend.Actions) _net.SendAction(a); }
         Sent laser = Out<Sent>("LaserSent");
         if (laser.At != _laserAt && laser.At >= 0) { _laserAt = laser.At; foreach (ClientAction a in laser.Actions) _net.SendAction(a); }
+        // reviving, dragging, spotting and the hologram map's pings and lines
+        foreach ((string name, Func<float> get, Action<float> set) in new (string, Func<float>, Action<float>)[]
+        {
+            ("CareSent", () => _careAt, v => _careAt = v), ("DragSent", () => _dragAt, v => _dragAt = v),
+            ("SpotSent", () => _spotAt, v => _spotAt = v), ("DrawSent", () => _drawAt, v => _drawAt = v),
+        })
+        {
+            Sent s = Out<Sent>(name);
+            if (s.At == get() || s.At < 0) continue;
+            set(s.At);
+            foreach (ClientAction a in s.Actions) _net.SendAction(a);
+        }
         _sendT -= 1f / 60;
         if (_sendT <= 0)
         {

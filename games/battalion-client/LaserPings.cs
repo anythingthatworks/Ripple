@@ -28,7 +28,9 @@ public partial class LaserView
             if (p.PingSeq != ping.Seq) ping = (p.PingSeq, 0, ping.Label);
             ping.Age += dt;
             ping.Label.Text = $"◆\n{(p.Client == _net.MyId ? "you" : p.Name)}";
-            ping.Label.GlobalPosition = p.PingPoint + Vector3.Up * 1.5f;
+            Vector3 at = p.PingPoint;
+            if (at.Y < -1000) at.Y = _terrain.HeightAt(at.X, at.Z); // pinged on the hologram map: on the ground there
+            ping.Label.GlobalPosition = at + Vector3.Up * 1.5f;
             ping.Label.Visible = ping.Age < PingLife;
             ping.Label.Modulate = new Color(1f, 0.9f, 0.3f, Mathf.Clamp((PingLife - ping.Age) / 2, 0, 1));
             _pings[p.Id] = ping;

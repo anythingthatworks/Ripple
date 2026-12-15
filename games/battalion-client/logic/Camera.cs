@@ -8,4 +8,4 @@
         4 or 5 => "door",
         _ => InCraft ? "aboard" : "player",
     },
-    75 - 45 * (Walking || Seat == 7 ? Zoom : 0), 55 - 37 * (Seat == 2 || Seat == 4 || Seat == 5 ? Zoom : 0), ChaseYaw);
+    75 - 45 * ((Walking && !HoloOut) || Seat == 7 ? Zoom : 0), 55 - 37 * (Seat == 2 || Seat == 4 || Seat == 5 ? Zoom : 0), ChaseYaw);

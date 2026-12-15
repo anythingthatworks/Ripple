@@ -1,5 +1,5 @@
-// Keys 1 and 2 (or the bot) choose what the soldier holds.
+// Keys 1 to 4 (or the bot; 3 only for the anti-tank man) choose what the soldier holds.
 void PickTool(Controls Wants)
 {
-    if (Wants.Tool != 0 && Wants.Tool != Tool) Tool = Wants.Tool;
+    if (Wants.Tool != 0 && Wants.Tool != Tool && (Wants.Tool != 3 || Server.Me.Kit == "at")) Tool = Wants.Tool;
 }

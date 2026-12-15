@@ -94,6 +94,11 @@ public sealed class PlayerView
     // the newest ping (PingSeq 0: none yet)
     public int PingSeq;
     public Godot.Vector3 PingPoint;
+    // downed: seconds before he bleeds out (-1: not downed), who drags him (a client id, -1); his kit, and whether he leads the squad
+    public float Bleed = -1;
+    public int Dragger = -1;
+    public string Kit = "rifle";
+    public bool Leader;
 }
 
 public sealed class VehicleView
@@ -203,6 +208,10 @@ public sealed class NetClient : INetEventListener
     public int StrategyVersion;
     public Dictionary<int, UnitView> Units = new();
     public Dictionary<int, PlayerView> Players = new();
+    /// <summary>What the squad shares (NetMarks): the enemy bodies spotted now, and the lines drawn on the hologram maps (client, stroke id, world points).</summary>
+    public HashSet<int> Spots = new();
+    public List<(int Client, int Id, List<Godot.Vector3> Pts)> Strokes = new();
+    public int MarksVersion;
     public Dictionary<int, VehicleView> Vehicles = new();
     public Dictionary<int, CraftView> Crafts = new();
     public int TablesVersion;
@@ -364,6 +373,12 @@ public sealed class NetClient : INetEventListener
             FlaresBurning = new(Arr(air, "Flares", P));
             Flak = new(Arr(air, "Flak", q => (P(q.GetProperty("From")), P(q.GetProperty("To")), F(q, "T"))));
         }
+        if (g.TryGetProperty("NetMarks", out JsonElement marks) && marks.ValueKind == JsonValueKind.Object)
+        {
+            Spots = new HashSet<int>(Arr(marks, "Spots", q => q.GetInt32()));
+            Strokes = new(Arr(marks, "Strokes", q => (I(q, "Client"), I(q, "Id"), new List<Godot.Vector3>(Arr(q, "Pts", p => new Godot.Vector3(F(p, "X"), F(p, "Y"), F(p, "Z")))))));
+            MarksVersion++;
+        }
         if (g.TryGetProperty("NetGun", out JsonElement gun) && gun.ValueKind == JsonValueKind.Object)
             Gun = new GunInfo(F(gun, "X"), F(gun, "Z"), F(gun, "Yaw"), F(gun, "Last"), I(gun, "Shots"), F(gun, "Hp"));
         if (g.TryGetProperty("NetStatus", out JsonElement s) && s.ValueKind == JsonValueKind.Object)
@@ -462,6 +477,8 @@ public sealed class NetClient : INetEventListener
                 JsonElement v = p.Value;
                 pl.Client = I(v, "Client"); pl.Name = S(v, "Name"); pl.X = F(v, "X"); pl.Y = F(v, "Y"); pl.Z = F(v, "Z"); pl.Yaw = F(v, "Yaw");
                 pl.Pitch = F(v, "Pitch"); pl.Health = F(v, "Health"); pl.Down = B(v, "Down"); pl.Seat = I(v, "Seat"); pl.Vehicle = I(v, "Vehicle");
+                pl.Bleed = v.TryGetProperty("Bleed", out _) ? F(v, "Bleed") : -1; pl.Dragger = v.TryGetProperty("Dragger", out _) ? I(v, "Dragger") : -1;
+                pl.Kit = v.TryGetProperty("Kit", out _) ? S(v, "Kit") : "rifle"; pl.Leader = B(v, "Leader");
                 if (v.TryGetProperty("Laser", out JsonElement mark) && mark.ValueKind == JsonValueKind.Object)
                 {
                     int lseq = I(mark, "Seq");

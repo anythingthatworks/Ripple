@@ -1,4 +1,4 @@
-// Everything a round can hit right now: every living body (but not men on a truck: what hits the truck may hit them, LandImpacts), every player on foot, and the players' vehicle (not while down).
+// Everything a round can hit right now: every living body (but not men on a truck: what hits the truck may hit them, LandImpacts), every player on foot (lying down when downed), and the players' vehicle (not while down).
 // The client's UnitsView uses the same shapes (SegHit) for the players' own rounds and to draw them (F3).
 ImmutableArray<Hitbox> Hitboxes
 {
@@ -9,7 +9,8 @@ ImmutableArray<Hitbox> Hitboxes
         foreach ((Entity e, PlayerPose p) in Pose)
         {
             if (p.Seat != 0 || (Combat.Has(e) && Combat[e].DownUntil >= 0)) continue;
-            all.Add(new Hitbox(-1, e.Id, Side.Has(e) ? Side[e] : 0, UnitType.Player, p.Position, p.Position, p.Yaw));
+            bool prone = Combat.Has(e) && Combat[e].BleedUntil >= 0; // downed: lying down
+            all.Add(new Hitbox(-1, e.Id, Side.Has(e) ? Side[e] : 0, UnitType.Player, p.Position, p.Position, p.Yaw, prone ? 2 : 0));
         }
         foreach ((Entity e, VehicleState v) in Vehicle)
         {

@@ -27,7 +27,9 @@ public partial class LaserView : Node3D
     private ImmediateMesh _beams;
     private StandardMaterial3D _beamMat, _dotMat;
 
-    public void Init(NetClient net) => _net = net;
+    private Terrain _terrain;
+
+    public void Init(NetClient net, Terrain terrain) { _net = net; _terrain = terrain; }
 
     public override void _Ready()
     {

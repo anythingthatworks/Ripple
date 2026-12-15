@@ -1,4 +1,5 @@
-// Every frame: a pulled trigger fires when the weapon is ready (rifle 0.13 s, door gun 0.08 s, cannon 0.35 s, the gunship's chin guns 0.06 s and
+// Every frame: a pulled trigger fires when the weapon is ready (rifle 0.13 s, machine gun 0.075 s with a scatter, the anti-tank launcher 2.5 s
+// (four rockets, more at the gunship or the start), downed: the rifle only, door gun 0.08 s, cannon 0.35 s, the gunship's chin guns 0.06 s and
 // rockets 0.4 s), and every round in flight moves on. Rounds are bolts that fly straight; the host casts each one's step as a ray (from where it was to
 // where it is now) against the ground, buildings and the enemies' hit boxes; when the answer says it hit an enemy body the hit goes to the server (a rifle
 // does nothing to armour; the cannon and chin guns also hit soldiers within 4 m, a rocket within 10 m).
@@ -13,7 +14,8 @@ void Weapons(Written<float> Time)
     float t = Time.Value;
     float dt = DeltaTime;
     Controls c = Wants;
-    bool designator = c.Fire || c.Zoom ? Tool == 2 && Walking && !Overview && !Down : false;
+    bool designator = c.Fire || c.Zoom ? Tool == 2 && Walking && !Overview && !Down && !Downed : false;
+    string kit = Server.Me.Kit;
 
     // the designator: last frame's beam, then this frame's
     if (LaserPending != 0)
@@ -70,14 +72,42 @@ void Weapons(Written<float> Time)
 
     bool door = Seat == 4 || Seat == 5; // the dropship's door guns: heavy rifle rounds, fast
     ImmutableArray<Round>.Builder flying = MyRounds.ToBuilder();
-    if (c.Fire && !Overview && !Down && (Seat == 2 || door || (Walking && Tool == 1)) && t >= NextFireAt)
+    bool hands = Walking && !HoloOut && (Tool == 1 || Downed);
+    bool launcher = Walking && !Downed && Tool == 3 && kit == "at";
+    if (c.Fire && !Overview && !Down && (Seat == 2 || door || hands) && t >= NextFireAt)
     {
+        // the rifle, or the machine gunner's machine gun: faster, and it scatters
         bool cannon = Seat == 2;
-        NextFireAt = t + (cannon ? 0.35f : door ? 0.08f : 0.13f);
+        bool mg = hands && kit == "mg";
+        NextFireAt = t + (cannon ? 0.35f : door ? 0.08f : mg ? 0.075f : 0.13f);
         ShotsFired++;
         Vector3 from = cannon ? Body.Muzzle : door ? Body.GunMuzzle : Body.Eye;
         Vector3 dir = cannon ? Body.MuzzleDir : door ? Body.GunDir : AimDir;
+        if (mg)
+        {
+            float a = Hash01(FrameCount, 3) * MathF.Tau, r = Hash01(FrameCount, 4) * (c.Zoom ? 0.008f : 0.02f);
+            Vector3 up = MathF.Abs(dir.Y) > 0.9f ? Vector3.UnitX : Vector3.UnitY;
+            Vector3 x = Vector3.Normalize(Vector3.Cross(dir, up)), y = Vector3.Cross(x, dir);
+            dir = Vector3.Normalize(dir + (x * MathF.Cos(a) + y * MathF.Sin(a)) * r);
+        }
         flying.Insert(0, new Round(FrameCount * 64, cannon, from + dir * 0.5f, dir * (cannon ? 300 : door ? 250 : 220), 0, 0));
+    }
+    if (launcher && c.Fire && t >= NextFireAt && AtRockets > 0)
+    {
+        // the anti-tank rocket: slow off the tube, then it speeds up; it hurts armour
+        NextFireAt = t + 2.5f;
+        ShotsFired++;
+        int left = AtRockets - 1;
+        AtRockets = left;
+        ShotNote = new Note($"rockets left: {left}", t);
+        flying.Insert(0, new Round(FrameCount * 64 + 31, true, Body.Eye + AimDir * 0.8f, AimDir * 90, 0, 0, true));
+    }
+    if (kit == "at" && AtRockets < 4 && Seat == 0)
+    {
+        // more rockets at the gunship or the start
+        bool atCraft = k.Exists && !k.Lost && Vector3.Distance(Body.Player, Body.Craft) < 15;
+        bool atStart = Vector2.Distance(new Vector2(Body.Player.X, Body.Player.Z), new Vector2(Server.StartX, Server.StartZ)) < 60;
+        if (atCraft || atStart) AtRockets = 4;
     }
     if (pilot && c.Fire && t >= NextFireAt && k.Chin - ChinSince > 0)
     {

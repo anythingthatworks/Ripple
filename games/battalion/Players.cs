@@ -34,6 +34,14 @@ void Players(ImmutableArray<NetClient> Clients)
     CraftSeats st = hasCraft ? Stations[craft] : new CraftSeats(-1, -1, -1);
     Arsenal ars = hasCraft && Munitions.Has(craft) ? Munitions[craft] : FullArsenal(c);
     bool craftOk = hasCraft && ars.Hp > 0; // a lost gunship takes nobody aboard until its replacement comes
+    // landed at home: loading and repairs, and the wounded it brought back get up
+    bool atHome = craftOk && cs.Position.Y - CraftGround(Map, hm, cs.Position, cs.Yaw) < 3 && Vector2.Distance(new Vector2(cs.Position.X, cs.Position.Z), CraftHome(Map, hm)) < c.ResupplyRadius;
+    int leader = -1; // the first who chose to lead the squad
+    foreach (NetClient nc in Clients) if (nc.Kit == "leader") { leader = nc.Id; break; }
+    ImmutableSortedDictionary<int, float>.Builder spotted = Spotted.ToBuilder();
+    ImmutableArray<Stroke>.Builder strokes = Strokes.ToBuilder();
+    ImmutableArray<string>.Builder notes = ImmutableArray.CreateBuilder<string>();
+    bool Near(PlayerPose a, Vector3 p, int seat, float r) => (a.Seat == 0) == (seat == 0) && Vector3.Distance(a.Position, p) < r; // on foot both, or both aboard
     ImmutableArray<Vector3>.Builder flares = Flares.ToBuilder();
     int redUnit = -1; // who gets the kill when the gunship goes down with men aboard
     foreach ((Entity e, UnitType ty) in Unit) if (Side.Has(e) && Side[e] == 1 && Strength[e] > 0) { redUnit = e.Id; break; }
@@ -74,7 +82,10 @@ void Players(ImmutableArray<NetClient> Clients)
         }
         bool down = Combat.Has(e) && Combat[e].DownUntil >= 0;
         bool wasDown = NetPlayer.Has(e) && NetPlayer[e].Down;
-        if (down)
+        bool bleeding = !down && Combat.Has(e) && Combat[e].BleedUntil >= 0; // downed: lying there, fighting on, bleeding out
+        string kit = ci.Kit is "mg" or "at" or "medic" ? ci.Kit : ci.Kit == "leader" && ci.Id == leader ? "leader" : "rifle";
+        if (!Kit.Has(e) || Kit[e] != kit) Kit[e] = kit;
+        if (down || bleeding)
         {
             if (crew.Driver == ci.Id) crew = crew with { Driver = -1 };
             if (crew.Gunner == ci.Id) crew = crew with { Gunner = -1 };
@@ -88,6 +99,19 @@ void Players(ImmutableArray<NetClient> Clients)
             seat = st.GunL < 0 ? 4 : st.GunR < 0 ? 5 : 6;
             st = seat == 4 ? st with { GunL = ci.Id } : seat == 5 ? st with { GunR = ci.Id } : st;
         }
+        if (bleeding && seat >= 6 && craftOk)
+        {
+            // carried aboard the gunship the wounded stop bleeding, and get up when it lands at home
+            CombatState cb = Combat[e];
+            if (atHome)
+            {
+                Strength[e] = 100;
+                Combat[e] = cb with { BleedUntil = -1 };
+                bleeding = false;
+                notes.Add($"t{SimTime:0} {ci.Name} is back on his feet (medevac)");
+            }
+            else if (cb.BleedUntil < SimTime + 20) Combat[e] = cb with { BleedUntil = SimTime + 20 };
+        }
         int before = seat; // what the client's state below was reported from (a seat taken this frame reports from the next)
         LaserMark mark = Laser.Has(e) ? Laser[e] : new LaserMark(0, default, default, 0);
         foreach (ClientAction a in ci.Actions)
@@ -100,14 +124,15 @@ void Players(ImmutableArray<NetClient> Clients)
                 case "ping":
                     if (down || (seat != 0 && seat != 6)) break;
                     Ping[e] = new PingMark((Ping.Has(e) ? Ping[e].Seq : 0) + 1, a.Point);
+                    if (a.Target >= 0 && Body.Has(new Entity((int)a.Target))) spotted[(int)a.Target] = SimTime; // a ping on an enemy spots him
                     break;
                 case "laser":
-                    if (down || (seat != 0 && seat != 6)) break;
+                    if (down || bleeding || (seat != 0 && seat != 6)) break;
                     mark =new LaserMark(mark.Seq + 1, a.Point - a.Direction * a.Value, a.Point, a.Value);
                     Laser[e] = mark;
                     break;
                 case "mount":
-                    if (!hasVeh || vehDown || down || seat != 0) break;
+                    if (!hasVeh || vehDown || down || bleeding || seat != 0) break;
                     if (crew.Driver < 0) { crew = crew with { Driver = ci.Id }; seat = 1; }
                     else if (crew.Gunner < 0) { crew = crew with { Gunner = ci.Id }; seat = 2; }
                     break;
@@ -117,13 +142,16 @@ void Players(ImmutableArray<NetClient> Clients)
                     if (seat <= 2) seat = 0;
                     break;
                 case "board":
-                    if (!craftOk || down || seat != 0) break;
+                    if (!craftOk || down || bleeding || seat != 0) break;
                     seat = 6;
+                    // the wounded man he is dragging comes aboard with him, onto the floor of the bay
+                    foreach ((Entity pe, int by) in Dragger)
+                        if (by == ci.Id && Pose.Has(pe)) { Pose[pe] = Pose[pe] with { Seat = 7 }; Dragger.Remove(pe); break; }
                     break;
                 case "seat":
                 {
                     // aboard: take the cockpit (3), a door gun (4, 5), a bench (7), or stand up (6), if that station is free
-                    if (!craftOk || down || seat < 3) break;
+                    if (!craftOk || down || bleeding || seat < 3) break;
                     int want = (int)a.Value;
                     bool free = want switch { 3 => st.Pilot < 0, 4 => st.GunL < 0, 5 => st.GunR < 0, 6 or 7 => true, _ => false };
                     if (!free) break;
@@ -134,9 +162,58 @@ void Players(ImmutableArray<NetClient> Clients)
                 }
                 case "leave":
                     // out of a door
-                    if (seat < 3) break;
+                    if (seat < 3 || bleeding) break;
                     st = Vacate(st, ci.Id);
                     seat = 0;
+                    break;
+                case "cheatdown":
+                    if (!c.Cheats || down || bleeding) break;
+                    Strength[e] = c.DownedHp;
+                    Combat[e] = Combat[e] with { BleedUntil = SimTime + c.BleedSeconds };
+                    break;
+                case "spot":
+                    // an enemy this player sees: every helmet shows him for a while
+                    if (down) break;
+                    if (Body.Has(new Entity((int)a.Target))) spotted[(int)a.Target] = SimTime;
+                    break;
+                case "revive":
+                {
+                    // a medic beside a downed squad mate (Target: his client) gets him up
+                    if (down || bleeding || kit != "medic" || !byClient.TryGetValue((int)a.Target, out Entity pt) || !Combat.Has(pt)) break;
+                    if (Combat[pt].BleedUntil < 0 || Combat[pt].DownUntil >= 0 || !Pose.Has(pt) || !Near(Pose[pt], ci.Position, seat, c.ReviveRange)) break;
+                    Strength[pt] = c.ReviveHp;
+                    Combat[pt] = Combat[pt] with { BleedUntil = -1 };
+                    if (Dragger.Has(pt)) Dragger.Remove(pt);
+                    notes.Add($"t{SimTime:0} {ci.Name} got {(NetPlayer.Has(pt) ? NetPlayer[pt].Name : "a man")} up");
+                    break;
+                }
+                case "drag":
+                {
+                    // take hold of a downed squad mate (Target: his client) and drag him; -1 lets go
+                    foreach ((Entity pe, int by) in Dragger) if (by == ci.Id) { Dragger.Remove(pe); break; }
+                    if (a.Target < 0 || down || bleeding || seat != 0 || !byClient.TryGetValue((int)a.Target, out Entity pt) || !Combat.Has(pt)) break;
+                    if (Combat[pt].BleedUntil < 0 || Combat[pt].DownUntil >= 0 || Dragger.Has(pt) || !Pose.Has(pt) || !Near(Pose[pt], ci.Position, seat, c.DragRange)) break;
+                    Dragger[pt] = ci.Id;
+                    break;
+                }
+                case "draw":
+                {
+                    // a point of a line on the hologram map: Target which of his strokes, Value 0 starts it
+                    int idx = -1;
+                    for (int i = 0; i < strokes.Count; i++) if (strokes[i].Client == ci.Id && strokes[i].Id == (int)a.Target) idx = i;
+                    if (idx < 0 || a.Value == 0)
+                    {
+                        if (idx >= 0) strokes.RemoveAt(idx);
+                        if (strokes.Count(s => s.Client == ci.Id) >= 12)
+                            for (int i = 0; i < strokes.Count; i++) if (strokes[i].Client == ci.Id) { strokes.RemoveAt(i); break; }
+                        if (strokes.Count >= 80) strokes.RemoveAt(0);
+                        strokes.Add(new Stroke(ci.Id, (int)a.Target, [a.Point], SimTime));
+                    }
+                    else if (strokes[idx].Pts.Length < 64) strokes[idx] = strokes[idx] with { Pts = strokes[idx].Pts.Add(a.Point), T = SimTime };
+                    break;
+                }
+                case "clear":
+                    for (int i = strokes.Count - 1; i >= 0; i--) if (strokes[i].Client == ci.Id) strokes.RemoveAt(i);
                     break;
                 case "spend":
                     // the pilot fired: chin gun rounds (Target 0, Value how many), a rocket (1) or a flare (2)
@@ -173,7 +250,8 @@ void Players(ImmutableArray<NetClient> Clients)
         if (seat == 5 && before == 5 && hasCraft) cs = cs with { GunRYaw = ci.AimYaw, GunRPitch = ci.AimPitch };
         Pose[e] = new PlayerPose(ci.Position, ci.Yaw, ci.Pitch, seat);
         float health = Strength.Has(e) ? Strength[e] : 100;
-        NetPlayer[e] = new NetPlayerView(ci.Id, ci.Name, ci.Position.X, ci.Position.Y, ci.Position.Z, ci.Yaw, ci.Pitch, health, down, seat, hasVeh ? veh.Id : -1, mark, Ping.Has(e) ? Ping[e] : new PingMark(0, default));
+        NetPlayer[e] = new NetPlayerView(ci.Id, ci.Name, ci.Position.X, ci.Position.Y, ci.Position.Z, ci.Yaw, ci.Pitch, health, down, seat, hasVeh ? veh.Id : -1, mark, Ping.Has(e) ? Ping[e] : new PingMark(0, default),
+            bleeding ? MathF.Max(0, Combat[e].BleedUntil - SimTime) : -1, Dragger.Has(e) ? Dragger[e] : -1, kit, kit == "leader");
     }
     if (hasVeh)
     {
@@ -202,7 +280,12 @@ void Players(ImmutableArray<NetClient> Clients)
         {
             // shot down: everyone aboard dies with it
             foreach ((Entity pe, PlayerPose pp) in Pose)
-                if (pp.Seat >= 3 && UnitId.Has(pe) && redUnit >= 0) shots.Add(new PlayerShot(++seq, redUnit, pe.Id, -1, 1000, true, SimTime));
+                if (pp.Seat >= 3 && UnitId.Has(pe) && redUnit >= 0)
+                {
+                    // twice: the first only downs a man (Kill), the second kills him
+                    shots.Add(new PlayerShot(++seq, redUnit, pe.Id, -1, 1000, true, SimTime));
+                    shots.Add(new PlayerShot(++seq, redUnit, pe.Id, -1, 1000, true, SimTime));
+                }
             st = new CraftSeats(-1, -1, -1);
             { ImmutableArray<string>.Builder note = ImmutableArray.CreateBuilder<string>(); note.Add($"t{SimTime:0} The gunship is down. A new one in {c.CraftRespawn:0} s"); Events = MergeEvents(Events, note); }
         }
@@ -248,6 +331,21 @@ void Players(ImmutableArray<NetClient> Clients)
         if (Munitions[craft] != ars) Munitions[craft] = ars;
     }
     foreach (int cid in inspect.Keys.ToArray()) if (!Clients.Any(k => k.Id == cid)) inspect.Remove(cid);
+    // drags end when the man dragged is up or dead, or his mate is down, gone or too far
+    foreach ((Entity pe, int by) in Dragger)
+    {
+        bool hurt = Combat.Has(pe) && Combat[pe].BleedUntil >= 0 && Combat[pe].DownUntil < 0;
+        bool mateOk = byClient.TryGetValue(by, out Entity me) && ids.Contains(by) && Combat.Has(me) && Combat[me].BleedUntil < 0 && Combat[me].DownUntil < 0;
+        bool close = mateOk && Pose.Has(pe) && Pose.Has(me) && Pose[me].Seat == 0 && Vector3.Distance(Pose[pe].Position, Pose[me].Position) < 10;
+        if (!hurt || !close) Dragger.Remove(pe);
+    }
+    // spotted enemies fade from the helmets; drawn lines fade from the maps after three minutes
+    foreach (int b in spotted.Keys.ToArray()) if (SimTime - spotted[b] > c.SpotSeconds || !Body.Has(new Entity(b))) spotted.Remove(b);
+    for (int i = strokes.Count - 1; i >= 0; i--) if (SimTime - strokes[i].T > 180 || !ids.Contains(strokes[i].Client)) strokes.RemoveAt(i);
+    ImmutableSortedDictionary<int, float> spNow = spotted.ToImmutable();
+    if (!spNow.Keys.SequenceEqual(Spotted.Keys) || !spNow.Values.SequenceEqual(Spotted.Values)) Spotted = spNow;
+    if (!strokes.SequenceEqual(Strokes)) Strokes = strokes.ToImmutable();
+    if (notes.Count > 0) Events = MergeEvents(Events, notes);
     ImmutableSortedDictionary<int, int> insp = inspect.ToImmutable();
     if (!insp.SequenceEqual(Inspecting)) Inspecting = insp;
     if (shots.Count != Shots.Length || seq != ShotSeq)

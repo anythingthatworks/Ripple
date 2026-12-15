@@ -2,8 +2,9 @@
 // 12 m); in the IFV, gets out. Aboard the dropship, takes the cockpit, a door gun or a bench within reach, or leaves it.
 void Mount(bool WantsMount)
 {
-    if (!WantsMount) return;
+    if (!WantsMount || Downed) return;
     float t = Time;
+    if (Seat == 0 && Server.Me.Kit == "medic" && NearDowned is not null) return; // E is for getting him up (Revive)
     int seat = Seat;
     if (seat == 1 || seat == 2)
     {

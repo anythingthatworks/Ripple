@@ -58,6 +58,7 @@ record struct UnitState
     public int Focus { get; set; }
     public bool Recovering { get; set; }
     public float DownUntil { get; set; }
+    public float BleedUntil { get; set; }
     // senses
     public ImmutableArray<int> Vis { get; set; }
     public ImmutableArray<int> Spot { get; set; }

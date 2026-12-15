@@ -547,10 +547,10 @@ public partial class UnitsView : Node3D
                 _aboard.Remove(p.Id);
                 Vector3 target = new Vector3(p.X, p.Y, p.Z);
                 v.Node.Position = v.Node.Position.DistanceTo(target) > 20 ? target : v.Node.Position.Lerp(target, 0.3f);
-                v.Node.Rotation = new Vector3(0, -p.Yaw, p.Down ? Mathf.Pi / 2 : 0);
+                v.Node.Rotation = new Vector3(0, -p.Yaw, p.Down || p.Bleed >= 0 ? Mathf.Pi / 2 : 0); // dead or downed: lying
             }
             v.Label.Text = p.Down ? $"{p.Name} (down)" : p.Name;
-            v.Label.Visible = !aboard; // inside the dropship a name over every head fills the cabin
+            v.Label.Visible = false; // the helmet display names them (HelmetHud)
         }
         foreach (int id in new List<int>(_players.Keys))
             if (!seen.Contains(id)) { _players[id].Node.QueueFree(); _players.Remove(id); }

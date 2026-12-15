@@ -31,7 +31,23 @@ Nothing else happens: no second side, no reinforcements.
   Gepards see it within 2.2 km over open ground, spin up for 2 s ("GEPARD FIRING"), then fire bursts that hit more the nearer and slower it is.
 - **Respawn**: the dead come back aboard the gunship, on a free door gun (else in the bay). A gunship that is shot down kills everyone
   aboard; a new one comes to the start after 60 s, and nobody respawns until it does.
-- Bots: `--bot highpilot` flies at 220 m (to be shot at), pops flares and fires now and then. `--watch-gun s` points the debug camera at the gun.
+- **Downed**: a player who loses his health is downed, not dead: he lies there with the rifle (crawling, low, his view's edges pulsing red)
+  and bleeds out in 60 s (`BleedSeconds`); a hit meanwhile kills him. A medic holding E over him for 3 s gets him up at 60 health. Anyone
+  can drag him (G takes hold and lets go, at half speed); E at the gunship takes him aboard, onto the floor of the bay, where he stops
+  bleeding and gets up when it lands at home (medevac). A gunship shot down kills its wounded too.
+- **Kits** (K at the start or while dead; `--kit` on the command line): rifleman, machine gunner (faster, scattering fire; tighter
+  zoomed), anti-tank (key 3: a launcher with 4 rockets that hurt armour, more at the gunship or the start), medic, squad leader (one; the
+  server gives a second one a rifle).
+- **Helmet display**, through walls: squad mates (a chevron, name and kit), the squad leader (an amber diamond and his distance, and an
+  arrow at the edge of the view when he is off it, so men regroup on him), downed mates (a red cross and the seconds they have left; a
+  medic gets edge arrows to them), and every enemy the squad has spotted (red brackets). An enemy is spotted when a player sees him near
+  the middle of his view within 500 m, or pings him; it stays spotted for 10 s (`SpotSeconds`).
+- **Hologram map** (key 4): a hand emitter projects the battlefield as glowing relief, north away from you: you, your squad, the
+  spotted enemies, the gun, the gunship, pings, lases and lines. The mouse moves its cursor (with its distance from you); a click pings
+  there (seen in the world too), holding the right button draws a line everyone's map shows, X wipes your lines.
+- Bots: `--bot highpilot` flies at 220 m (to be shot at), pops flares and fires now and then. `--kit medic` with `--bot rifle` gets
+  downed mates up. `--bot drag` drags a downed mate to the start; `--bot map` holds the map out, pinging and drawing; `--bot hurt`
+  downs itself (only with `Config.Cheats`, for testing). `--watch-gun s` points the debug camera at the gun.
 
 ## Play
 

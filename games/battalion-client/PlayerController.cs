@@ -13,7 +13,7 @@ public partial class PlayerController : CharacterBody3D
     /// <summary>Held where the host puts it (a station aboard the dropship): no gravity, no moving.</summary>
     public bool Pinned;
     private PlayerCmd _cmd = new(System.Numerics.Vector3.Zero, false, 0, 0, false, 1, 0, false, System.Numerics.Vector3.Zero);
-    private Node3D _gun, _finder;
+    private Node3D _gun, _finder, _tube;
     private const float JumpSpeed = 4.8f, Gravity = 9.8f;
 
     public override void _Ready()
@@ -39,6 +39,12 @@ public partial class PlayerController : CharacterBody3D
         finder.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.03f, 0.02f, 0.02f) }, Position = new Vector3(0.05f, 0.045f, 0.02f), MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.8f, 0.1f, 0.05f), EmissionEnabled = true, Emission = new Color(0.8f, 0.05f, 0.02f) } });
         Camera.AddChild(finder);
         _finder = finder;
+        // the anti-tank man's launcher (key 3): a fat olive tube on the shoulder
+        Node3D tube = new Node3D { Position = new Vector3(0.2f, -0.12f, -0.35f), Visible = false };
+        tube.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.05f, BottomRadius = 0.05f, Height = 0.9f }, Rotation = new Vector3(Mathf.Pi / 2, 0, 0), MaterialOverride = olive });
+        tube.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.03f, 0.12f, 0.05f) }, Position = new Vector3(0, -0.09f, 0.05f), MaterialOverride = metal });
+        Camera.AddChild(tube);
+        _tube = tube;
         FloorMaxAngle = Mathf.DegToRad(50);
     }
 
@@ -46,8 +52,10 @@ public partial class PlayerController : CharacterBody3D
     public void Command(PlayerCmd cmd)
     {
         _cmd = cmd;
-        _gun.Visible = cmd.Tool != 2;
+        _gun.Visible = cmd.Tool == 1;
         _finder.Visible = cmd.Tool == 2;
+        _tube.Visible = cmd.Tool == 3;
+        Camera.Position = new Vector3(0, Mathf.Lerp(Camera.Position.Y, cmd.Eye, 0.12f), 0); // lower lying downed
         Rotation = new Vector3(0, cmd.Yaw, 0);
         Camera.Rotation = new Vector3(cmd.Pitch, 0, 0);
     }
@@ -58,6 +66,7 @@ public partial class PlayerController : CharacterBody3D
         if (_gun.GetParent() == cam) return;
         _gun.Reparent(cam, false);
         _finder.Reparent(cam, false);
+        _tube.Reparent(cam, false);
     }
 
     public override void _PhysicsProcess(double delta)

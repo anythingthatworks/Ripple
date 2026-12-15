@@ -67,6 +67,8 @@ craft:
     Stations[k] = new CraftSeats(-1, -1, -1);
     Munitions[k] = FullArsenal(c);
     Missiles = ImmutableArray<Missile>.Empty;
+    Spotted = ImmutableSortedDictionary<int, float>.Empty;
+    Strokes = ImmutableArray<Stroke>.Empty;
     Flares = ImmutableArray<Vector3>.Empty;
     FlakShown = ImmutableArray<Flak>.Empty;
     AaSpin = ImmutableSortedDictionary<int, float>.Empty;

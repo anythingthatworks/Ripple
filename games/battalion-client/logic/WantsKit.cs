@@ -1,0 +1,1 @@
+bool WantsKit => Wants.NextKit;

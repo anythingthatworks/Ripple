@@ -1,0 +1,1 @@
+int StrokeN = 0;

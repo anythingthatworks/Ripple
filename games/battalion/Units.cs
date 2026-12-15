@@ -12,7 +12,7 @@ UnitState Units(in int UnitId, in UnitType Unit, in int Side, in int Tile, in fl
     GoalId = Mind.GoalId, GoalMode = Mind.GoalMode, Objective = Mind.Objective, MustOccupy = Mind.MustOccupy, LastDecideT = Mind.LastDecideT,
     Pending = Mind.Pending, TrigName = Mind.Trigger, Chain = Mind.Chain, Recent = Mind.Recent, Lead = Mind.Lead, Slot = Mind.Slot, Call = Mind.Call, Assaulter = Mind.Assaulter,
     Cool = Combat.Cool, Supp = Combat.Supp, Entrench = Combat.Entrench, Setup = Combat.Setup, Revealed = Combat.Revealed, Volleys = Combat.Volleys,
-    LastFired = Combat.LastFired, AimUnit = Combat.AimUnit, AimTile = Combat.AimTile, Focus = Combat.Focus, Recovering = Combat.Recovering, DownUntil = Combat.DownUntil,
+    LastFired = Combat.LastFired, AimUnit = Combat.AimUnit, AimTile = Combat.AimTile, Focus = Combat.Focus, Recovering = Combat.Recovering, DownUntil = Combat.DownUntil, BleedUntil = Combat.BleedUntil,
     Vis = Senses.Vis, Spot = Senses.Spot, SpotPrev = Senses.SpotPrev, SawSpotter = Senses.SawSpotter, LastContactT = Senses.LastContactT,
     LastHitT = Wounds.LastHitT, LastHitBy = Wounds.LastHitBy, LastUnseenArtT = Wounds.LastUnseenArtT, LastRelocateT = Wounds.LastRelocateT,
     AbandonTile = Wounds.AbandonTile, AbandonT = Wounds.AbandonT, Hits = Wounds.Hits, Kills = Wounds.Kills, Fit = Wounds.Fit,

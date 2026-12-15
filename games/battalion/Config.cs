@@ -175,6 +175,16 @@ record Config
     public int ArtSafe { get; init; } = 16;
     // players
     public float RespawnSeconds { get; init; } = 8;
+    // Downed (the mission): how long a player bleeds before he dies, the strength he has left meanwhile (a hit takes it), and what a medic's
+    // revive gives back; how near a medic (or someone dragging) must be; how long an enemy stays spotted for everyone.
+    public float BleedSeconds { get; init; } = 60;
+    public float DownedHp { get; init; } = 35;
+    public float ReviveHp { get; init; } = 60;
+    public float ReviveRange { get; init; } = 3.5f;
+    public float DragRange { get; init; } = 4;
+    public float SpotSeconds { get; init; } = 10;
+    // For testing: a client may down itself (the "cheatdown" action; the "hurt" bot does).
+    public bool Cheats { get; init; } = false;
     public float RifleDamage { get; init; } = 60;
     public float CannonDamage { get; init; } = 60;
 

@@ -22,7 +22,7 @@ public partial class CraftController : Node3D
     /// <summary>The collision layer of the copy: only bodies aboard collide with it.</summary>
     public const uint ProxyLayer = 8;
 
-    public Camera3D ChaseCam, GunCamL, GunCamR, AboardCam;
+    public Camera3D ChaseCam, GunCamL, GunCamR, ChinCam, AboardCam;
     /// <summary>How it moves (m/s, the world), and how high its middle is above the ground under it.</summary>
     public Vector3 Velocity;
     public float Agl;
@@ -36,7 +36,7 @@ public partial class CraftController : Node3D
     private Terrain _terrain;
     private AnimatableBody3D _shell;
     private StaticBody3D _proxy;
-    private Node3D _gunL, _gunR, _barrelL, _barrelR, _muzzleL, _muzzleR;
+    private Node3D _gunL, _gunR, _barrelL, _barrelR, _muzzleL, _muzzleR, _chin, _chinBarrel, _chinMuzzle;
     private readonly List<Node3D> _ducts = new();
     private readonly List<Node3D> _rotors = new();
     private CraftCmd _cmd = new(false, System.Numerics.Vector3.Zero, 0, 0, 0, 0, 0, 0);
@@ -69,6 +69,7 @@ public partial class CraftController : Node3D
         3 => new Vector3(0, 0.6f, -5.4f),
         4 => new Vector3(-1.75f, 0.6f, -1.9f),
         5 => new Vector3(1.75f, 0.6f, -1.9f),
+        8 => new Vector3(0.95f, 0.6f, -5.4f),
         _ => Vector3.Zero,
     };
 
@@ -136,6 +137,8 @@ public partial class CraftController : Node3D
         // inside: the pilot's seat and console, the benches, rails to hold on to, a light
         Box(this, new Vector3(0, 0.85f, -5.2f), new Vector3(0.7f, 0.5f, 0.6f), seat);
         Box(this, new Vector3(0, 1.45f, -4.85f), new Vector3(0.7f, 1.0f, 0.12f), seat);
+        Box(this, new Vector3(0.95f, 0.85f, -5.2f), new Vector3(0.6f, 0.5f, 0.6f), seat); // the chin gunner's, beside the pilot
+        Box(this, new Vector3(0.95f, 1.45f, -4.85f), new Vector3(0.6f, 1.0f, 0.12f), seat);
         Box(this, new Vector3(0, 1.05f, -6.75f), new Vector3(2.6f, 0.9f, 0.6f), dark);
         AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.6f, 0.02f, 0.35f) }, Position = new Vector3(0, 1.52f, -6.7f), Rotation = new Vector3(0.5f, 0, 0),
             MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.1f, 0.3f, 0.2f), EmissionEnabled = true, Emission = new Color(0.15f, 0.6f, 0.35f), EmissionEnergyMultiplier = 0.6f } });
@@ -151,6 +154,20 @@ public partial class CraftController : Node3D
         // the door guns: a post at the front edge of each door, the gun on top turning out of the door
         (_gunL, _barrelL, _muzzleL, GunCamL) = DoorGun(-1, dark, hull);
         (_gunR, _barrelR, _muzzleR, GunCamR) = DoorGun(1, dark, hull);
+
+        // the chin turret under the nose: twin barrels that turn with the chin gunner's aim, the gunner's sight on them
+        _chin = new Node3D { Position = new Vector3(0, 0.3f, -7.9f) }; // under the nose
+        AddChild(_chin);
+        Box(_chin, new Vector3(0, -0.1f, 0), new Vector3(0.65f, 0.35f, 0.65f), dark);
+        _chinBarrel = new Node3D { Position = new Vector3(0, -0.2f, 0) };
+        _chin.AddChild(_chinBarrel);
+        Box(_chinBarrel, new Vector3(0, 0, -0.25f), new Vector3(0.42f, 0.22f, 0.5f), dark);
+        for (int b = -1; b <= 1; b += 2)
+            _chinBarrel.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.045f, BottomRadius = 0.06f, Height = 1.3f }, Position = new Vector3(b * 0.13f, 0, -1.1f), Rotation = new Vector3(Mathf.Pi / 2, 0, 0), MaterialOverride = dark });
+        _chinMuzzle = new Node3D { Position = new Vector3(0, 0, -1.8f) };
+        _chinBarrel.AddChild(_chinMuzzle);
+        ChinCam = new Camera3D { Position = new Vector3(0, 0.32f, -0.35f), Fov = 55, Near = 0.05f, Far = 6000 };
+        _chinBarrel.AddChild(ChinCam);
 
         ChaseCam = new Camera3D { Fov = 70, Far = 9000, TopLevel = true };
         AddChild(ChaseCam);
@@ -266,6 +283,9 @@ public partial class CraftController : Node3D
         _barrelL.Rotation = new Vector3(lPitch, 0, 0);
         _gunR.Rotation = new Vector3(0, -Mathf.Pi / 2 + rYaw, 0);
         _barrelR.Rotation = new Vector3(rPitch, 0, 0);
+        float cYaw = _cmd.Seat == 8 ? _cmd.GunYaw : _net?.ChinYaw ?? 0, cPitch = _cmd.Seat == 8 ? _cmd.GunPitch : _net?.ChinPitch ?? -0.15f;
+        _chin.Rotation = new Vector3(0, cYaw, 0);
+        _chinBarrel.Rotation = new Vector3(cPitch, 0, 0);
 
         // the fans spin up in flight and tilt forward with speed
         bool flying = Agl > 0.1f || Velocity.LengthSquared() > 0.5f || (_net != null && _net.Pilot >= 0);
@@ -285,10 +305,10 @@ public partial class CraftController : Node3D
             AboardCam.GlobalTransform = GlobalTransform * new Transform3D(Basis.Identity, -ProxyOrigin) * Rider.GlobalTransform;
     }
 
-    /// <summary>A door gun's muzzle and the way it points: the left one (seat 4) or the right one (seat 5).</summary>
+    /// <summary>A gun's muzzle and the way it points: the left door gun (seat 4), the right one (seat 5) or the chin gun (seat 8).</summary>
     public (Vector3 From, Vector3 Dir) Muzzle(int seat)
     {
-        Node3D m = seat == 5 ? _muzzleR : _muzzleL;
+        Node3D m = seat == 5 ? _muzzleR : seat == 8 ? _chinMuzzle : _muzzleL;
         return (m.GlobalPosition, -m.GlobalBasis.Z);
     }
 }

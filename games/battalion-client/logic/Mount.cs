@@ -21,11 +21,7 @@ void Mount(bool WantsMount)
             return;
         }
         (int want, Vector3 spot) = StationNear(Body.Aboard, k, Server.MyId);
-        if (want == 0)
-        {
-            MountNote = new Note("walk up to the cockpit, a door gun or a bench (E), or step out of a door", t);
-            return;
-        }
+        if (want == 0) return;
         if (want == 7) BenchSpot = spot;
         MountSent = new Sent(t, [new ClientAction("seat", k.Id, spot, Vector3.Zero, want)]);
         return;
@@ -37,5 +33,4 @@ void Mount(bool WantsMount)
         MountSent = new Sent(t, [new ClientAction("mount", v.Id, Vector3.Zero, Vector3.Zero, 0)]);
     else if (toCraft < 12)
         MountSent = new Sent(t, [new ClientAction("board", k.Id, Vector3.Zero, Vector3.Zero, 0)]);
-    else MountNote = new Note("get closer to the IFV or the dropship (E)", t);
 }

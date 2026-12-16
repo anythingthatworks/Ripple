@@ -26,10 +26,10 @@ record Config
     public int Flares { get; init; } = 6;
     public float RocketDamage { get; init; } = 120;
     public float ResupplyRadius { get; init; } = 120;
-    public float CraftRespawn { get; init; } = 60;
+    public float CraftRespawn { get; init; } = 20;
     // Air defence (AirWar): the missile site's ceiling (m above the ground), how long it tracks before it fires, its missiles; the Gepards.
     public float Ceiling { get; init; } = 150;
-    public float LockTime { get; init; } = 4;
+    public float LockTime { get; init; } = 20;
     public float MissileSpeed { get; init; } = 280;
     public float MissileTurn { get; init; } = 0.9f;
     public float MissileDamage { get; init; } = 55;
@@ -174,7 +174,7 @@ record Config
     public float BreakHold { get; init; } = 0.3f;
     public int ArtSafe { get; init; } = 16;
     // players
-    public float RespawnSeconds { get; init; } = 8;
+    public float RespawnSeconds { get; init; } = 1;
     // Downed (the mission): how long a player bleeds before he dies, the strength he has left meanwhile (a hit takes it), and what a medic's
     // revive gives back; how near a medic (or someone dragging) must be; how long an enemy stays spotted for everyone.
     public float BleedSeconds { get; init; } = 60;

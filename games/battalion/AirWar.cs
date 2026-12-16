@@ -1,14 +1,15 @@
 // The air war, every frame (from Players): what threatens the gunship at cs, and what it has left.
-//  The missile site (off the map beyond the gun) tracks it whenever it is more than Config.Ceiling above the ground and nothing hides it: after LockTime
-//  seconds tracked it fires a missile, which comes in over the far edge at MissileSpeed and turns at most MissileTurn rad/s toward it. Down under the ceiling
-//  with the ground between them (terrain masking) the missile loses it and flies on blind; a flare (popped by the pilot) takes each missile within 1.5 km of
+//  The missile site (a radar mast and launcher on the ground behind the gun, at site) sees it whenever the ground does not hide it and it is off the
+//  ground clutter (25 m up): the pilot hears the radar ping. Tracked LockTime seconds (forgotten twice as fast while hidden) it fires a missile, which
+//  leaves the launcher climbing steeply and turns at most MissileTurn rad/s toward it at MissileSpeed. With the ground between them (terrain masking)
+//  the missile loses it and flies on blind; a flare (popped by the pilot) takes each missile within 1.5 km of
 //  it with 2 chances in 3. A hit costs MissileDamage.
 //  Gepards (Red's single tanks in the mission) see it within AaRange over open ground: AaSpinUp seconds to spin up (the pilot is warned), then a burst every
 //  0.6 s, each hitting more the nearer and slower it is.
 // Returns the new arsenal, missiles, spin-ups, bursts and flares; damage is taken off Hp here.
 (Arsenal A, ImmutableArray<Missile> M, ImmutableSortedDictionary<int, float> Spin, ImmutableArray<Flak> Flak, ImmutableArray<Vector3> Flares)
     AirWar(HexMap m, Config c, float now, float dt, CraftState cs, Arsenal a, ImmutableArray<Missile> missiles, ImmutableArray<Vector3> flares,
-        ImmutableSortedDictionary<int, float> spin, ImmutableArray<(int Unit, Vector3 P)> gepards, ImmutableArray<Flak> flak, float gunZ, long seed)
+        ImmutableSortedDictionary<int, float> spin, ImmutableArray<(int Unit, Vector3 P)> gepards, ImmutableArray<Flak> flak, Vector3 site, long seed)
 {
     float hm = c.HexMeters;
     Vector3 me = cs.Position + new Vector3(0, 2, 0);
@@ -16,14 +17,16 @@
     bool lost = a.Hp <= 0;
     float hp = a.Hp;
     int lockLevel = 0;
-    // the missile site: off the map behind the gun (z < 0), up high
-    Vector3 site = new Vector3(cs.Position.X, 400, -2000);
-    bool high = !lost && agl > c.Ceiling;
+    // the missile site's radar: a clear line from its mast, and off the ground clutter
+    bool high = !lost && agl > 25 && TerrainClear(m, hm, site, me);
     float lockT = high ? a.LockT + dt : MathF.Max(0, a.LockT - dt * 2);
     ImmutableArray<Missile>.Builder next = ImmutableArray.CreateBuilder<Missile>();
     if (lockT >= c.LockTime && !missiles.Any(x => !x.Fooled))
     {
-        next.Add(new Missile(seed, new Vector3(cs.Position.X, 350, -200), Vector3.Normalize(me - new Vector3(cs.Position.X, 350, -200)) * c.MissileSpeed));
+        // off the launcher on the ground, climbing steeply; it turns toward the gunship as it goes
+        Vector3 toward = me - site;
+        Vector3 up = Vector3.Normalize(Vector3.Normalize(toward with { Y = 0 }) * 0.35f + Vector3.UnitY);
+        next.Add(new Missile(seed, site + new Vector3(0, 2, 0), up * c.MissileSpeed));
         lockT = 0;
     }
     if (high) lockLevel = 1;
@@ -39,7 +42,7 @@
             Vector3 f = fl.MinBy(q => Vector3.Distance(q, x.P));
             if (Vector3.Distance(f, x.P) < 1500 && Hash01(x.Id, (int)(now * 4)) < 0.67f * dt * 4) x = x with { Fooled = true, Decoy = f };
         }
-        bool sees = !lost && !x.Fooled && (agl > c.Ceiling || TerrainClear(m, hm, x.P, me));
+        bool sees = !lost && !x.Fooled && TerrainClear(m, hm, x.P, me);
         Vector3 goal = x.Fooled ? x.Decoy : sees ? me + (cs.Velocity * MathF.Min(3, Vector3.Distance(me, x.P) / c.MissileSpeed)) : x.P + x.V;
         Vector3 want = Vector3.Normalize(goal - x.P);
         Vector3 dir = Vector3.Normalize(x.V);
@@ -63,7 +66,7 @@
         if (lost || d > c.AaRange || !TerrainClear(m, hm, eye, me)) continue;
         float since = spin.TryGetValue(unit, out float t0) ? t0 : now;
         sp[unit] = since;
-        if (lockLevel < 2) lockLevel = 3;
+        if (lockLevel == 0) lockLevel = 3; // the radar's ping and a missile come first
         if (now - since < c.AaSpinUp) continue;
         // a burst every 0.6 s
         if ((int)((now - since) / 0.6f) == (int)((now - since - dt) / 0.6f)) continue;

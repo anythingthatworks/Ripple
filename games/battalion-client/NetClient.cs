@@ -111,9 +111,9 @@ public sealed class VehicleView
 /// <summary>The players' dropship as the server last sent it (Godot's angles; Pilot, GunL, GunR: client ids, -1 free).</summary>
 public sealed class CraftView
 {
-    public int Id, Pilot = -1, GunL = -1, GunR = -1;
+    public int Id, Pilot = -1, GunL = -1, GunR = -1, ChinGunner = -1;
     public Godot.Vector3 Position, Velocity;
-    public float Yaw, Pitch, Roll, GunLYaw, GunLPitch, GunRYaw, GunRPitch, Hp = 100;
+    public float Yaw, Pitch, Roll, GunLYaw, GunLPitch, GunRYaw, GunRPitch, ChinYaw, ChinPitch, Hp = 100;
     public int Chin, Rockets, Flares, Lock;
     public bool Lost, Loading;
     /// <summary>Godot's ticks (ms) when it arrived.</summary>
@@ -524,6 +524,7 @@ public sealed class NetClient : INetEventListener
                 k.GunLYaw = F(v, "GunLYaw"); k.GunLPitch = F(v, "GunLPitch"); k.GunRYaw = F(v, "GunRYaw"); k.GunRPitch = F(v, "GunRPitch");
                 k.Pilot = I(v, "Pilot"); k.GunL = I(v, "GunL"); k.GunR = I(v, "GunR");
                 k.Chin = I(v, "Chin"); k.Rockets = I(v, "Rockets"); k.Flares = I(v, "Flares"); k.Hp = F(v, "Hp"); k.Lock = I(v, "Lock"); k.Lost = B(v, "Lost"); k.Loading = B(v, "Loading");
+                k.ChinGunner = v.TryGetProperty("ChinGunner", out JsonElement cg) ? cg.GetInt32() : -1; k.ChinYaw = F(v, "ChinYaw"); k.ChinPitch = F(v, "ChinPitch");
                 k.At = Godot.Time.GetTicksMsec();
             }
             foreach (int id in new List<int>(Crafts.Keys)) if (!seen.Contains(id)) Crafts.Remove(id);

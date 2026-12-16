@@ -536,10 +536,10 @@ public partial class UnitsView : Node3D
             if (aboard)
             {
                 // aboard the dropship: placed in its frame (the cockpit and door guns where they are; others where they walk)
-                Vector3 local = p.Seat is 3 or 4 or 5 ? CraftController.Station(p.Seat) : new Vector3(p.X, p.Y, p.Z);
+                Vector3 local = p.Seat is 3 or 4 or 5 or 8 ? CraftController.Station(p.Seat) : new Vector3(p.X, p.Y, p.Z);
                 Vector3 was = _aboard.TryGetValue(p.Id, out Vector3 w) && w.DistanceTo(local) < 5 ? w.Lerp(local, 0.3f) : local;
                 _aboard[p.Id] = was;
-                float yaw = p.Seat switch { 3 => 0, 4 => Mathf.Pi / 2, 5 => -Mathf.Pi / 2, _ => -p.Yaw };
+                float yaw = p.Seat switch { 3 or 8 => 0, 4 => Mathf.Pi / 2, 5 => -Mathf.Pi / 2, _ => -p.Yaw };
                 v.Node.GlobalTransform = Craft.GlobalTransform * new Transform3D(Basis.FromEuler(new Vector3(0, yaw, 0)), was);
             }
             else

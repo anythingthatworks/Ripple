@@ -464,12 +464,12 @@ public partial class Main : Node3D
         _units.Overview = false;
         _player.Camera.Fov = _camera.PlayerFov;
         _vehicle.GunnerCam.Fov = _camera.GunnerFov;
-        _craft.GunCamL.Fov = _craft.GunCamR.Fov = _camera.GunnerFov;
+        _craft.GunCamL.Fov = _craft.GunCamR.Fov = _craft.ChinCam.Fov = _camera.GunnerFov;
         _craft.AboardCam.Fov = _camera.PlayerFov;
         if (mode == "player") _player.Camera.Current = true;
         else if (mode == "chase") _vehicle.ChaseCam.Current = true;
         else if (mode == "fly") _craft.ChaseCam.Current = true;
-        else if (mode == "door") (_craftSeat == 5 ? _craft.GunCamR : _craft.GunCamL).Current = true;
+        else if (mode == "door") (_craftSeat == 5 ? _craft.GunCamR : _craftSeat == 8 ? _craft.ChinCam : _craft.GunCamL).Current = true;
         else if (mode == "aboard") _craft.AboardCam.Current = true;
         else _vehicle.GunnerCam.Current = true;
     }
@@ -540,7 +540,7 @@ public partial class Main : Node3D
             me == null ? new PlayerInfo(false, 0, 100, false) : new PlayerInfo(true, me.Seat, me.Health, me.Down, me.Bleed, me.Dragger, me.Kit),
             v == null ? new VehicleInfo(false, -1, V3.Zero, 0, 100, false, -1, -1) : new VehicleInfo(true, v.Id, new V3(v.X, v.Y, v.Z), v.Yaw, v.Health, v.Down, v.Driver, v.Gunner),
             sides, [.. _net.Events], enemies,
-            k == null ? new CraftInfo(false, -1, V3.Zero, 0, -1, -1, -1) : new CraftInfo(true, k.Id, N(k.Position), k.Yaw, k.Pilot, k.GunL, k.GunR, k.Chin, k.Rockets, k.Flares, k.Hp, k.Lock, k.Lost, k.Loading),
+            k == null ? new CraftInfo(false, -1, V3.Zero, 0, -1, -1, -1) : new CraftInfo(true, k.Id, N(k.Position), k.Yaw, k.Pilot, k.GunL, k.GunR, k.Chin, k.Rockets, k.Flares, k.Hp, k.Lock, k.Lost, k.Loading, k.ChinGunner),
             Lasing(),
             _net.Players.Values.Select(p => new Mate(p.Client, p.Name, new V3(p.X, p.Y, p.Z), p.Kit, p.Health, p.Bleed, p.Down, p.Seat, p.Leader, p.Dragger)).ToImmutableArray(),
             [.. _net.Spots]);
@@ -677,7 +677,7 @@ public partial class Main : Node3D
         Vector3 dir = G(q.Dir).Normalized();
         PhysicsRayQueryParameters3D ray = PhysicsRayQueryParameters3D.Create(origin, origin + dir * q.Range);
         ray.Exclude = new Godot.Collections.Array<Rid> { _player.GetRid(), _vehicle.GetRid() };
-        if (_craftSeat is 3 or 4 or 5) ray.Exclude.Add(_craft.ShellRid); // a door gun fires from outside the hull, past it
+        if (_craftSeat is 3 or 4 or 5 or 8) ray.Exclude.Add(_craft.ShellRid); // a door gun fires from outside the hull, past it
         Godot.Collections.Dictionary hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
         float wall = hit.Count > 0 ? origin.DistanceTo((Vector3)hit["position"]) : q.Range;
         if (hit.Count > 0 && (Rid)hit["rid"] == _terrain.GroundRid && (Vector3)hit["position"] is Vector3 g && _terrain.InTrenchCell(g.X, g.Z))

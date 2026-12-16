@@ -3,7 +3,7 @@
 // is a driver and shoots the nearest enemy it can see; the rifleman (and a bot without its vehicle) walks to the front and
 // shoots soldiers it can see within 350 m (a medic first runs to a downed mate and gets him up; "lase": marks any enemy it can see within 1.5 km with the rangefinder instead,
 // and on the way there ranges the ground ahead every three seconds).
-// "drag" drags a downed mate back to the start. "map" holds the hologram map out, pinging and drawing on it. "pilot", "rider" and "jumper" fly, ride and jump out of the dropship (CraftBot).
+// "drag" drags a downed mate back to the start. "map" holds the hologram map out, pinging and drawing on it. "pilot", "rider", "chin" and "jumper" fly, ride, man the chin gun and jump out of the dropship (CraftBot).
 // Four times a second it asks which of the nearest enemies it can see.
 void BotPlay(Written<long> FrameCount)
 {
@@ -17,7 +17,7 @@ void BotPlay(Written<long> FrameCount)
     ImmutableArray<RayQuery> looks = ImmutableArray<RayQuery>.Empty;
     if (me.Exists && !me.Down)
     {
-        Vector3 eye = Seat == 2 ? Body.Muzzle : Seat == 1 ? Body.Vehicle + Vector3.UnitY * 3 : Seat == 3 ? Body.Craft + Vector3.UnitY * 2 : Seat == 4 || Seat == 5 ? Body.GunMuzzle : Body.Eye;
+        Vector3 eye = Seat == 2 ? Body.Muzzle : Seat == 1 ? Body.Vehicle + Vector3.UnitY * 3 : Seat == 3 ? Body.Craft + Vector3.UnitY * 2 : Seat is 4 or 5 or 8 ? Body.GunMuzzle : Body.Eye;
         if (t - m.LookedAt > 0.25f)
         {
             m = m with { LookedAt = t };
@@ -44,7 +44,7 @@ void BotPlay(Written<long> FrameCount)
                 c = c with { Move = new Vector2(0, dh > 1.5f ? 1 : 0), Aim = true, AimYawTo = YawTo(Body.Player, hurt.Position), AimPitchTo = 0, Drag = dh < 2.5f };
             }
         }
-        else if (Args.Bot is "pilot" or "highpilot" or "rider" or "jumper") (c, m) = CraftBot(Args.Bot, Server, Body, Seat, InCraft, m, t, dt, seen);
+        else if (Args.Bot is "pilot" or "highpilot" or "rider" or "chin" or "jumper") (c, m) = CraftBot(Args.Bot, Server, Body, Seat, InCraft, m, t, dt, seen);
         else if (Seat == 0)
         {
             float toVeh = Vector3.Distance(Body.Player, Body.Vehicle);

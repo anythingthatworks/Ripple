@@ -15,7 +15,7 @@ void Move(Written<float> DeltaTime)
     }
     if (!Overview)
     {
-        if ((seat == 0 || seat >= 6) && !HoloOut)
+        if ((seat == 0 || seat is 6 or 7) && !HoloOut)
         {
             LookYaw = c.Aim ? c.AimYawTo : LookYaw - c.Look.X * Sens;
             LookPitch = Math.Clamp(c.Aim ? c.AimPitchTo : LookPitch - c.Look.Y * Sens, -1.45f, 1.45f);
@@ -29,6 +29,12 @@ void Move(Written<float> DeltaTime)
         {
             GunYaw = Math.Clamp(c.Aim ? c.AimYawTo : GunYaw - c.Look.X * Sens, -1.35f, 1.35f);
             GunPitch = Math.Clamp(c.Aim ? c.AimPitchTo : GunPitch - c.Look.Y * Sens, -1.1f, 0.6f);
+        }
+        else if (seat == 8)
+        {
+            // the chin turret: round to the sides and well down under the nose
+            GunYaw = Math.Clamp(c.Aim ? c.AimYawTo : GunYaw - c.Look.X * Sens, -1.9f, 1.9f);
+            GunPitch = Math.Clamp(c.Aim ? c.AimPitchTo : GunPitch - c.Look.Y * Sens, -1.3f, 0.2f);
         }
         else if (seat == 1) ChaseYaw -= c.Look.X * Sens;
     }

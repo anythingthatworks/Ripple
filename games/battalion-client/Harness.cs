@@ -93,9 +93,9 @@ public partial class Main
             (string Kind, float D) nearest = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1)
                 .Select(b => (b.Kind, D: new Vector2(b.X - pos.X, b.Z - pos.Z).Length())).OrderBy(x => x.D).FirstOrDefault();
             (int Kills, int Losses, int Caps)[] s = _net.Sides;
-            string[] seats = ["foot", "driver", "gunner", "pilot", "gunL", "gunR", "aboard", "bench"];
+            string[] seats = ["foot", "driver", "gunner", "pilot", "gunL", "gunR", "aboard", "bench", "chin"];
             string craft = _craft.Visible ? $" craft ({_craft.GlobalPosition.X:0},{_craft.GlobalPosition.Y:0},{_craft.GlobalPosition.Z:0}) agl {_craft.Agl:0} v {_craft.Velocity.Length():0} inside ({(_inCraft ? _player.GlobalPosition - CraftController.ProxyOrigin : Vector3.Zero).X:0.0},{(_inCraft ? _player.GlobalPosition - CraftController.ProxyOrigin : Vector3.Zero).Z:0.0})" : "";
-            Log($"seat {seats[Math.Clamp(me.Seat, 0, 7)]}{craft} pos ({pos.X:0},{pos.Y:0},{pos.Z:0}) hp {me.Health:0}{(me.Down ? " DOWN" : "")} " +
+            Log($"seat {seats[Math.Clamp(me.Seat, 0, 8)]}{craft} pos ({pos.X:0},{pos.Y:0},{pos.Z:0}) hp {me.Health:0}{(me.Down ? " DOWN" : "")} " +
                 $"ifv {(veh == null ? "-" : veh.Down ? "DOWN" : $"{veh.Health:0}")} speed {(me.Seat == 1 ? _vehicle.Velocity.Length() : _player.Velocity.Length()):0.0} " +
                 $"nearest enemy {(nearest.Kind == null ? "-" : $"{nearest.Kind} {nearest.D:0} m")} rounds {_units.ShellsInFlight} tracers {_units.TracersDrawn} bolts {_units.BoltsDrawn} speed {_units.TimeScale:0.#} clock {_net.Clock.Mode} {_net.Clock.Cursor} shown {_units.ShownFrame:0.0} picked {_spectator.Selected} shots {R.GetGlobal("ShotsFired")} hits {R.GetGlobal("ShotsHit")} " +
                 (s.Length == 2 ? $"| blue k{s[0].Kills} l{s[0].Losses} c{s[0].Caps} red k{s[1].Kills} l{s[1].Losses} c{s[1].Caps}" : ""));

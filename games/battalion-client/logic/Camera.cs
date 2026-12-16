@@ -5,7 +5,7 @@
         1 => "chase",
         2 => "gunner",
         3 => "fly",
-        4 or 5 => "door",
+        4 or 5 or 8 => "door",
         _ => InCraft ? "aboard" : "player",
     },
     75 - 45 * ((Walking && !HoloOut) || Seat == 7 ? Zoom : 0), 55 - 37 * (Seat == 2 || Seat == 4 || Seat == 5 ? Zoom : 0), ChaseYaw);

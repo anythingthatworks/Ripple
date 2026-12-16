@@ -20,7 +20,7 @@ public sealed record PlayerInfo(bool Exists, int Seat, float Health, bool Down, 
 public sealed record Mate(int Client, string Name, V3 Position, string Kit, float Health, float Bleed, bool Down, int Seat, bool Leader, int Dragger);
 public sealed record VehicleInfo(bool Exists, int Id, V3 Position, float Yaw, float Health, bool Down, int Driver, int Gunner);
 public sealed record CraftInfo(bool Exists, int Id, V3 Position, float Yaw, int Pilot, int GunL, int GunR, int Chin = 0, int Rockets = 0, int Flares = 0,
-    float Hp = 100, int Lock = 0, bool Lost = false, bool Loading = false);
+    float Hp = 100, int Lock = 0, bool Lost = false, bool Loading = false, int ChinGunner = -1);
 public sealed record Lase(int Client, string Name, V3 Point);
 public sealed record SideInfo(int Kills, int Losses, int Caps, int Platoons);
 public sealed record EnemyBody(int Id, string Kind, V3 Position);

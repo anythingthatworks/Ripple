@@ -1,7 +1,7 @@
 // The dropship bots ("highpilot": a pilot that flies too high, below). "pilot" walks to the dropship, climbs in, goes to the cockpit and, once it has been aboard 12 s (time
 // for others to board), climbs to about 50 m and heads for the battlefield's middle, then circles it 600 m out. "rider"
 // climbs in, walks around the bay for 8 s, then takes the left door gun and shoots the nearest enemy it can see (or sprays
-// the ground below now and then). "jumper" climbs in, rides for 20 s, then steps out of the right door. m.StuckT counts the
+// the ground below now and then). "chin" climbs in and takes the chin gun: the nearest enemy it sees gets the guns, a rocket now and then. "jumper" climbs in, rides for 20 s, then steps out of the right door. m.StuckT counts the
 // time aboard.
 (Controls, BotMemory) CraftBot(string role, ServerView s, BodyReport b, int seat, bool aboard, BotMemory m, float t, float dt, ImmutableArray<int> seen)
 {
@@ -24,8 +24,8 @@
     if (seat == 6)
     {
         Vector3[] round = [new(-1.2f, 0.6f, 3.2f), new(1.2f, 0.6f, -2.0f), new(1.2f, 0.6f, 3.2f), new(-1.2f, 0.6f, -2.0f)];
-        bool settle = role is "pilot" or "highpilot" || (role == "rider" && m.StuckT >= 8);
-        Vector3 goal = role is "pilot" or "highpilot" ? StationSpot(3) : role == "jumper" ? (m.StuckT > 20 ? new Vector3(4, 0.6f, 0) : new Vector3(0.5f, 0.6f, 0)) : settle ? StationSpot(4) : round[(int)(m.StuckT / 2) % 4];
+        bool settle = role is "pilot" or "highpilot" or "chin" || (role == "rider" && m.StuckT >= 8);
+        Vector3 goal = role is "pilot" or "highpilot" ? StationSpot(3) : role == "chin" ? StationSpot(8) : role == "jumper" ? (m.StuckT > 20 ? new Vector3(4, 0.6f, 0) : new Vector3(0.5f, 0.6f, 0)) : settle ? StationSpot(4) : round[(int)(m.StuckT / 2) % 4];
         Vector3 to = goal - b.Aboard;
         float d = new Vector2(to.X, to.Z).Length();
         if (d < 0.8f && settle)
@@ -60,6 +60,17 @@
             c = c with { Aim = true, AimYawTo = WrapAngle(MathF.Atan2(-d.X, -d.Z) - outward), AimPitchTo = MathF.Atan2(d.Y, new Vector2(d.X, d.Z).Length()), Zoom = true, Fire = true };
         }
         else c = c with { Aim = true, AimYawTo = 0.3f * MathF.Sin(t * 0.5f), AimPitchTo = -0.5f, Fire = t % 4 < 0.4f };
+    }
+    else if (seat == 8)
+    {
+        (EnemyBody target, float _) = NearestEnemy(s.Enemies, b.GunMuzzle, 1500, seen, true, false);
+        if (target is not null)
+        {
+            Quaternion hull = Quaternion.CreateFromYawPitchRoll(b.CraftYaw, b.CraftPitch, b.CraftRoll);
+            Vector3 d = Vector3.Transform(target.Position - b.GunMuzzle, Quaternion.Inverse(hull));
+            c = c with { Aim = true, AimYawTo = MathF.Atan2(-d.X, -d.Z), AimPitchTo = MathF.Atan2(d.Y, new Vector2(d.X, d.Z).Length()), Fire = t % 2 < 1.2f, Zoom = t % 8 < 0.3f };
+        }
+        else c = c with { Aim = true, AimYawTo = 1.2f * MathF.Sin(t * 0.4f), AimPitchTo = -0.6f };
     }
     return (c, m);
 }

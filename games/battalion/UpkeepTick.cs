@@ -2,9 +2,7 @@
 void UpkeepTick(Rising UpkeepNow)
 {
     if (Winner >= 0 || Map.N == 0 || Sides.Length < 2 || AiPaused) return;
-    bool lost = false;
-    foreach ((Entity _, Arsenal a) in Munitions) if (a.Hp <= 0) lost = true;
-    World w = MakeWorld(Map, Settings, Battle, AllUnits) with { HoldDead = Settings.Mission && lost }; // in the mission the dead come back aboard the gunship
+    World w = MakeWorld(Map, Settings, Battle, AllUnits); // the dead come back at once, a walk from the gunship's pad
     UpkeepPhase(w);
     // what a unit recovered goes to its wounded (or damaged) bodies
     System.Collections.Generic.Dictionary<int, int> living = new System.Collections.Generic.Dictionary<int, int>();

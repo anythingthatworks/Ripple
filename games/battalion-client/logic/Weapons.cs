@@ -50,6 +50,8 @@ void Weapons(Written<float> Time)
     // the pilot's guns: the nose, and a lased spot to snap to (seen clearly last frame)
     CraftInfo k = Server.Craft;
     bool pilot = Seat == 3 && !Overview && !Down && k.Exists && !k.Lost;
+    bool chinner = Seat == 8 && !Overview && !Down && k.Exists && !k.Lost; // the chin gunner aims the chin gun and the rockets
+    bool guns = chinner || (pilot && k.ChinGunner < 0); // with nobody on the chin gun it points ahead for the pilot
     Vector3 nose = Body.Craft + new Vector3(MathF.Sin(-Body.CraftYaw), 0, -MathF.Cos(-Body.CraftYaw)) * 6 + new Vector3(0, 0.8f, 0);
     Lase snap = null;
     if (pilot)
@@ -109,17 +111,18 @@ void Weapons(Written<float> Time)
         bool atStart = Vector2.Distance(new Vector2(Body.Player.X, Body.Player.Z), new Vector2(Server.StartX, Server.StartZ)) < 60;
         if (atCraft || atStart) AtRockets = 4;
     }
-    if (pilot && c.Fire && t >= NextFireAt && k.Chin - ChinSince > 0)
+    if (guns && c.Fire && t >= NextFireAt && k.Chin - ChinSince > 0)
     {
-        // the chin guns: on a lased spot, allowing for the gunship's speed; otherwise down the view with its speed added and a scatter
+        // the chin guns: the chin gunner's aim; the pilot's on a lased spot, allowing for the gunship's speed, otherwise down the view; with its speed added and a scatter
         NextFireAt = t + 0.06f;
         ShotsFired++;
         ChinSince++;
         ChinUnsent++;
         float side = (FrameCount % 2) * 1.2f - 0.6f;
-        Vector3 from = nose + new Vector3(MathF.Cos(-Body.CraftYaw), 0, MathF.Sin(-Body.CraftYaw)) * side;
+        Vector3 from = chinner ? Body.GunMuzzle : nose + new Vector3(MathF.Cos(-Body.CraftYaw), 0, MathF.Sin(-Body.CraftYaw)) * side;
+        Vector3 look = chinner ? Body.GunDir : Body.ViewDir;
         Vector3 v;
-        if (snap is not null)
+        if (snap is not null && !chinner)
         {
             Vector3 want = Vector3.Normalize(snap.Point - from) * 300 - Body.CraftVelocity;
             v = Vector3.Normalize(want) * 300 + Body.CraftVelocity;
@@ -127,21 +130,21 @@ void Weapons(Written<float> Time)
         else
         {
             float a = Hash01(FrameCount, 1) * MathF.Tau, r = Hash01(FrameCount, 2) * 0.03f;
-            Vector3 up = MathF.Abs(Body.ViewDir.Y) > 0.9f ? Vector3.UnitX : Vector3.UnitY;
-            Vector3 x = Vector3.Normalize(Vector3.Cross(Body.ViewDir, up)), y = Vector3.Cross(x, Body.ViewDir);
-            v = Vector3.Normalize(Body.ViewDir + (x * MathF.Cos(a) + y * MathF.Sin(a)) * r) * 300 + Body.CraftVelocity;
+            Vector3 up = MathF.Abs(look.Y) > 0.9f ? Vector3.UnitX : Vector3.UnitY;
+            Vector3 x = Vector3.Normalize(Vector3.Cross(look, up)), y = Vector3.Cross(x, look);
+            v = Vector3.Normalize(look + (x * MathF.Cos(a) + y * MathF.Sin(a)) * r * (chinner ? 0.5f : 1)) * 300 + Body.CraftVelocity;
         }
         flying.Insert(0, new Round(FrameCount * 64, true, from, v, 0, 0));
     }
-    if (pilot && c.Zoom && t >= NextRocketAt && k.Rockets - RocketsSince > 0)
+    if (guns && c.Zoom && t >= NextRocketAt && k.Rockets - RocketsSince > 0)
     {
         NextRocketAt = t + 0.4f;
         RocketsSince++;
         ShotsFired++;
         float side = (RocketsSince % 2) * 4f - 2f;
         Vector3 from = Body.Craft + new Vector3(MathF.Cos(-Body.CraftYaw), 0, MathF.Sin(-Body.CraftYaw)) * side + new Vector3(0, 1.2f, 0);
-        Vector3 dir = snap is not null ? Vector3.Normalize(snap.Point - from) : Body.ViewDir;
-        flying.Insert(0, new Round(FrameCount * 64 + 30, true, from, dir * 160 + Body.CraftVelocity * 0.5f, 0, 0, true, snap is not null ? snap.Point : default, snap is not null));
+        Vector3 dir = chinner ? Body.GunDir : snap is not null ? Vector3.Normalize(snap.Point - from) : Body.ViewDir;
+        flying.Insert(0, new Round(FrameCount * 64 + 30, true, from, dir * 160 + Body.CraftVelocity * 0.5f, 0, 0, true, snap is not null && !chinner ? snap.Point : default, snap is not null && !chinner));
         spend.Add(new ClientAction("spend", 1, from, dir, 1));
     }
     if (pilot && c.Flare && t >= NextFlareAt && k.Flares > 0)

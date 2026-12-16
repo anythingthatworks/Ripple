@@ -187,6 +187,9 @@ public sealed class NetClient : INetEventListener
     private readonly HashSet<long> _fxSeen = new();
     /// <summary>The mission's great gun (null: none).</summary>
     public GunInfo Gun;
+    /// <summary>The practice areas and the gunship's pad (NetDrill), and the killhouse men's rounds.</summary>
+    public DrillInfo Drill;
+    public List<DrillShotInfo> DrillShots = new();
     /// <summary>The air war (NetAir): missiles in flight (where, velocity, chasing a flare), flares burning, the Gepards' latest bursts (from, to, SimTime).</summary>
     public List<(Godot.Vector3 P, Godot.Vector3 V, bool Fooled)> Missiles = new();
     public List<Godot.Vector3> FlaresBurning = new();
@@ -378,6 +381,13 @@ public sealed class NetClient : INetEventListener
             Spots = new HashSet<int>(Arr(marks, "Spots", q => q.GetInt32()));
             Strokes = new(Arr(marks, "Strokes", q => (I(q, "Client"), I(q, "Id"), new List<Godot.Vector3>(Arr(q, "Pts", p => new Godot.Vector3(F(p, "X"), F(p, "Y"), F(p, "Z")))))));
             MarksVersion++;
+        }
+        if (g.TryGetProperty("NetDrill", out JsonElement drill) && drill.ValueKind == JsonValueKind.Object)
+        {
+            JsonElement l = drill.GetProperty("Layout");
+            Drill = new DrillInfo(I(l, "Seed"), F(l, "Kx"), F(l, "Kz"), F(l, "Ux"), F(l, "Uz"), F(l, "PadX"), F(l, "PadZ"), new(Arr(l, "Walls", w => (F(w, "X0"), F(w, "Z0"), F(w, "X1"), F(w, "Z1")))));
+            Godot.Vector3 P(JsonElement p) => new Godot.Vector3(F(p, "X"), F(p, "Y"), F(p, "Z"));
+            DrillShots = new(Arr(drill, "Shots", s => new DrillShotInfo(F(s, "T"), P(s.GetProperty("From")), P(s.GetProperty("To")), s.GetProperty("Hit").GetBoolean())));
         }
         if (g.TryGetProperty("NetGun", out JsonElement gun) && gun.ValueKind == JsonValueKind.Object)
             Gun = new GunInfo(F(gun, "X"), F(gun, "Z"), F(gun, "Yaw"), F(gun, "Last"), I(gun, "Shots"), F(gun, "Hp"));

@@ -44,7 +44,22 @@ void BotPlay(Written<long> FrameCount)
                 Fire = map ? phase % 2 < 0.05f || phase is > 18 and < 19.2f : phase % 4 < 0.1f, Zoom = map ? phase is > 16 and < 17f : phase is > 8 and < 11,
                 Look = map ? new Vector2(MathF.Sin(t * 0.7f) * 4, MathF.Cos(t * 0.5f) * 3) : Vector2.Zero, Wheel = map && phase < 15.4f ? 0.1f : map && phase > 19.6f ? -0.1f : 0,
             };
-            if (phase is > 11 and < 15) c = c with { Tool = 1, AimPitchTo = phase < 11.8f ? -0.3f : -1.05f, Fire = phase < 11.8f, Zoom = false, Reload = phase is > 12 and < 12.6f }; // a burst, then it looks down at its rig and swaps the magazine
+            if (phase is > 11 and < 15) c = c with { Tool = 1, AimPitchTo = phase < 11.8f ? -0.3f : -1.05f, Fire = phase < 11.8f, Zoom = false, Reload = phase is > 12 and < 12.1f or > 13 and < 14.8f }; // a burst, it swaps the magazine (a tap of R), then looks at it (R held)
+        }
+        else if (Args.Bot == "killhouse" && Seat == 0 && Server.KillX != 0)
+        {
+            // to the killhouse's south door, in, and on into the south-east room, firing at the men it sees
+            Vector3 k = new Vector3(Server.KillX, 0, Server.KillZ);
+            bool outside = Body.Player.Z > k.Z + 8.5f;
+            Vector3 goal = outside && MathF.Abs(Body.Player.X - (k.X + 2)) > 0.8f ? k + new Vector3(2, 0, 13) : k + new Vector3(outside ? 2 : 5, 0, outside ? 6 : 4);
+            Vector3 flat = Body.Player with { Y = 0 };
+            Vector3 craft = Body.Craft with { Y = 0 };
+            if (Server.Craft.Exists && Vector3.Distance(flat, craft) < 16 && MathF.Abs(flat.Z - craft.Z) < 12) goal = craft + new Vector3(0, 0, 20); // round the parked gunship, not into it
+            (EnemyBody target, float _) = NearestEnemy(Server.Enemies, Body.Player, 30, seen, true, true);
+            if (target is not null && (outside || MathF.Abs(target.Position.X - k.X) > 13 || MathF.Abs(target.Position.Z - k.Z) > 9)) target = null; // only the killhouse's own men, once in
+            if (target is not null)
+                c = c with { Aim = true, AimYawTo = YawTo(Body.Eye, target.Position), AimPitchTo = PitchTo(Body.Eye, target.Position), Fire = true, Tool = 1 };
+            else c = c with { Move = new Vector2(0, Vector3.Distance(flat, goal) > 0.8f ? 1 : 0), Aim = true, AimYawTo = YawTo(Body.Player, goal), AimPitchTo = 0, Tool = 1 };
         }
         else if (Args.Bot == "drag" && Seat == 0) // goes to a downed mate, takes hold of him (G) and drags him back to the start
         {
@@ -141,7 +156,7 @@ void BotPlay(Written<long> FrameCount)
     }
     if (Downed) c = c with { Move = Vector2.Zero, Sprint = false }; // downed, it lies still and fights
     // out of rounds: hold R until a fresh magazine is in
-    if (Seat == 0 && ((MagIn == 0 && Mags.Length > 0 && (Tool == 1 || Downed)) || ReloadStart >= 0)) c = c with { Reload = true, Fire = false };
+    if (Seat == 0 && MagIn == 0 && Mags.Length > 0 && (Tool == 1 || Downed) && ReloadStart < 0) c = c with { Reload = !ReloadWas, Fire = false }; // a tap of R
     Bot = m;
     BotControls = c;
     if (looks.Length > 0 || BotQueries.Length > 0) BotQueries = looks;

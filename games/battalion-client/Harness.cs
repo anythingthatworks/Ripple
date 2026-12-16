@@ -54,6 +54,7 @@ public partial class Main
             if (args[i] == "--vista") _vistaAt = F();
             if (args[i] == "--watch-gun") _gunAt = F();
             if (args[i] == "--watch-flak") _watchFlak = v == "1";
+            if (args[i] == "--watch-gepard") _gepardAt = F();
             if (args[i] == "--strategy") _strategyAtStart = v == "1";
             if (args[i] == "--ov-zoom") _ovStartZoom = F();
             if (args[i] == "--ov-hex") _ovStartHex = int.Parse(v);
@@ -77,6 +78,7 @@ public partial class Main
         if (_gunAt >= 0 && _clock > _gunAt && _terrain?.Map != null && _net.Gun != null) { _gunAt = -1; WatchGun(); }
         if (_pickAt >= 0 && _clock > _pickAt && _spectator.Active) { _pickAt = -1; PickNearestRed(); }
         if (_watchFlak && _net.Flak.Count > 0 && _terrain?.Map != null) { _watchFlak = false; WatchFlak(); }
+        if (_gepardAt >= 0 && _clock > _gepardAt && _terrain?.Map != null) WatchGepard();
         if (_net.Events.Length > 0 && _net.Events[0] != _lastEvent)
         {
             foreach (string e in _net.Events.TakeWhile(e => e != _lastEvent).Reverse()) Log("event: " + e);
@@ -270,6 +272,20 @@ public partial class Main
         eye.Y = _terrain.HeightAt(eye.X, eye.Z) + 25;
         _spectator.Enter(new Transform3D(Basis.Identity, eye).LookingAt(from.Lerp(to, 0.55f), Vector3.Up));
         Log($"watching the flak from ({eye.X:0},{eye.Y:0},{eye.Z:0})");
+    }
+
+    /// <summary>--watch-gepard s: after s seconds, the debug camera 14 m off the first Gepard (a Red tank), a little above, looking at it.</summary>
+    private float _gepardAt = -1;
+    private void WatchGepard()
+    {
+        BodyView g = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1 && b.Kind == "Tank" && _units.Locate(b.Id) != null).OrderBy(b => b.Id).FirstOrDefault();
+        if (g == null) return;
+        _gepardAt = -1;
+        Vector3 p = _units.Locate(g.Id).Value;
+        Vector3 eye = p + new Vector3(10, 0, 10);
+        eye.Y = Mathf.Max(_terrain.HeightAt(eye.X, eye.Z), p.Y) + 5;
+        _spectator.Enter(new Transform3D(Basis.Identity, eye).LookingAt(p + new Vector3(0, 2, 0), Vector3.Up));
+        Log($"watching a Gepard at ({p.X:0},{p.Y:0},{p.Z:0})");
     }
 
     /// <summary>--pick s: a left click on the red body nearest the debug camera that is in view.</summary>

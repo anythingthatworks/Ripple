@@ -27,12 +27,9 @@ void Weapons(Written<float> Time)
             if (beam.Distance < beam.Query.Range - 0.01f)
             {
                 Vector3 end = beam.Query.From + beam.Query.Dir * beam.Distance;
-                string what = beam.Body >= 0 ? $"   {beam.BodyKind}" : "";
                 bool ping = beam.Query.Kind == "ping";
-                RangeNote = new Note(ping ? $"PING {beam.Distance:0} m{what}" : $"LASING {beam.Distance:0} m{what}", t);
                 LaserSent = new Sent(t, [new ClientAction(ping ? "ping" : "laser", beam.Body, end, beam.Query.Dir, beam.Distance)]);
             }
-            else RangeNote = new Note("no return", t);
         }
         else if (t > NextLaserAt + 1) LaserPending = 0; // the host never answered (the view changed): try again
     }
@@ -77,7 +74,8 @@ void Weapons(Written<float> Time)
     bool door = Seat == 4 || Seat == 5; // the dropship's door guns: heavy rifle rounds, fast
     ImmutableArray<Round>.Builder flying = MyRounds.ToBuilder();
     bool hands = Walking && !HoloOut && (Tool == 1 || Downed);
-    // the magazines: filled for the kit at each life; R tapped feels the one in the gun, held swaps it for the fullest in the rig
+    // the magazines: filled for the kit at each life; R tapped swaps the one in the gun for the fullest in the rig, held takes it out to look at
+    // (MagCheck: the view goes down to the rig and the magazine, its rounds showing beside it) until let go
     int cap = MagCap(kit);
     if (Down || !Server.Me.Exists) { if (MagKit != "") MagKit = ""; }
     else if (MagKit != kit)
@@ -88,18 +86,18 @@ void Weapons(Written<float> Time)
         ReloadStart = -1;
     }
     if (c.Reload && ReloadPressAt < 0 && !ReloadWas) ReloadPressAt = t;
+    if (c.Reload && ReloadPressAt >= 0 && t - ReloadPressAt > 0.3f && hands && ReloadStart < 0 && !MagCheck) MagCheck = true;
     if (!c.Reload && ReloadPressAt >= 0)
     {
-        if (hands && ReloadStart < 0) ShotNote = new Note($"the magazine feels {MagFeel(MagIn, cap)}   {Mags.Length} in the rig", t);
+        if (!MagCheck && hands && ReloadStart < 0)
+        {
+            if (Mags.Length == 0) ShotNote = new Note("no magazines left: more at the gunship or the start", t);
+            else ReloadStart = t;
+        }
         ReloadPressAt = -1;
     }
+    if (MagCheck && (!c.Reload || !hands)) MagCheck = false;
     ReloadWas = c.Reload;
-    if (c.Reload && ReloadPressAt >= 0 && t - ReloadPressAt > 0.3f && hands && ReloadStart < 0)
-    {
-        ReloadPressAt = -1;
-        if (Mags.Length == 0) ShotNote = new Note("no magazines left: more at the gunship or the start", t);
-        else ReloadStart = t;
-    }
     if (ReloadStart >= 0 && !hands) ReloadStart = -1; // put away: the swap stops
     if (ReloadStart >= 0 && t - ReloadStart >= ReloadTime(kit))
     {
@@ -111,7 +109,7 @@ void Weapons(Written<float> Time)
         MagIn = fresh;
         ReloadStart = -1;
     }
-    bool reloading = ReloadStart >= 0;
+    bool reloading = ReloadStart >= 0 || MagCheck;
     bool launcher = Walking && !Downed && Tool == 3 && kit == "at";
     if (click && hands && Seat != 2 && !door && MagIn == 0 && !reloading && !Overview && !Down) ShotNote = new Note("click", t); // dry
     if (c.Fire && !Overview && !Down && (Seat == 2 || door || (hands && MagIn > 0 && !reloading)) && t >= NextFireAt)

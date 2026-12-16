@@ -152,6 +152,30 @@ public partial class Terrain : Node3D
     }
 
     /// <summary>The server's RoadFlat: 1 within 7.5 m of a road's centre line, fading to 0 at 11 m (roads carry no bumps).</summary>
+    /// <summary>The roads, hex centre to hex centre (x, z), for the hologram map.</summary>
+    public IEnumerable<(Vector2 A, Vector2 B)> RoadSegments()
+    {
+        if (_roadEdges.Count == 0) yield break;
+        long n = Map.W * Map.H;
+        foreach (long k in _roadEdges)
+        {
+            Vector3 a = HexCenter((int)(k / n)), b = HexCenter((int)(k % n));
+            yield return (new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
+        }
+    }
+
+    /// <summary>The buildings (middle x, z; half sizes; height), for the hologram map.</summary>
+    public IEnumerable<(float X, float Z, float HX, float HZ, float H)> Buildings()
+    {
+        foreach (Obs o in _bldObs) yield return (o.X, o.Z, o.R, o.HZ, o.Y1 - o.Y0);
+    }
+
+    /// <summary>Where the trees stand (their trunks), for the hologram map.</summary>
+    public IEnumerable<Vector2> Trees()
+    {
+        foreach (Obs o in _treeObs) if (!o.Box && o.R < 0.6f && o.Y0 < o.Y1 - 1) yield return new Vector2(o.X, o.Z);
+    }
+
     public float RoadFlat(float x, float z)
     {
         if (_roadEdges.Count == 0) return 0;

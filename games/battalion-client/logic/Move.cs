@@ -19,6 +19,7 @@ void Move(Written<float> DeltaTime)
         {
             LookYaw = c.Aim ? c.AimYawTo : LookYaw - c.Look.X * Sens;
             LookPitch = Math.Clamp(c.Aim ? c.AimPitchTo : LookPitch - c.Look.Y * Sens, -1.45f, 1.45f);
+            if (MagCheck) LookPitch += (-1.2f - LookPitch) * MathF.Min(1, dt * 10); // looking at the magazine and the rig: the view stays down there
         }
         else if (seat == 2)
         {
@@ -83,14 +84,10 @@ void Move(Written<float> DeltaTime)
         CareNote = new Note($"{m.Name} is up", t);
         ReviveStart = -1;
     }
-    if (Args.Bot == "hurt" && Server.Me.Exists && !Downed && !Down && (Server.Me.Health > 99 || Args.UiTest) && t > 8 && t - CareSent.At > 2)
+    if (Args.Bot == "hurt" && Server.Me.Exists && !Downed && !Down && (Server.Me.Health > 99 || Args.UiTest) && t > 8 && t - CareSent.At > 20)
         CareSent = new Sent(t, [new ClientAction("cheatdown", 0, Vector3.Zero, Vector3.Zero, 0)]); // testing: down himself
-    // the UI test area: ask the server for it now and then, and once Red's soldiers are known (and on every new map) stand before their first line
-    if (Args.UiTest && Server.Connected && Server.Me.Exists)
-    {
-        if (t - UiSent.At > 4) UiSent = new Sent(t, [new ClientAction("uitest", 0, Vector3.Zero, Vector3.Zero, 0)]);
-        if (UiPlace.At < SpawnPlace.At && Server.Enemies.Length > 0) UiPlace = UiSpot(Server, t);
-    }
+    // the UI test area: once the server has laid it out (and on every new map) the bots stand there
+    if (Args.UiTest && Server.Connected && Server.Me.Exists && UiPlace.At < MathF.Max(SpawnPlace.At, RespawnPlace.At) && Server.UiX != 0) UiPlace = UiSpot(Server, t);
     bool on = HoloOut;
     Vector2 was = HoloWas;
     Vector2 now = new(on && c.Fire ? 1 : 0, on && c.Clear ? 1 : 0);
@@ -114,7 +111,7 @@ void Move(Written<float> DeltaTime)
     {
         // the right button held orbits the map: across turns it, up and down tilts it
         HoloYaw = WrapAngle(HoloYaw + c.Look.X * 0.006f);
-        HoloTilt = Math.Clamp(HoloTilt + c.Look.Y * 0.004f, 0.2f, 1.4f);
+        HoloTilt = Math.Clamp(HoloTilt + c.Look.Y * 0.004f, -0.1f, 1.45f); // down to looking across it nearly edge-on
     }
     else if (c.Look != Vector2.Zero)
     {

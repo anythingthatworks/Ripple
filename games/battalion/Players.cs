@@ -119,7 +119,7 @@ void Players(ImmutableArray<NetClient> Clients)
                 case "ping":
                     if (down || (seat != 0 && seat != 6)) break;
                     Ping[e] = new PingMark((Ping.Has(e) ? Ping[e].Seq : 0) + 1, a.Point);
-                    if (a.Target >= 0 && Body.Has(new Entity((int)a.Target))) spotted[(int)a.Target] = SimTime; // a ping on an enemy spots him
+                    if (a.Target >= 0 && (Body.Has(new Entity((int)a.Target)) || Drill.Has(new Entity((int)a.Target)))) spotted[(int)a.Target] = SimTime; // a ping on an enemy spots him
                     break;
                 case "laser":
                     if (down || bleeding || (seat != 0 && seat != 6)) break;
@@ -162,18 +162,15 @@ void Players(ImmutableArray<NetClient> Clients)
                     seat = 0;
                     break;
                 case "cheatdown":
-                    if (!(c.Cheats || UiTest) || down || bleeding) break;
+                    // testing: allowed with cheats, or in the UI area (a bot showing the downed markers)
+                    if (!(c.Cheats || Vector2.Distance(new Vector2(ci.Position.X, ci.Position.Z), new Vector2(Drills.Ux, Drills.Uz)) < 80) || down || bleeding) break;
                     Strength[e] = c.DownedHp;
                     Combat[e] = Combat[e] with { BleedUntil = SimTime + c.BleedSeconds };
-                    break;
-                case "uitest":
-                    // a client in the UI test area: nobody fires from now on
-                    if (!UiTest) { UiTest = true; AiPaused = true; }
                     break;
                 case "spot":
                     // an enemy this player sees: every helmet shows him for a while
                     if (down) break;
-                    if (Body.Has(new Entity((int)a.Target))) spotted[(int)a.Target] = SimTime;
+                    if (Body.Has(new Entity((int)a.Target)) || Drill.Has(new Entity((int)a.Target))) spotted[(int)a.Target] = SimTime;
                     break;
                 case "revive":
                 {
@@ -225,8 +222,15 @@ void Players(ImmutableArray<NetClient> Clients)
                 case "hit":
                 case "cannon":
                 {
-                    if (down || UiTest) break; // the UI test area: rounds do no harm
+                    if (down) break;
                     Entity te = new Entity((int)a.Target);
+                    if (Drill.Has(te))
+                    {
+                        // a man of the killhouse (those of the UI area take no harm)
+                        DrillMan dm = Drill[te];
+                        if (dm.Site == "kill" && dm.DeadAt < 0) Drill[te] = dm with { Hp = dm.Hp - (a.Kind == "rocket" ? c.RocketDamage : a.Kind == "cannon" ? c.CannonDamage : c.RifleDamage) };
+                        break;
+                    }
                     int unit = -1, body = -1;
                     if (Body.Has(te)) { unit = Body[te].Platoon; body = te.Id; }
                     else if (UnitId.Has(te)) unit = te.Id;
@@ -252,6 +256,118 @@ void Players(ImmutableArray<NetClient> Clients)
         float health = Strength.Has(e) ? Strength[e] : 100;
         NetPlayer[e] = new NetPlayerView(ci.Id, ci.Name, ci.Position.X, ci.Position.Y, ci.Position.Z, ci.Yaw, ci.Pitch, health, down, seat, hasVeh ? veh.Id : -1, mark, Ping.Has(e) ? Ping[e] : new PingMark(0, default),
             bleeding ? MathF.Max(0, Combat[e].BleedUntil - SimTime) : -1, Dragger.Has(e) ? Dragger[e] : -1, kit, kit == "leader");
+    // the practice areas by the start: laid out for each battlefield, their men put there
+    if (Drills.Seed != Map.Seed || Drill.Count == 0)
+    {
+        foreach ((Entity d, DrillMan dm) in Drill)
+        {
+            if (dm.Corpse >= 0) Destroy(new Entity(dm.Corpse));
+            Destroy(d);
+        }
+        Vector2 pad = CraftHome(Map, hm);
+        Vector2 startAt = HexCenter(Map, hm, start);
+        Vector2 respawnAt = pad + new Vector2(-100, 0);
+        int kt = DrillSpot(Map, hm, start, [pad, respawnAt]);
+        Vector2 k = kt >= 0 ? HexCenter(Map, hm, kt) : startAt + new Vector2(110, 0);
+        int ut = DrillSpot(Map, hm, start, [pad, respawnAt, k]);
+        Vector2 u = ut >= 0 ? HexCenter(Map, hm, ut) : startAt + new Vector2(60, -120);
+        Drills = new DrillLayout(Map.Seed, k.X, k.Y, u.X, u.Y, pad.X, pad.Y, KillhouseWalls(k.X, k.Y));
+        Vector2[] rooms = [new(-9, -5), new(9, -6), new(3, -2), new(-9, 5), new(8, 5)];
+        foreach (Vector2 r in rooms)
+        {
+            Entity d = Spawn();
+            Vector2 p = k + r;
+            Drill[d] = new DrillMan("kill", new Vector3(p.X, GroundY(Map, hm, p.X, p.Y), p.Y), MathF.Atan2(-r.X, r.Y), 100, -1, -1, 0);
+        }
+        for (int i = 0; i < 4; i++)
+        {
+            Entity d = Spawn();
+            Vector2 p = u + new Vector2(-15 + i * 10, -70);
+            Drill[d] = new DrillMan("ui", new Vector3(p.X, GroundY(Map, hm, p.X, p.Y), p.Y), MathF.PI, 100, -1, -1, 0);
+        }
+        KillhouseEmpty = SimTime;
+    }
+    {
+        DrillLayout dl = Drills;
+        bool Inside(Vector3 p, float margin) => MathF.Abs(p.X - dl.Kx) < 12 + margin && MathF.Abs(p.Z - dl.Kz) < 8 + margin;
+        // the players in the killhouse who can be shot at: on their feet, on foot
+        System.Collections.Generic.List<(Entity E, Vector3 P)> inside = new System.Collections.Generic.List<(Entity E, Vector3 P)>();
+        bool anyone = false;
+        foreach ((Entity pe, PlayerPose pp) in Pose)
+        {
+            if (pp.Seat != 0 || !Inside(pp.Position, 2) || !Combat.Has(pe) || Combat[pe].DownUntil >= 0) continue;
+            anyone = true;
+            if (Combat[pe].BleedUntil < 0) inside.Add((pe, pp.Position));
+        }
+        if (anyone) KillhouseEmpty = -1;
+        else if (KillhouseEmpty < 0) KillhouseEmpty = SimTime;
+        bool refill = !anyone && KillhouseEmpty >= 0 && SimTime - KillhouseEmpty > 2;
+        ImmutableArray<DrillShot>.Builder fired = DrillShots.Where(x => SimTime - x.T < 1.5f).ToImmutableArray().ToBuilder();
+        foreach ((Entity d, DrillMan dm0) in Drill)
+        {
+            DrillMan dm = dm0;
+            if (dm.Site == "kill")
+            {
+                if (refill && (dm.Hp < 100 || dm.DeadAt >= 0))
+                {
+                    if (dm.Corpse >= 0) Destroy(new Entity(dm.Corpse));
+                    dm = dm with { Hp = 100, DeadAt = -1, SeenAt = -1, Corpse = -1 };
+                }
+                if (dm.Hp <= 0 && dm.DeadAt < 0)
+                {
+                    // he falls where he stood
+                    Entity body = Spawn();
+                    Fallen[body] = new FallenAt(dm.Home.X, dm.Home.Z, dm.Yaw, dm.Yaw, UnitType.Inf, 1, Arms.Rifle, SimTime);
+                    dm = dm with { DeadAt = SimTime, Corpse = body.Id };
+                }
+                if (dm.DeadAt < 0)
+                {
+                    // the nearest player he can see inside: he turns to him, and after a moment fires
+                    Vector3 eye = dm.Home + new Vector3(0, 1.5f, 0);
+                    (Entity E, Vector3 P) target = default;
+                    float bestD = float.MaxValue;
+                    foreach ((Entity pe, Vector3 pp) in inside)
+                    {
+                        float dd = Vector3.Distance(pp, dm.Home);
+                        if (dd < bestD && DrillSees(dl.Walls, new Vector2(dm.Home.X, dm.Home.Z), new Vector2(pp.X, pp.Z))) { bestD = dd; target = (pe, pp); }
+                    }
+                    if (bestD < float.MaxValue)
+                    {
+                        float yaw = MathF.Atan2(target.P.X - dm.Home.X, dm.Home.Z - target.P.Z);
+                        dm = dm with { Yaw = yaw, SeenAt = dm.SeenAt < 0 ? SimTime : dm.SeenAt };
+                        if (SimTime - dm.SeenAt > 0.7f && SimTime >= dm.NextShot)
+                        {
+                            long key = (long)(SimTime * 1000) + d.Id * 7919L;
+                            bool hit = Hash01(key, 1) < 0.4f;
+                            Vector3 aim = target.P + new Vector3(0, 1.2f, 0);
+                            Vector3 to = hit ? aim : aim + new Vector3(Hash01(key, 2) * 2 - 1, Hash01(key, 3) * 1.5f - 0.5f, Hash01(key, 4) * 2 - 1) * 1.5f;
+                            fired.Add(new DrillShot(SimTime, eye, eye + Vector3.Normalize(to - eye) * (Vector3.Distance(eye, to) + (hit ? 0 : 30)), hit));
+                            dm = dm with { NextShot = SimTime + 0.45f + Hash01(key, 5) * 0.4f };
+                            Entity pe = target.E;
+                            if (hit && Combat[pe].BleedUntil < 0)
+                            {
+                                float left = (Strength.Has(pe) ? Strength[pe] : 100) - 25;
+                                if (left <= 1)
+                                {
+                                    Strength[pe] = c.DownedHp;
+                                    Combat[pe] = Combat[pe] with { BleedUntil = SimTime + c.BleedSeconds };
+                                    notes.Add($"t{SimTime:0} Blue {(NetPlayer.Has(pe) ? NetPlayer[pe].Name : "player")} down by Red killhouse");
+                                }
+                                else Strength[pe] = left;
+                            }
+                        }
+                    }
+                    else if (dm.SeenAt >= 0) dm = dm with { SeenAt = -1 };
+                }
+            }
+            if (dm != dm0) Drill[d] = dm;
+            // standing: drawn and shot like a Red soldier; fallen: gone from there
+            if (dm.DeadAt >= 0) { if (Placed.Has(d)) Placed.Remove(d); continue; }
+            BodyAt want = new BodyAt(dm.Home, dm.Home, dm.Yaw, dm.Yaw, true, 0, UnitType.Inf, 1, 0, Arms.Rifle, dm.Yaw, 0);
+            if (!Placed.Has(d) || Placed[d] != want) Placed[d] = want;
+        }
+        if (!fired.SequenceEqual(DrillShots)) DrillShots = fired.ToImmutable();
+    }
     }
     if (hasVeh)
     {
@@ -272,12 +388,6 @@ void Players(ImmutableArray<NetClient> Clients)
         Vector2 gunAt = Layout.Gun >= 0 ? HexCenter(Map, hm, Layout.Gun) : new Vector2(cs.Position.X, 340);
         float radarZ = MathF.Max(40, gunAt.Y - 300);
         Vector3 radar = new Vector3(gunAt.X, GroundY(Map, hm, gunAt.X, radarZ) + 15, radarZ);
-        if (UiTest)
-        {
-            // the UI test area: the Gepards hold fire and the radar sees nothing (its mast put under the ground)
-            gepards.Clear();
-            radar = radar with { Y = -10000 };
-        }
         bool wasLost = ars.Hp <= 0;
         (Arsenal na, ImmutableArray<Missile> ms, ImmutableSortedDictionary<int, float> spin, ImmutableArray<Flak> flak, ImmutableArray<Vector3> fl) =
             AirWar(Map, c, SimTime, DeltaTime, cs, ars, Missiles, flares.ToImmutable(), AaSpin, gepards.ToImmutable(), FlakShown, radar, (long)(SimTime * 1000));
@@ -297,7 +407,7 @@ void Players(ImmutableArray<NetClient> Clients)
                     shots.Add(new PlayerShot(++seq, redUnit, pe.Id, -1, 1000, true, SimTime));
                 }
             st = new CraftSeats(-1, -1, -1);
-            { ImmutableArray<string>.Builder note = ImmutableArray.CreateBuilder<string>(); note.Add($"t{SimTime:0} The gunship is down. A new one in {c.CraftRespawn:0} s"); Events = MergeEvents(Events, note); }
+            notes.Add($"t{SimTime:0} The gunship is down. A new one in {c.CraftRespawn:0} s");
         }
         if (ars.Hp <= 0)
         {
@@ -351,12 +461,12 @@ void Players(ImmutableArray<NetClient> Clients)
         if (!hurt || !close) Dragger.Remove(pe);
     }
     // spotted enemies fade from the helmets; drawn lines fade from the maps after three minutes
-    foreach (int b in spotted.Keys.ToArray()) if (SimTime - spotted[b] > c.SpotSeconds || !Body.Has(new Entity(b))) spotted.Remove(b);
+    foreach (int b in spotted.Keys.ToArray()) if (SimTime - spotted[b] > c.SpotSeconds || !(Body.Has(new Entity(b)) || (Drill.Has(new Entity(b)) && Drill[new Entity(b)].DeadAt < 0))) spotted.Remove(b);
     for (int i = strokes.Count - 1; i >= 0; i--) if (SimTime - strokes[i].T > 180 || !ids.Contains(strokes[i].Client)) strokes.RemoveAt(i);
     ImmutableSortedDictionary<int, float> spNow = spotted.ToImmutable();
     if (!spNow.Keys.SequenceEqual(Spotted.Keys) || !spNow.Values.SequenceEqual(Spotted.Values)) Spotted = spNow;
     if (!strokes.SequenceEqual(Strokes)) Strokes = strokes.ToImmutable();
-    if (notes.Count > 0) Events = MergeEvents(Events, notes);
+    if (notes.Count > 0) PlayerNotes = [.. notes.AsEnumerable().Reverse().Concat(PlayerNotes).Take(40)];
     ImmutableSortedDictionary<int, int> insp = inspect.ToImmutable();
     if (!insp.SequenceEqual(Inspecting)) Inspecting = insp;
     if (shots.Count != Shots.Length || seq != ShotSeq)

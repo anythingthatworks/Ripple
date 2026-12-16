@@ -13,6 +13,7 @@ void NewBattle(HexMap Map)
     Winner = -1;
     WonFor = 0;
     Events = ["New battle on a new battlefield"];
+    PlayerNotes = ImmutableArray<string>.Empty;
     Sides = [new SideStats(), new SideStats()];
     Contacts = [ImmutableSortedDictionary<int, Contact>.Empty, ImmutableSortedDictionary<int, Contact>.Empty];
     ImmutableArray<int> zerosI = ImmutableArray.Create(new int[n]);

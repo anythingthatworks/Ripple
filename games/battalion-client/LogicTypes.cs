@@ -27,7 +27,7 @@ public sealed record EnemyBody(int Id, string Kind, V3 Position);
 
 public sealed record ServerView(bool Connected, int MyId, int MapSeed, float StartX, float StartZ, float Width, float Depth, float SimTime, int Winner,
     PlayerInfo Me, VehicleInfo Vehicle, ImmutableArray<SideInfo> Sides, ImmutableArray<string> Events, ImmutableArray<EnemyBody> Enemies,
-    CraftInfo Craft, ImmutableArray<Lase> Lases, ImmutableArray<Mate> Mates, ImmutableArray<int> Spots);
+    CraftInfo Craft, ImmutableArray<Lase> Lases, ImmutableArray<Mate> Mates, ImmutableArray<int> Spots, float UiX = 0, float UiZ = 0, float KillX = 0, float KillZ = 0);
 
 public sealed record WaterMap(int W, int H, float HexMeters, ImmutableArray<bool> Blocked);
 public sealed record RayQuery(long Id, string Kind, V3 From, V3 Dir, float Range, int Target);
@@ -37,7 +37,7 @@ public sealed record HostArgs(string Name, string Bot, string Kit = "", bool UiT
 // ---- outputs (the host reads them)
 public sealed record PlayerCmd(V3 Velocity, bool Jump, float Yaw, float Pitch, bool OnFoot, int Tool, int Frame, bool Pinned, V3 PinAt, float Eye = 1.62f);
 public sealed record HoloCmd(bool Out, V2 Cursor, bool Drawing, V2 Center = default, float Zoom = 1, float Yaw = 0, float Tilt = 0.75f);
-public sealed record RigView(ImmutableArray<int> Mags, int In, int Cap, int Pouches, float Reload);
+public sealed record RigView(ImmutableArray<int> Mags, int In, int Cap, int Pouches, float Reload, bool Check = false);
 public sealed record CraftCmd(bool Fly, V3 Velocity, float Yaw, float Pitch, float Roll, int Seat, float GunYaw, float GunPitch);
 public sealed record VehicleCmd(bool Drive, bool Gun, float Speed, float Yaw, float TurretYaw, float TurretPitch);
 public sealed record CameraCmd(string Mode, float PlayerFov, float GunnerFov, float ChaseYaw);

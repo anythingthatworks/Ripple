@@ -129,6 +129,9 @@ public partial class Main : Node3D
         AirView air = new AirView();
         AddChild(air);
         air.Init(_net, _units);
+        DrillView drills = new DrillView();
+        AddChild(drills);
+        drills.Init(_net, _terrain);
         LaserView lasers = new LaserView();
         AddChild(lasers);
         lasers.Init(_net, _terrain);
@@ -556,7 +559,7 @@ public partial class Main : Node3D
             k == null ? new CraftInfo(false, -1, V3.Zero, 0, -1, -1, -1) : new CraftInfo(true, k.Id, N(k.Position), k.Yaw, k.Pilot, k.GunL, k.GunR, k.Chin, k.Rockets, k.Flares, k.Hp, k.Lock, k.Lost, k.Loading, k.ChinGunner),
             Lasing(),
             _net.Players.Values.Select(p => new Mate(p.Client, p.Name, new V3(p.X, p.Y, p.Z), p.Kit, p.Health, p.Bleed, p.Down, p.Seat, p.Leader, p.Dragger)).ToImmutableArray(),
-            [.. _net.Spots]);
+            [.. _net.Spots], _net.Drill?.Ux ?? 0, _net.Drill?.Uz ?? 0, _net.Drill?.Kx ?? 0, _net.Drill?.Kz ?? 0);
     }
 
     /// <summary>The spots players are lasing now: their mark changed within the last 0.7 s.</summary>
@@ -596,7 +599,7 @@ public partial class Main : Node3D
         _player.ViewmodelTo(inCraft ? _craft.AboardCam : _player.Camera);
         _craft.Rider = inCraft ? _player.Camera : null;
         _player.Command(pc);
-        _player.ShowRig(Out<RigView>("Rig"), !inCraft && pc.OnFoot);
+        _player.ShowRig(Out<RigView>("Rig"), !inCraft && pc.OnFoot && !Out<HoloCmd>("Holo").Out); // the rig hides while the map is out, not to cover it
         _craft.Command(kc);
         _camera = Out<CameraCmd>("Camera");
         _holo.Show(Out<HoloCmd>("Holo"), (float)GetProcessDeltaTime());
@@ -641,7 +644,7 @@ public partial class Main : Node3D
         foreach ((string name, Func<float> get, Action<float> set) in new (string, Func<float>, Action<float>)[]
         {
             ("CareSent", () => _careAt, v => _careAt = v), ("DragSent", () => _dragAt, v => _dragAt = v),
-            ("SpotSent", () => _spotAt, v => _spotAt = v), ("DrawSent", () => _drawAt, v => _drawAt = v), ("UiSent", () => _uiAt, v => _uiAt = v),
+            ("SpotSent", () => _spotAt, v => _spotAt = v), ("DrawSent", () => _drawAt, v => _drawAt = v),
         })
         {
             Sent s = Out<Sent>(name);

@@ -28,7 +28,7 @@ public partial class UnitsView : Node3D
     }
 
     /// <summary>The models drawn: soldiers by stance (standing, crouching, prone), with a rifle, a machine gun or the rocket launcher (Tube; Slung: on his back); tanks and SPGs in hull, turret and barrel; trucks.</summary>
-    private static readonly string[] Kinds = ["Inf", "Inf1", "Inf2", "Mg", "Mg1", "Mg2", "Slung", "Slung1", "Slung2", "Rocket", "Rocket1", "Rocket2", "Tube", "Tube1", "Tube2", "Tank", "TankTurret", "TankGun", "Art", "ArtTurret", "ArtGun", "Log"];
+    private static readonly string[] Kinds = ["Inf", "Inf1", "Inf2", "Mg", "Mg1", "Mg2", "Slung", "Slung1", "Slung2", "Rocket", "Rocket1", "Rocket2", "Tube", "Tube1", "Tube2", "Tank", "TankTurret", "TankGun", "Gepard", "GepardTurret", "GepardGun", "GepardRadar", "Art", "ArtTurret", "ArtGun", "Log"];
     private readonly Dictionary<int, Track> _tracks = new();
     private readonly Dictionary<string, MultiMesh> _alive = new();
     private readonly Dictionary<string, MultiMesh> _dead = new();
@@ -153,6 +153,34 @@ public partial class UnitsView : Node3D
                 st.SetColor(new Color(0.75f, 0.75f, 0.75f));
                 Terrain.AddBox(st, new Vector3(0, 0, -2.9f), new Vector3(0.2f, 0.2f, 3.6f));
                 Terrain.AddBox(st, new Vector3(0, 0, -4.5f), new Vector3(0.32f, 0.32f, 0.5f));
+                break;
+            case "Gepard": // the anti-aircraft tank: a tank's hull, longer and higher at the back
+                Terrain.AddBox(st, new Vector3(0, 1.0f, 0.1f), new Vector3(2.4f, 1.0f, 6.8f));
+                Terrain.AddBox(st, new Vector3(0, 1.45f, 0.3f), new Vector3(3.3f, 0.2f, 6.4f));
+                Terrain.AddBox(st, new Vector3(0, 1.3f, -3.0f), new Vector3(2.2f, 0.5f, 1.0f)); // the sloped nose
+                Tracks(st, 1.45f, 7.0f, 1.15f);
+                break;
+            case "GepardTurret": // about its ring: a tall box of a turret, the search radar's mast at the back, the tracking radar's drum at the front
+                Terrain.AddBox(st, new Vector3(0, 0.45f, 0.3f), new Vector3(2.5f, 1.2f, 3.2f));
+                Terrain.AddBox(st, new Vector3(0, 0.25f, -1.45f), new Vector3(2.1f, 0.8f, 0.5f));
+                Terrain.AddBox(st, new Vector3(0, 1.3f, 1.4f), new Vector3(0.25f, 0.6f, 0.25f)); // the mast
+                st.SetColor(new Color(0.6f, 0.6f, 0.6f));
+                Terrain.AddBox(st, new Vector3(0, 0.75f, -1.8f), new Vector3(0.9f, 0.9f, 0.6f)); // the tracking radar
+                break;
+            case "GepardGun": // the two 35 mm cannons, one each side of the turret in its housing, about their trunnions
+                foreach (float side in new[] { -1.55f, 1.55f })
+                {
+                    Terrain.AddBox(st, new Vector3(side, 0, -0.2f), new Vector3(0.55f, 0.6f, 1.6f));
+                    st.SetColor(new Color(0.7f, 0.7f, 0.7f));
+                    Terrain.AddBox(st, new Vector3(side, 0.05f, -2.6f), new Vector3(0.13f, 0.13f, 3.4f));
+                    Terrain.AddBox(st, new Vector3(side, 0.05f, -4.35f), new Vector3(0.22f, 0.22f, 0.3f)); // the muzzle brake
+                    st.SetColor(Colors.White);
+                }
+                break;
+            case "GepardRadar": // the search radar's dish, turning on its mast
+                st.SetColor(new Color(0.8f, 0.8f, 0.8f));
+                Terrain.AddBox(st, Vector3.Zero, new Vector3(1.9f, 0.55f, 0.12f));
+                Terrain.AddBox(st, new Vector3(0, 0, 0.2f), new Vector3(0.2f, 0.2f, 0.4f));
                 break;
             case "Art":
                 Terrain.AddBox(st, new Vector3(0, 1.0f, 0), new Vector3(2.1f, 1.0f, 6.6f));
@@ -432,7 +460,8 @@ public partial class UnitsView : Node3D
             }
             Transform3D hull = new Transform3D(OnGround(p, tr.Yaw), p);
             tr.Hull = hull;
-            Draw(tr.Kind, hull);
+            bool gepard = tr.Kind == "Tank" && tr.Side == 1 && _net.Gun != null; // in the mission Red's tanks are the Gepards
+            Draw(gepard ? "Gepard" : tr.Kind, hull);
             if (!tr.Alive && _clock - tr.FellAt < 240 && _clock - tr.SmokedAt > 0.35f)
             {
                 tr.SmokedAt = _clock;
@@ -443,6 +472,14 @@ public partial class UnitsView : Node3D
             float t = prevSlide < 1 ? 0 : Math.Min(slide, 1);
             float turretYaw = Mathf.LerpAngle(tr.TurretFrom, tr.TurretTo, t), lift = Mathf.Lerp(tr.GunFrom, tr.GunTo, t);
             Transform3D turret = hull * new Transform3D(new Basis(Vector3.Up, tr.Yaw - turretYaw), tr.Kind == "Tank" ? new Vector3(0, 1.95f, 0) : new Vector3(0, 2.5f, 0.3f));
+            if (gepard)
+            {
+                // its guns ride high, and the search radar turns while it lives
+                Draw("GepardTurret", turret);
+                Draw("GepardGun", turret * new Transform3D(new Basis(Vector3.Right, Mathf.Max(lift, 0.35f)), new Vector3(0, 0.6f, 0.1f)));
+                Draw("GepardRadar", turret * new Transform3D(new Basis(Vector3.Up, tr.Alive ? _clock * 3.5f + tr.Platoon : 0), new Vector3(0, 1.75f, 1.4f)));
+                continue;
+            }
             Draw(tr.Kind + "Turret", turret);
             Draw(tr.Kind + "Gun", turret * new Transform3D(new Basis(Vector3.Right, lift), Vector3.Zero));
         }

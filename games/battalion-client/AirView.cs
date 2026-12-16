@@ -6,7 +6,8 @@ namespace Battalion;
 
 /// <summary>
 /// The air war as the server reports it (NetAir): missiles from the off-map site (a hot glow with a smoke trail and a rising whistle), flares (white-hot
-/// falling balls), and the Gepards' bursts (streams of tracers toward the gunship that pop into black puffs). The pilot hears the missile site's lock as a
+/// falling balls), and the Gepards' bursts: each burst the server reports becomes a stream of tracer rounds from the two barrels that fly out at
+/// FlakSpeed (two seconds to cross the Gepard's range, sagging a little), so the sky fills with long strings of them, popping into black puffs where they end. The pilot hears the missile site's lock as a
 /// beeping tone: slow while its radar has him, fast while a missile is coming.
 /// </summary>
 public partial class AirView : Node3D
@@ -18,11 +19,20 @@ public partial class AirView : Node3D
     private readonly List<MeshInstance3D> _missiles = new(), _flares = new();
     private float _lastFlak = -1, _beep;
     private StandardMaterial3D _hot, _white;
+    // Gepard rounds in flight: where from, which way (aimed above the target by the sag), how far it goes, when it left (local clock)
+    private readonly List<(Vector3 From, Vector3 Dir, float Dist, float T0)> _rounds = new();
+    private MultiMeshInstance3D _tracers;
+    private const float FlakSpeed = 1000, FlakG = 9.8f, RoundsPerSecond = 30, StreamSeconds = 0.5f;
 
     public void Init(NetClient net, UnitsView units)
     {
         (_net, _units, _sounds, _smoke) = (net, units, units.SoundsNode, units.SmokeNode);
         _hot = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(1, 0.6f, 0.25f), EmissionEnabled = true, Emission = new Color(1, 0.5f, 0.2f), EmissionEnergyMultiplier = 8 };
+        StandardMaterial3D glow = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(1, 0.5f, 0.15f), EmissionEnabled = true, Emission = new Color(1, 0.35f, 0.05f), EmissionEnergyMultiplier = 2.5f };
+        _tracers = new MultiMeshInstance3D { CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, MaterialOverride = glow, ExtraCullMargin = 4000,
+            Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, InstanceCount = 600, VisibleInstanceCount = 0,
+                Mesh = new CylinderMesh { TopRadius = 0.5f, BottomRadius = 0.5f, Height = 1, RadialSegments = 4, Rings = 1 } } };
+        AddChild(_tracers);
         _white = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(1, 1, 0.9f), EmissionEnabled = true, Emission = new Color(1, 1, 0.85f), EmissionEnergyMultiplier = 10 };
     }
 
@@ -35,6 +45,14 @@ public partial class AirView : Node3D
             pool.Add(b);
         }
         return pool[i];
+    }
+
+    /// <summary>A basis that lays the unit cylinder (standing on Y) along dir: width w, length l.</summary>
+    private static Basis Along(Vector3 dir, float w, float l)
+    {
+        Vector3 side = dir.Cross(Math.Abs(dir.Y) > 0.99f ? Vector3.Right : Vector3.Up).Normalized();
+        Vector3 up = side.Cross(dir);
+        return new Basis(side * w, dir * l, up * w);
     }
 
     public override void _Process(double delta)
@@ -65,18 +83,51 @@ public partial class AirView : Node3D
             if ((Engine.GetProcessFrames() + (ulong)i) % 3 == 0) _smoke.Puff(p, Vector3.Up, 0.8f, 3, 4, new Color(0.9f, 0.9f, 0.9f, 0.5f));
         }
         for (; i < _flares.Count; i++) _flares[i].Visible = false;
-        // Gepard bursts: each once
+        // Gepard bursts: each once, as a stream of rounds from two barrels a metre and a half apart
+        float clock = Godot.Time.GetTicksMsec() / 1000f;
         foreach ((Vector3 from, Vector3 to, float t) in _net.Flak)
         {
             if (t <= _lastFlak) continue;
-            for (int k = 0; k < 6; k++)
+            Vector3 line = to - from;
+            float dist = line.Length();
+            if (dist < 1) continue;
+            Vector3 fwd = line / dist;
+            Vector3 side = fwd.Cross(Vector3.Up).Normalized() * 0.75f;
+            float flight = dist / FlakSpeed;
+            int n = (int)(RoundsPerSecond * StreamSeconds);
+            for (int k = 0; k < n; k++)
             {
-                Vector3 jitter = new Vector3(MathF.Sin(t * 13 + k * 7), MathF.Sin(t * 17 + k * 3), MathF.Sin(t * 11 + k * 5)) * 6;
-                _units.LocalTracer(from, to + jitter, true, false);
-                _smoke.Puff(to + jitter * 1.5f, Vector3.Zero, 1.5f, 4, 2.5f, new Color(0.1f, 0.1f, 0.1f, 0.7f));
+                // walking the stream about the target, and aiming above it by the sag so it arrives there
+                Vector3 walk = new Vector3(MathF.Sin(t * 13 + k * 0.7f), MathF.Sin(t * 17 + k * 0.5f), MathF.Sin(t * 11 + k * 0.9f)) * (4 + dist * 0.004f);
+                Vector3 muzzle = from + (k % 2 == 0 ? side : -side);
+                Vector3 aim = to + walk + new Vector3(0, 0.5f * FlakG * flight * flight, 0) - muzzle;
+                _rounds.Add((muzzle, aim.Normalized(), dist + 60, clock + k / RoundsPerSecond));
             }
             _sounds.Play("cannon", from);
         }
+        // fly the rounds: drawn as stretched glowing slugs, fatter far away so a stream reads across the map; a round that is done pops
+        MultiMesh mm = _tracers.Multimesh;
+        int shown = 0;
+        for (int r = _rounds.Count - 1; r >= 0; r--)
+        {
+            (Vector3 from, Vector3 dir, float dist, float t0) = _rounds[r];
+            float age = clock - t0;
+            if (age < 0) continue;
+            float s = FlakSpeed * age;
+            Vector3 p = from + dir * s + new Vector3(0, -0.5f * FlakG * age * age, 0);
+            if (s >= dist)
+            {
+                if (r % 3 == 0) _smoke.Puff(p, Vector3.Zero, 1.5f, 4, 2.5f, new Color(0.1f, 0.1f, 0.1f, 0.7f));
+                _rounds.RemoveAt(r);
+                continue;
+            }
+            if (shown >= mm.InstanceCount) continue;
+            Vector3 v = (dir * FlakSpeed + new Vector3(0, -FlakG * age, 0)).Normalized();
+            float w = Math.Max(0.15f, eye.DistanceTo(p) / 350);
+            float len = Math.Min(s, 11); // a third of the gap between rounds: dashes, not a beam
+            mm.SetInstanceTransform(shown++, new Transform3D(Along(v, w, len), p - v * len * 0.5f));
+        }
+        mm.VisibleInstanceCount = shown;
         foreach ((Vector3 _, Vector3 _, float t) in _net.Flak) _lastFlak = Math.Max(_lastFlak, t);
         // the pilot's lock tone
         CraftView craft = null;

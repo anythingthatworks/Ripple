@@ -23,7 +23,7 @@ public partial class Main
     private float _watchT;
     private float _spectateAt = -1, _pickAt = -1;
     private float _vistaAt = -1, _gunAt = -1;
-    private bool _watchRiders, _watchWreck;
+    private bool _watchRiders, _watchWreck, _watchFlak;
     private bool _strategyAtStart;
     private float _ovStartZoom = 1;
     private int _ovStartHex = -1;
@@ -53,6 +53,7 @@ public partial class Main
             if (args[i] == "--pick") _pickAt = F();
             if (args[i] == "--vista") _vistaAt = F();
             if (args[i] == "--watch-gun") _gunAt = F();
+            if (args[i] == "--watch-flak") _watchFlak = v == "1";
             if (args[i] == "--strategy") _strategyAtStart = v == "1";
             if (args[i] == "--ov-zoom") _ovStartZoom = F();
             if (args[i] == "--ov-hex") _ovStartHex = int.Parse(v);
@@ -75,6 +76,7 @@ public partial class Main
         if (_vistaAt >= 0 && _clock > _vistaAt && _terrain?.Map != null) { _vistaAt = -1; Vista(); }
         if (_gunAt >= 0 && _clock > _gunAt && _terrain?.Map != null && _net.Gun != null) { _gunAt = -1; WatchGun(); }
         if (_pickAt >= 0 && _clock > _pickAt && _spectator.Active) { _pickAt = -1; PickNearestRed(); }
+        if (_watchFlak && _net.Flak.Count > 0 && _terrain?.Map != null) { _watchFlak = false; WatchFlak(); }
         if (_net.Events.Length > 0 && _net.Events[0] != _lastEvent)
         {
             foreach (string e in _net.Events.TakeWhile(e => e != _lastEvent).Reverse()) Log("event: " + e);
@@ -256,6 +258,18 @@ public partial class Main
         eye.Y = _terrain.HeightAt(eye.X, eye.Z) + 60;
         _spectator.Enter(new Transform3D(Basis.Identity, eye).LookingAt(gun, Vector3.Up));
         Log($"watching the gun from ({eye.X:0},{eye.Y:0},{eye.Z:0})");
+    }
+
+    /// <summary>--watch-flak 1: at the Gepards' first burst, the debug camera beside and behind that Gepard, looking up its line of fire.</summary>
+    private void WatchFlak()
+    {
+        (Vector3 from, Vector3 to, float _) = _net.Flak[0];
+        Vector3 fwd = (to - from) with { Y = 0 };
+        fwd = fwd.Normalized();
+        Vector3 eye = from + fwd * (to - from).Length() * 0.25f + fwd.Cross(Vector3.Up) * 220;
+        eye.Y = _terrain.HeightAt(eye.X, eye.Z) + 25;
+        _spectator.Enter(new Transform3D(Basis.Identity, eye).LookingAt(from.Lerp(to, 0.55f), Vector3.Up));
+        Log($"watching the flak from ({eye.X:0},{eye.Y:0},{eye.Z:0})");
     }
 
     /// <summary>--pick s: a left click on the red body nearest the debug camera that is in view.</summary>

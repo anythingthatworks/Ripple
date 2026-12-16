@@ -15,6 +15,11 @@ void Resolve(Written<ImmutableArray<RayHit>> Rays)
 
     float t = Time;
     long frame = FrameCount;
+    // what the crosshair is on, and the next ray to find it
+    foreach (RayHit a in Rays.Value) if (a.Query.Kind == "aim") AimDist = Math.Clamp(a.Distance, 2, 1500);
+    bool aiming = Walking && Server.Me.Exists && !Down && !Overview;
+    if (aiming) AimQueries = [new RayQuery(-(frame * 8 + 7), "aim", Body.Eye, AimDir, 1500, -1)];
+    else if (AimQueries.Length > 0) AimQueries = ImmutableArray<RayQuery>.Empty;
     ImmutableArray<int>.Builder seen = SpotSeen.ToBuilder();
     foreach (RayHit a in Rays.Value)
         if (a.Query.Kind == "spot" && (a.Body == a.Query.Target || a.Distance >= a.Query.Range - 2.5f) && !seen.Contains(a.Query.Target)) seen.Add(a.Query.Target);

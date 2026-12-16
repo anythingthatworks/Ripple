@@ -8,7 +8,8 @@ void Kill(World w, ref UnitState u, int byId)
     {
         u.BleedUntil = w.T + w.C.BleedSeconds;
         u.Strength = w.C.DownedHp;
-        LogEvent(w, $"a player is down");
+        UnitState downer = HasUnit(w, byId) ? w.U[w.Ix[byId]] : default;
+        LogEvent(w, $"{SideName(u.Side)} {UnitName(u)} down{(downer.Id > 0 ? $" by {SideName(downer.Side)} {UnitName(downer)}" : "")}"); // the killfeed reads it
         return;
     }
     u.BleedUntil = -1;

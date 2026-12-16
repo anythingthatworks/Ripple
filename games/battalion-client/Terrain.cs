@@ -152,7 +152,7 @@ public partial class Terrain : Node3D
     }
 
     /// <summary>The server's RoadFlat: 1 within 7.5 m of a road's centre line, fading to 0 at 11 m (roads carry no bumps).</summary>
-    private float RoadFlat(float x, float z)
+    public float RoadFlat(float x, float z)
     {
         if (_roadEdges.Count == 0) return 0;
         int n = Map.W * Map.H;

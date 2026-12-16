@@ -83,8 +83,14 @@ void Move(Written<float> DeltaTime)
         CareNote = new Note($"{m.Name} is up", t);
         ReviveStart = -1;
     }
-    if (Args.Bot == "hurt" && Server.Me.Exists && !Downed && !Down && Server.Me.Health > 99 && t > 8 && t - CareSent.At > 2)
+    if (Args.Bot == "hurt" && Server.Me.Exists && !Downed && !Down && (Server.Me.Health > 99 || Args.UiTest) && t > 8 && t - CareSent.At > 2)
         CareSent = new Sent(t, [new ClientAction("cheatdown", 0, Vector3.Zero, Vector3.Zero, 0)]); // testing: down himself
+    // the UI test area: ask the server for it now and then, and once Red's soldiers are known (and on every new map) stand before their first line
+    if (Args.UiTest && Server.Connected && Server.Me.Exists)
+    {
+        if (t - UiSent.At > 4) UiSent = new Sent(t, [new ClientAction("uitest", 0, Vector3.Zero, Vector3.Zero, 0)]);
+        if (UiPlace.At < SpawnPlace.At && Server.Enemies.Length > 0) UiPlace = UiSpot(Server, t);
+    }
     bool on = HoloOut;
     Vector2 was = HoloWas;
     Vector2 now = new(on && c.Fire ? 1 : 0, on && c.Clear ? 1 : 0);
@@ -95,12 +101,23 @@ void Move(Written<float> DeltaTime)
         return;
     }
     float w = MathF.Max(1, Server.Width), d = MathF.Max(1, Server.Depth);
-    Vector2 cur = HoloCursor;
-    if (c.Look != Vector2.Zero)
+    // the wheel zooms about the cursor (the ground under it stays put); the mouse moves the cursor, and pushing it off the shown part pans the map
+    Vector2 cur = HoloCursor, ctr = HoloCenter;
+    float zoom = HoloZoom;
+    if (c.Wheel != 0)
     {
-        cur = new Vector2(Math.Clamp(cur.X + c.Look.X * 0.0009f, 0, 1), Math.Clamp(cur.Y + c.Look.Y * 0.0009f * w / d, 0, 1));
-        HoloCursor = cur;
+        float nz = Math.Clamp(zoom * MathF.Pow(1.3f, c.Wheel), 1, 8);
+        ctr = cur + (ctr - cur) * (zoom / nz);
+        zoom = nz;
     }
+    if (c.Look != Vector2.Zero) cur += new Vector2(c.Look.X * 0.0009f, c.Look.Y * 0.0009f * w / d) / zoom;
+    cur = Vector2.Clamp(cur, Vector2.Zero, Vector2.One);
+    float half = 0.5f / zoom, edge = half * 0.94f;
+    ctr = new Vector2(Math.Clamp(Math.Clamp(ctr.X, cur.X - edge, cur.X + edge), half, 1 - half), Math.Clamp(Math.Clamp(ctr.Y, cur.Y - edge, cur.Y + edge), half, 1 - half));
+    cur = Vector2.Clamp(cur, ctr - new Vector2(half), ctr + new Vector2(half));
+    if (cur != HoloCursor) HoloCursor = cur;
+    if (ctr != HoloCenter) HoloCenter = ctr;
+    if (zoom != HoloZoom) HoloZoom = zoom;
     Vector3 at = new(cur.X * w, -9999, cur.Y * d);
     ImmutableArray<ClientAction>.Builder acts = ImmutableArray.CreateBuilder<ClientAction>();
     if (now.X > 0 && was.X == 0) acts.Add(new ClientAction("ping", -1, at, Vector3.Zero, 0));

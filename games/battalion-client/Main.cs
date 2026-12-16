@@ -40,12 +40,14 @@ public partial class Main : Node3D
     private StrategyOverlay _strategy;
     private int _inspectSent = -1;
     private Godot.Environment _env;
-    private Label _hud, _center, _events, _cross;
+    private Label _hud, _center, _events, _feed, _cross;
     private ColorRect _flash;
     private string _name = "player", _bot = "", _kit = "";
+    private bool _uiTest;
+    private float _wheel;
     private HelmetHud _helmet;
     private HoloMap _holo;
-    private float _careAt = -99, _dragAt = -99, _spotAt = -99, _drawAt = -99;
+    private float _careAt = -99, _dragAt = -99, _spotAt = -99, _drawAt = -99, _uiAt = -99;
     private string _host = "127.0.0.1";
     private int _serverEditorPort = 5050;
     private static readonly System.Net.Http.HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(2) };
@@ -86,6 +88,7 @@ public partial class Main : Node3D
             if (args[i] == "--name") _name = args[i + 1];
             if (args[i] == "--bot") _bot = args[i + 1];
             if (args[i] == "--kit") _kit = args[i + 1];
+            if (args[i] == "--ui-test") _uiTest = args[i + 1] == "1";
             if (args[i] == "--editor-port") _editorPort = int.Parse(args[i + 1]);
             if (args[i] == "--server-editor-port") _serverEditorPort = int.Parse(args[i + 1]);
             if (args[i] == "--overview") _forceOverview = args[i + 1] == "1";
@@ -190,6 +193,12 @@ public partial class Main : Node3D
         _events.AddThemeColorOverride("font_outline_color", Colors.Black);
         _events.AddThemeConstantOverride("outline_size", 4);
         layer.AddChild(_events);
+        _feed = new Label { AnchorLeft = 1, AnchorRight = 1, OffsetLeft = -460, OffsetRight = -14, OffsetTop = 10, HorizontalAlignment = HorizontalAlignment.Right };
+        _feed.AddThemeFontSizeOverride("font_size", 17);
+        _feed.AddThemeColorOverride("font_color", new Color(1f, 0.82f, 0.78f));
+        _feed.AddThemeColorOverride("font_outline_color", Colors.Black);
+        _feed.AddThemeConstantOverride("outline_size", 5);
+        layer.AddChild(_feed);
         _cross = new Label { Text = "+", AnchorLeft = 0.5f, AnchorTop = 0.5f, AnchorRight = 0.5f, AnchorBottom = 0.5f, Position = new Vector2(-6, -14) };
         _cross.AddThemeFontSizeOverride("font_size", 26);
         layer.AddChild(_cross);
@@ -225,6 +234,8 @@ public partial class Main : Node3D
         if (e is InputEventKey f3 && f3.Pressed && !f3.Echo && f3.Keycode == Key.F3) _units.ShowHitboxes = !_units.ShowHitboxes; // draw every hit box
         if (e is InputEventKey f5 && f5.Pressed && !f5.Echo && (f5.Keycode == Key.F5 || f5.Keycode == Key.F6)) StepServerSpeed(f5.Keycode == Key.F6 ? 1 : -1);
         if (e is InputEventMouseMotion mm) _mouseDelta += mm.Relative;
+        if (e is InputEventMouseButton wb && wb.Pressed && !_inOverview && (wb.ButtonIndex == MouseButton.WheelUp || wb.ButtonIndex == MouseButton.WheelDown))
+            _wheel += wb.ButtonIndex == MouseButton.WheelUp ? 1 : -1; // the hologram map's zoom
     }
 
     private static readonly (RKey Ripple, Key Godot)[] KeyMap = BuildKeyMap();
@@ -295,6 +306,7 @@ public partial class Main : Node3D
         _hud.Text = _hudView.Text + $"\nF2 strategy   F3 hit boxes   F4 to the fight   F5/F6 battle slower/faster (now {_units.TimeScale:0.#}×)" + (_inOverview ? "\nOverview: wheel zooms, drag pans, Home shows it all" : "") + (_clock - _toastT < 3 ? "\n" + _toast : "");
         _center.Text = _hudView.Center;
         _events.Text = _spectator.Active ? "" : _hudView.Events; // the debug camera has the bottom of the screen
+        _feed.Text = _hudView.Feed;
         _cross.Text = _hudView.HitMark ? "x" : "+";
         _cross.Modulate = _hudView.HitMark ? new Color(1, 0.3f, 0.3f) : Colors.White;
         _flash.Color = _flash.Color with { A = _hudView.Flash };
@@ -490,10 +502,10 @@ public partial class Main : Node3D
         FrameReport ran = R.Advance(() =>
         {
             _keys = ReadKeys();
-            R.SetInput("Args", new HostArgs(_name, _bot, _kit));
+            R.SetInput("Args", new HostArgs(_name, _bot, _kit, _uiTest));
             bool mouse = !_spectator.Active; // the debug camera's clicks are not the player's
             R.SetInput("Mouse", new MouseState(new V2(_mouseDelta.X, _mouseDelta.Y), mouse && Input.IsMouseButtonPressed(MouseButton.Left),
-                mouse && Input.IsMouseButtonPressed(MouseButton.Right), mouse && Input.MouseMode == Input.MouseModeEnum.Captured));
+                mouse && Input.IsMouseButtonPressed(MouseButton.Right), mouse && Input.MouseMode == Input.MouseModeEnum.Captured, _wheel));
             R.SetInput("Body", report);
             // a lase goes stale without a message: while any is fresh, the server's view is looked at again every frame
             bool lasing = _net.Players.Values.Any(p => p.LaserSeq > 0 && Godot.Time.GetTicksMsec() - p.LaserAt < 800);
@@ -504,6 +516,7 @@ public partial class Main : Node3D
             return _keys;
         }, scaled: false);
         _mouseDelta = Vector2.Zero;
+        _wheel = 0;
         if (ran is null) return; // paused in the editor: the client stands still
         ApplyOutputs();
     }
@@ -627,7 +640,7 @@ public partial class Main : Node3D
         foreach ((string name, Func<float> get, Action<float> set) in new (string, Func<float>, Action<float>)[]
         {
             ("CareSent", () => _careAt, v => _careAt = v), ("DragSent", () => _dragAt, v => _dragAt = v),
-            ("SpotSent", () => _spotAt, v => _spotAt = v), ("DrawSent", () => _drawAt, v => _drawAt = v),
+            ("SpotSent", () => _spotAt, v => _spotAt = v), ("DrawSent", () => _drawAt, v => _drawAt = v), ("UiSent", () => _uiAt, v => _uiAt = v),
         })
         {
             Sent s = Out<Sent>(name);

@@ -9,7 +9,7 @@ namespace Battalion.Logic;
 // missing on one side is left at its default, not an error).
 
 // ---- inputs (the host writes them)
-public sealed record MouseState(V2 Delta, bool Left, bool Right, bool Captured);
+public sealed record MouseState(V2 Delta, bool Left, bool Right, bool Captured, float Wheel = 0);
 
 public sealed record BodyReport(V3 Player, V3 PlayerVelocity, bool OnFloor, V3 Eye, V3 Vehicle, V3 VehicleVelocity,
     float VehicleYaw, float HullPitch, float HullRoll, V3 Turret, V3 Muzzle, V3 MuzzleDir,
@@ -32,18 +32,18 @@ public sealed record ServerView(bool Connected, int MyId, int MapSeed, float Sta
 public sealed record WaterMap(int W, int H, float HexMeters, ImmutableArray<bool> Blocked);
 public sealed record RayQuery(long Id, string Kind, V3 From, V3 Dir, float Range, int Target);
 public sealed record RayHit(RayQuery Query, float Distance, int Body, string BodyKind);
-public sealed record HostArgs(string Name, string Bot, string Kit = "");
+public sealed record HostArgs(string Name, string Bot, string Kit = "", bool UiTest = false);
 
 // ---- outputs (the host reads them)
 public sealed record PlayerCmd(V3 Velocity, bool Jump, float Yaw, float Pitch, bool OnFoot, int Tool, int Frame, bool Pinned, V3 PinAt, float Eye = 1.62f);
-public sealed record HoloCmd(bool Out, V2 Cursor, bool Drawing);
+public sealed record HoloCmd(bool Out, V2 Cursor, bool Drawing, V2 Center = default, float Zoom = 1);
 public sealed record CraftCmd(bool Fly, V3 Velocity, float Yaw, float Pitch, float Roll, int Seat, float GunYaw, float GunPitch);
 public sealed record VehicleCmd(bool Drive, bool Gun, float Speed, float Yaw, float TurretYaw, float TurretPitch);
 public sealed record CameraCmd(string Mode, float PlayerFov, float GunnerFov, float ChaseYaw);
 public sealed record Place(float At, float X, float Z);
 public sealed record Tracer(V3 From, V3 To, bool Cannon, bool Impact);
 public sealed record Volley(float At, ImmutableArray<Tracer> Lines);
-public sealed record HudView(string Text, string Center, bool HitMark, float Flash, string Events);
+public sealed record HudView(string Text, string Center, bool HitMark, float Flash, string Events, string Feed = "");
 public sealed record ClientAction(string Kind, long Target, V3 Point, V3 Direction, float Value);
 public sealed record Sent(float At, ImmutableArray<ClientAction> Actions);
 public sealed record ClientState(string Name, V3 Position, V3 Velocity, float Yaw, float Pitch, float AimYaw, float AimPitch, float Roll, string Kit = "rifle");

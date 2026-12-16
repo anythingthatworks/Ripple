@@ -41,7 +41,9 @@ void Weapons(Written<float> Time)
     if (designator && LaserPending == 0 && ((c.Zoom && t >= NextLaserAt) || (click && !c.Zoom)))
     {
         long id = FrameCount * 64 + 63;
-        LaserQueries = [new RayQuery(id, c.Zoom ? "laser" : "ping", Body.Eye, AimDir, 4000, -1)];
+        // from the designator in the hands, toward what the crosshair is on (so its beam shows)
+        Vector3 lf = HandAt(Body.Eye, AimDir, 0.14f, 0.18f, 0.5f);
+        LaserQueries = [new RayQuery(id, c.Zoom ? "laser" : "ping", lf, Vector3.Normalize(Body.Eye + AimDir * AimDist - lf), 4000, -1)];
         LaserPending = id;
         NextLaserAt = t + 0.25f;
     }
@@ -83,8 +85,9 @@ void Weapons(Written<float> Time)
         bool mg = hands && kit == "mg";
         NextFireAt = t + (cannon ? 0.35f : door ? 0.08f : mg ? 0.075f : 0.13f);
         ShotsFired++;
-        Vector3 from = cannon ? Body.Muzzle : door ? Body.GunMuzzle : Body.Eye;
-        Vector3 dir = cannon ? Body.MuzzleDir : door ? Body.GunDir : AimDir;
+        // the rifle fires from its muzzle, at what the crosshair is on (its tracer shows)
+        Vector3 from = cannon ? Body.Muzzle : door ? Body.GunMuzzle : HandAt(Body.Eye, AimDir, 0.17f, 0.16f, 0.85f);
+        Vector3 dir = cannon ? Body.MuzzleDir : door ? Body.GunDir : Vector3.Normalize(Body.Eye + AimDir * AimDist - from);
         if (mg)
         {
             float a = Hash01(FrameCount, 3) * MathF.Tau, r = Hash01(FrameCount, 4) * (c.Zoom ? 0.008f : 0.02f);
@@ -102,7 +105,9 @@ void Weapons(Written<float> Time)
         int left = AtRockets - 1;
         AtRockets = left;
         ShotNote = new Note($"rockets left: {left}", t);
-        flying.Insert(0, new Round(FrameCount * 64 + 31, true, Body.Eye + AimDir * 0.8f, AimDir * 90, 0, 0, true));
+        Vector3 tubeAt = HandAt(Body.Eye, AimDir, 0.2f, 0.1f, 0.7f);
+        Vector3 tubeDir = Vector3.Normalize(Body.Eye + AimDir * AimDist - tubeAt);
+        flying.Insert(0, new Round(FrameCount * 64 + 31, true, tubeAt + tubeDir * 0.3f, tubeDir * 90, 0, 0, true));
     }
     if (kit == "at" && AtRockets < 4 && Seat == 0)
     {

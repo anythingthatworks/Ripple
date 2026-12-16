@@ -3,7 +3,8 @@
 // is a driver and shoots the nearest enemy it can see; the rifleman (and a bot without its vehicle) walks to the front and
 // shoots soldiers it can see within 350 m (a medic first runs to a downed mate and gets him up; "lase": marks any enemy it can see within 1.5 km with the rangefinder instead,
 // and on the way there ranges the ground ahead every three seconds).
-// "drag" drags a downed mate back to the start. "map" holds the hologram map out, pinging and drawing on it. "pilot", "rider", "chin" and "jumper" fly, ride, man the chin gun and jump out of the dropship (CraftBot).
+// "ui" (the UI test area) stays about its spot facing Red: it pings and lases the soldiers it sees, side-steps now and then, and holds the map out a while,
+// zooming and drawing. "drag" drags a downed mate back to the start. "map" holds the hologram map out, pinging and drawing on it. "pilot", "rider", "chin" and "jumper" fly, ride, man the chin gun and jump out of the dropship (CraftBot).
 // Four times a second it asks which of the nearest enemies it can see.
 void BotPlay(Written<long> FrameCount)
 {
@@ -29,7 +30,21 @@ void BotPlay(Written<long> FrameCount)
         ImmutableArray<int> seen = BotSight.Visible;
         bool vehOk = v.Exists && !v.Down;
         if (Args.Bot == "map") // the hologram map out: the cursor wanders, it pings now and then and draws
-            c = c with { Tool = 4, Look = new Vector2(MathF.Sin(t * 0.7f) * 6, MathF.Cos(t * 0.5f) * 5), Fire = t % 5 < 0.1f, Zoom = t % 7 > 3 };
+            c = c with { Tool = 4, Look = new Vector2(MathF.Sin(t * 0.7f) * 6, MathF.Cos(t * 0.5f) * 5), Fire = t % 5 < 0.1f, Zoom = t % 7 > 3, Wheel = t % 12 < 1 ? 0.05f : t % 12 is > 6 and < 7 ? -0.05f : 0 };
+        else if (Args.Bot is "ui" or "hurt" && Seat == 0 && !(Server.Me.Kit == "medic" && Server.Mates.Any(x => x.Client != Server.MyId && x.Bleed >= 0 && !x.Down)))
+        {
+            EnemyBody target = Server.Enemies.OrderBy(e => Vector3.DistanceSquared(e.Position, Body.Player)).Skip(Server.MyId % 3).FirstOrDefault();
+            float phase = (t + Server.MyId * 2.3f) % 20;
+            bool map = phase > 15;
+            Vector3 look = target is not null ? target.Position + Vector3.UnitY : Body.Eye + new Vector3(0, 0, -50);
+            c = c with
+            {
+                Tool = map ? 4 : 2, Aim = !map, AimYawTo = YawTo(Body.Player, look), AimPitchTo = PitchTo(Body.Eye, look),
+                Move = phase is > 3 and < 5 ? new Vector2(MathF.Sin(t * 0.9f + Server.MyId), 0) : Vector2.Zero,
+                Fire = map ? phase % 2 < 0.05f : phase % 4 < 0.1f, Zoom = map ? phase is > 16 and < 17.5f : phase is > 8 and < 11,
+                Look = map ? new Vector2(MathF.Sin(t * 0.7f) * 4, MathF.Cos(t * 0.5f) * 3) : Vector2.Zero, Wheel = map && phase < 15.4f ? 0.1f : map && phase > 19.6f ? -0.1f : 0,
+            };
+        }
         else if (Args.Bot == "drag" && Seat == 0) // goes to a downed mate, takes hold of him (G) and drags him back to the start
         {
             Mate held = Dragging;

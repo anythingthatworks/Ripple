@@ -80,6 +80,7 @@ void Players(ImmutableArray<NetClient> Clients)
             Vector3 at = Pose.Has(e) && Pose[e].Seat >= 3 && hasCraft ? cs.Position : ci.Position; // aboard: where the dropship is
             Tile[e] = HexAt(Map, hm, at.X, at.Z);
         }
+        if (Mind.Has(e) && Mind[e].Call != ci.Name) Mind[e] = Mind[e] with { Call = ci.Name }; // the event log names him
         bool down = Combat.Has(e) && Combat[e].DownUntil >= 0;
         bool wasDown = NetPlayer.Has(e) && NetPlayer[e].Down;
         bool bleeding = !down && Combat.Has(e) && Combat[e].BleedUntil >= 0; // downed: lying there, fighting on, bleeding out
@@ -161,9 +162,13 @@ void Players(ImmutableArray<NetClient> Clients)
                     seat = 0;
                     break;
                 case "cheatdown":
-                    if (!c.Cheats || down || bleeding) break;
+                    if (!(c.Cheats || UiTest) || down || bleeding) break;
                     Strength[e] = c.DownedHp;
                     Combat[e] = Combat[e] with { BleedUntil = SimTime + c.BleedSeconds };
+                    break;
+                case "uitest":
+                    // a client in the UI test area: nobody fires from now on
+                    if (!UiTest) { UiTest = true; AiPaused = true; }
                     break;
                 case "spot":
                     // an enemy this player sees: every helmet shows him for a while
@@ -220,7 +225,7 @@ void Players(ImmutableArray<NetClient> Clients)
                 case "hit":
                 case "cannon":
                 {
-                    if (down) break;
+                    if (down || UiTest) break; // the UI test area: rounds do no harm
                     Entity te = new Entity((int)a.Target);
                     int unit = -1, body = -1;
                     if (Body.Has(te)) { unit = Body[te].Platoon; body = te.Id; }
@@ -267,6 +272,12 @@ void Players(ImmutableArray<NetClient> Clients)
         Vector2 gunAt = Layout.Gun >= 0 ? HexCenter(Map, hm, Layout.Gun) : new Vector2(cs.Position.X, 340);
         float radarZ = MathF.Max(40, gunAt.Y - 300);
         Vector3 radar = new Vector3(gunAt.X, GroundY(Map, hm, gunAt.X, radarZ) + 15, radarZ);
+        if (UiTest)
+        {
+            // the UI test area: the Gepards hold fire and the radar sees nothing (its mast put under the ground)
+            gepards.Clear();
+            radar = radar with { Y = -10000 };
+        }
         bool wasLost = ars.Hp <= 0;
         (Arsenal na, ImmutableArray<Missile> ms, ImmutableSortedDictionary<int, float> spin, ImmutableArray<Flak> flak, ImmutableArray<Vector3> fl) =
             AirWar(Map, c, SimTime, DeltaTime, cs, ars, Missiles, flares.ToImmutable(), AaSpin, gepards.ToImmutable(), FlakShown, radar, (long)(SimTime * 1000));

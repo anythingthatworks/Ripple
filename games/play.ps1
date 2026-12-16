@@ -3,9 +3,12 @@
 #   .\games\play.ps1 -Clients 2       server + 2 clients (two players on this PC)
 #   .\games\play.ps1 -Clients 0       server only (others join with: -Join <server ip>)
 #   .\games\play.ps1 -Join 192.168.1.20 -Clients 1    a client for someone else's server
+#   .\games\play.ps1 -UiTest           the UI test area: nobody shoots; you and six bots (no windows) stand 250 m before Red's first line,
+#                                     pinging, lasing, spotting, holding the map out, one of them downed and a medic getting him up
 param(
     [int]$Clients = 1,
     [string]$Join = "",
+    [switch]$UiTest,
     [string]$Godot = "$env:USERPROFILE\Downloads\Godot_v4.4.1-stable_mono_win64\Godot_v4.4.1-stable_mono_win64\Godot_v4.4.1-stable_mono_win64.exe"
 )
 $root = Split-Path -Parent $PSScriptRoot
@@ -26,7 +29,15 @@ Push-Location $client
 dotnet build -nologo -v q | Out-Null
 if (-not (Test-Path ".godot\global_script_class_cache.cfg")) { & $Godot --headless --path . --import | Out-Null }
 Pop-Location
+$ui = if ($UiTest) { " --ui-test 1" } else { "" }
 for ($i = 1; $i -le $Clients; $i++) {
     # each client runs its own logic editor: http://localhost:5051 for the first, 5052 for the second, ...
-    Start-Process -FilePath $Godot -ArgumentList "--path `"$client`" -- --host $host_ --port 7777 --name player$i --editor-port $(5050 + $i)"
+    Start-Process -FilePath $Godot -ArgumentList "--path `"$client`" -- --host $host_ --port 7777 --name player$i --editor-port $(5050 + $i)$ui"
+}
+if ($UiTest) {
+    # the bots of the UI test area, without windows (logic editors on 5071 and up)
+    $bots = @(@("Lead", "ui", "leader"), @("Doc", "ui", "medic"), @("Gunner", "ui", "mg"), @("Tank", "ui", "at"), @("Scout", "ui", "rifle"), @("Hurt", "hurt", "rifle"))
+    for ($b = 0; $b -lt $bots.Count; $b++) {
+        Start-Process -FilePath $Godot -WindowStyle Hidden -ArgumentList "--headless --path `"$client`" -- --host $host_ --port 7777 --name $($bots[$b][0]) --bot $($bots[$b][1]) --kit $($bots[$b][2]) --editor-port $(5071 + $b) --ui-test 1"
+    }
 }

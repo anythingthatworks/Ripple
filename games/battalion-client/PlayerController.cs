@@ -14,6 +14,12 @@ public partial class PlayerController : CharacterBody3D
     public bool Pinned;
     private PlayerCmd _cmd = new(System.Numerics.Vector3.Zero, false, 0, 0, false, 1, 0, false, System.Numerics.Vector3.Zero);
     private Node3D _gun, _finder, _tube;
+    private MeshInstance3D _gunMag;
+    // the chest rig, seen looking down: a plate carrier with a row of pouches, a magazine standing in each that has one
+    private Node3D _rig;
+    private readonly System.Collections.Generic.List<MeshInstance3D> _rigMags = new();
+    private int _rigFor = -1;
+    private StandardMaterial3D _olive, _metal;
     private const float JumpSpeed = 4.8f, Gravity = 9.8f;
 
     public override void _Ready()
@@ -26,7 +32,8 @@ public partial class PlayerController : CharacterBody3D
         Node3D gun = new Node3D { Position = new Vector3(0.17f, -0.17f, -0.5f), Rotation = new Vector3(0.02f, 0.05f, 0), Scale = new Vector3(0.75f, 0.75f, 0.75f) };
         gun.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.045f, 0.075f, 0.36f) }, MaterialOverride = metal });
         gun.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.018f, 0.018f, 0.3f) }, Position = new Vector3(0, 0.01f, -0.32f), MaterialOverride = metal });
-        gun.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.03f, 0.11f, 0.05f) }, Position = new Vector3(0, -0.08f, -0.06f), Rotation = new Vector3(0.25f, 0, 0), MaterialOverride = metal });
+        _gunMag = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.03f, 0.11f, 0.05f) }, Position = new Vector3(0, -0.08f, -0.06f), Rotation = new Vector3(0.25f, 0, 0), MaterialOverride = metal };
+        gun.AddChild(_gunMag);
         Camera.AddChild(gun);
         _gun = gun;
         // the laser rangefinder (key 2): a pair of boxy lenses held up in both hands
@@ -45,6 +52,11 @@ public partial class PlayerController : CharacterBody3D
         tube.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.03f, 0.12f, 0.05f) }, Position = new Vector3(0, -0.09f, 0.05f), MaterialOverride = metal });
         Camera.AddChild(tube);
         _tube = tube;
+        _olive = olive;
+        _metal = metal;
+        _rig = new Node3D { Position = new Vector3(0, 1.26f, -0.19f), Visible = false };
+        AddChild(_rig);
+        _rig.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.36f, 0.17f, 0.04f) }, Position = new Vector3(0, -0.03f, 0.025f), MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.2f, 0.22f, 0.15f), Roughness = 0.9f } });
         FloorMaxAngle = Mathf.DegToRad(50);
     }
 
@@ -58,6 +70,41 @@ public partial class PlayerController : CharacterBody3D
         Camera.Position = new Vector3(0, Mathf.Lerp(Camera.Position.Y, cmd.Eye, 0.12f), 0); // lower lying downed
         Rotation = new Vector3(0, cmd.Yaw, 0);
         Camera.Rotation = new Vector3(cmd.Pitch, 0, 0);
+    }
+
+    /// <summary>The chest rig (on foot): a pouch for each magazine the kit carries, a magazine standing in each that still has one, and a swap
+    /// under way (the rifle dips and cants, its magazine out for the middle of it).</summary>
+    public void ShowRig(RigView rig, bool onFoot)
+    {
+        if (rig.Pouches != _rigFor)
+        {
+            _rigFor = rig.Pouches;
+            foreach (MeshInstance3D m in _rigMags) m.GetParent().QueueFree();
+            _rigMags.Clear();
+            int n = Mathf.Max(1, rig.Pouches);
+            float pw = 0.3f / n, belt = rig.Cap > 30 ? 1 : 0;
+            for (int i = 0; i < n; i++)
+            {
+                Node3D pouch = new Node3D { Position = new Vector3(-0.15f + pw * (i + 0.5f), -0.03f, -0.03f) };
+                pouch.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(pw * 0.88f, 0.12f, 0.055f) }, MaterialOverride = _olive });
+                MeshInstance3D mag = new MeshInstance3D
+                {
+                    Mesh = new BoxMesh { Size = new Vector3(pw * (belt > 0 ? 0.8f : 0.62f), 0.1f, belt > 0 ? 0.045f : 0.028f) },
+                    Position = new Vector3(0, 0.035f, 0), Rotation = new Vector3(-0.12f, 0, 0), MaterialOverride = belt > 0 ? _olive : _metal,
+                };
+                pouch.AddChild(mag);
+                _rig.AddChild(pouch);
+                _rigMags.Add(mag);
+            }
+        }
+        _rig.Visible = onFoot;
+        _rig.Position = new Vector3(0, Camera.Position.Y - 0.52f, -0.17f); // the pouches at the belly, the plate up the chest
+        for (int i = 0; i < _rigMags.Count; i++) _rigMags[i].Visible = i < rig.Mags.Length;
+        float s = rig.Reload < 0 ? 0 : Mathf.Sin(Mathf.Clamp(rig.Reload, 0, 1) * Mathf.Pi);
+        s = Mathf.Min(1, s * 1.6f);
+        _gun.Position = new Vector3(0.17f - 0.05f * s, -0.17f - 0.09f * s, -0.5f + 0.08f * s);
+        _gun.Rotation = new Vector3(0.02f + 0.3f * s, 0.05f, 0.55f * s);
+        _gunMag.Visible = rig.Reload < 0.3f || rig.Reload > 0.7f;
     }
 
     /// <summary>Shows the rifle and rangefinder in this camera's view (the body's own, or the dropship's view of a body aboard).</summary>

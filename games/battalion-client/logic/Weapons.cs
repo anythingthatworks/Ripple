@@ -77,14 +77,51 @@ void Weapons(Written<float> Time)
     bool door = Seat == 4 || Seat == 5; // the dropship's door guns: heavy rifle rounds, fast
     ImmutableArray<Round>.Builder flying = MyRounds.ToBuilder();
     bool hands = Walking && !HoloOut && (Tool == 1 || Downed);
+    // the magazines: filled for the kit at each life; R tapped feels the one in the gun, held swaps it for the fullest in the rig
+    int cap = MagCap(kit);
+    if (Down || !Server.Me.Exists) { if (MagKit != "") MagKit = ""; }
+    else if (MagKit != kit)
+    {
+        MagKit = kit;
+        MagIn = cap;
+        Mags = [.. Enumerable.Repeat(cap, MagCount(kit))];
+        ReloadStart = -1;
+    }
+    if (c.Reload && ReloadPressAt < 0 && !ReloadWas) ReloadPressAt = t;
+    if (!c.Reload && ReloadPressAt >= 0)
+    {
+        if (hands && ReloadStart < 0) ShotNote = new Note($"the magazine feels {MagFeel(MagIn, cap)}   {Mags.Length} in the rig", t);
+        ReloadPressAt = -1;
+    }
+    ReloadWas = c.Reload;
+    if (c.Reload && ReloadPressAt >= 0 && t - ReloadPressAt > 0.3f && hands && ReloadStart < 0)
+    {
+        ReloadPressAt = -1;
+        if (Mags.Length == 0) ShotNote = new Note("no magazines left: more at the gunship or the start", t);
+        else ReloadStart = t;
+    }
+    if (ReloadStart >= 0 && !hands) ReloadStart = -1; // put away: the swap stops
+    if (ReloadStart >= 0 && t - ReloadStart >= ReloadTime(kit))
+    {
+        // the fullest from the rig goes in; the one taken out goes back in its pouch, unless it is empty
+        int best = 0;
+        for (int i = 1; i < Mags.Length; i++) if (Mags[i] > Mags[best]) best = i;
+        int fresh = Mags[best];
+        Mags = MagIn > 0 ? Mags.SetItem(best, MagIn) : Mags.RemoveAt(best);
+        MagIn = fresh;
+        ReloadStart = -1;
+    }
+    bool reloading = ReloadStart >= 0;
     bool launcher = Walking && !Downed && Tool == 3 && kit == "at";
-    if (c.Fire && !Overview && !Down && (Seat == 2 || door || hands) && t >= NextFireAt)
+    if (click && hands && Seat != 2 && !door && MagIn == 0 && !reloading && !Overview && !Down) ShotNote = new Note("click", t); // dry
+    if (c.Fire && !Overview && !Down && (Seat == 2 || door || (hands && MagIn > 0 && !reloading)) && t >= NextFireAt)
     {
         // the rifle, or the machine gunner's machine gun: faster, and it scatters
         bool cannon = Seat == 2;
         bool mg = hands && kit == "mg";
         NextFireAt = t + (cannon ? 0.35f : door ? 0.08f : mg ? 0.075f : 0.13f);
         ShotsFired++;
+        if (!cannon && !door) MagIn--;
         // the rifle fires from its muzzle, at what the crosshair is on (its tracer shows)
         Vector3 from = cannon ? Body.Muzzle : door ? Body.GunMuzzle : HandAt(Body.Eye, AimDir, 0.17f, 0.16f, 0.85f);
         Vector3 dir = cannon ? Body.MuzzleDir : door ? Body.GunDir : Vector3.Normalize(Body.Eye + AimDir * AimDist - from);
@@ -115,6 +152,13 @@ void Weapons(Written<float> Time)
         bool atCraft = k.Exists && !k.Lost && Vector3.Distance(Body.Player, Body.Craft) < 15;
         bool atStart = Vector2.Distance(new Vector2(Body.Player.X, Body.Player.Z), new Vector2(Server.StartX, Server.StartZ)) < 60;
         if (atCraft || atStart) AtRockets = 4;
+    }
+    if (Seat == 0 && (MagIn < cap || Mags.Length < MagCount(kit) || Mags.Any(m => m < cap)) && MagKit != "")
+    {
+        // full magazines at the gunship or the start
+        bool atCraft = k.Exists && !k.Lost && Vector3.Distance(Body.Player, Body.Craft) < 15;
+        bool atStart = Vector2.Distance(new Vector2(Body.Player.X, Body.Player.Z), new Vector2(Server.StartX, Server.StartZ)) < 60;
+        if (atCraft || atStart) { MagIn = cap; Mags = [.. Enumerable.Repeat(cap, MagCount(kit))]; }
     }
     if (guns && c.Fire && t >= NextFireAt && k.Chin - ChinSince > 0)
     {

@@ -596,6 +596,7 @@ public partial class Main : Node3D
         _player.ViewmodelTo(inCraft ? _craft.AboardCam : _player.Camera);
         _craft.Rider = inCraft ? _player.Camera : null;
         _player.Command(pc);
+        _player.ShowRig(Out<RigView>("Rig"), !inCraft && pc.OnFoot);
         _craft.Command(kc);
         _camera = Out<CameraCmd>("Camera");
         _holo.Show(Out<HoloCmd>("Holo"), (float)GetProcessDeltaTime());

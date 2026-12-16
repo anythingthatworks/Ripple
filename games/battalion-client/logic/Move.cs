@@ -110,7 +110,19 @@ void Move(Written<float> DeltaTime)
         ctr = cur + (ctr - cur) * (zoom / nz);
         zoom = nz;
     }
-    if (c.Look != Vector2.Zero) cur += new Vector2(c.Look.X * 0.0009f, c.Look.Y * 0.0009f * w / d) / zoom;
+    if (c.Zoom && c.Look != Vector2.Zero)
+    {
+        // the right button held orbits the map: across turns it, up and down tilts it
+        HoloYaw = WrapAngle(HoloYaw + c.Look.X * 0.006f);
+        HoloTilt = Math.Clamp(HoloTilt + c.Look.Y * 0.004f, 0.2f, 1.4f);
+    }
+    else if (c.Look != Vector2.Zero)
+    {
+        // the cursor moves the way the mouse does on the screen, however the map is turned
+        float cy = MathF.Cos(HoloYaw), sy = MathF.Sin(HoloYaw);
+        Vector2 md = new Vector2(c.Look.X * cy - c.Look.Y * sy, c.Look.X * sy + c.Look.Y * cy);
+        cur += new Vector2(md.X * 0.0009f, md.Y * 0.0009f * w / d) / zoom;
+    }
     cur = Vector2.Clamp(cur, Vector2.Zero, Vector2.One);
     float half = 0.5f / zoom, edge = half * 0.94f;
     ctr = new Vector2(Math.Clamp(Math.Clamp(ctr.X, cur.X - edge, cur.X + edge), half, 1 - half), Math.Clamp(Math.Clamp(ctr.Y, cur.Y - edge, cur.Y + edge), half, 1 - half));
@@ -120,9 +132,11 @@ void Move(Written<float> DeltaTime)
     if (zoom != HoloZoom) HoloZoom = zoom;
     Vector3 at = new(cur.X * w, -9999, cur.Y * d);
     ImmutableArray<ClientAction>.Builder acts = ImmutableArray.CreateBuilder<ClientAction>();
-    if (now.X > 0 && was.X == 0) acts.Add(new ClientAction("ping", -1, at, Vector3.Zero, 0));
+    // the left button: a click pings where the cursor is, held it draws
+    if (now.X > 0 && was.X == 0) HoloPressAt = t;
+    if (now.X == 0 && was.X > 0 && t - HoloPressAt <= HoloTap) acts.Add(new ClientAction("ping", -1, at, Vector3.Zero, 0));
     if (now.Y > 0 && was.Y == 0) acts.Add(new ClientAction("clear", 0, Vector3.Zero, Vector3.Zero, 0));
-    if (c.Zoom)
+    if (now.X > 0 && t - HoloPressAt > HoloTap)
     {
         if (StrokeN == 0 || Vector2.Distance(new Vector2(at.X, at.Z), new Vector2(StrokeLast.X, StrokeLast.Z)) > 12)
         {

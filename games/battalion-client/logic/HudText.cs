@@ -22,8 +22,8 @@ string HudText
         string ifv = !v.Exists ? "" : v.Down ? "   IFV DESTROYED (back soon)" : $"   IFV {MathF.Max(0, v.Health):0}%";
         bool hands = Walking;
         string kit = s.Me.Kit;
-        string tools = Downed ? "   DOWNED: rifle only" : HoloOut ? "   [4 MAP] mouse moves the cursor, click pings, hold right draws, X wipes"
-            : "   " + ToolTag(Tool, 1, kit == "mg" ? "MG" : "RIFLE") + "  " + ToolTag(Tool, 2, "DESIGNATOR") + (kit == "at" ? "  " + ToolTag(Tool, 3, "LAUNCHER " + AtRockets) : "") +
+        string tools = Downed ? "   DOWNED: rifle only   R reload" : HoloOut ? "   [4 MAP] click pings, hold left draws, right-drag orbits, wheel zooms, X wipes"
+            : "   " + ToolTag(Tool, 1, kit == "mg" ? "MG" : "RIFLE") + (Tool == 1 ? " (R reload)" : "") + "  " + ToolTag(Tool, 2, "DESIGNATOR") + (kit == "at" ? "  " + ToolTag(Tool, 3, "LAUNCHER " + AtRockets) : "") +
               "  " + ToolTag(Tool, 4, "MAP") + (Tool == 2 ? "   click ping, hold right lase" : "");
         Mate hurt = NearDowned;
         string care = hurt is null ? Dragging is not null ? $"   dragging {Dragging.Name}: G lets go" : ""

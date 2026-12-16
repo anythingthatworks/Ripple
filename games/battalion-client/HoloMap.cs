@@ -8,12 +8,12 @@ namespace Battalion;
 /// The hologram map (key 4): a small emitter in the soldier's hand projects the battlefield as glowing blue relief, tilted toward him like a
 /// table, north away from him. The relief shows the lie of the land: contour lines every 10 m (brighter every 50 m), forests in green, water
 /// in deep blue, roads in amber, and a 250 m grid. The wheel zooms (up to eight times, about the cursor) and pushing the cursor off the edge
-/// pans. On it: him, his squad (the leader in amber, the downed in red), the IFV and the gunship, the enemies spotted, the great gun, pings
-/// and lases, and the lines everyone drew; the program moves its cursor (a click pings there, the right button draws).
+/// pans; the right button held orbits it (across turns it, up and down tilts it). On it: him, his squad (the leader in amber, the downed in red), the IFV and the gunship, the enemies spotted, the great gun, pings
+/// and lases, and the lines everyone drew; the program moves its cursor (a click pings there, the left button held draws).
 /// </summary>
 public partial class HoloMap : Node3D
 {
-    private const float Long = 0.44f, Lift = 3.5f; // the map's longer side (m); heights exaggerated this much (less when zoomed in)
+    private const float Long = 0.62f, Lift = 3.5f; // the map's longer side (m); heights exaggerated this much (less when zoomed in)
     private const int Grid = 110;
     private const float PingLife = 10;
 
@@ -21,7 +21,7 @@ public partial class HoloMap : Node3D
     private Terrain _terrain;
     private UnitsView _units;
     private MeshInstance3D _relief, _lines, _cone;
-    private Node3D _table;
+    private Node3D _table, _spin;
     private readonly List<Label3D> _labels = new();
     private int _used, _builtFor = -1, _linesFor = -1;
     private float _w = 1, _d = 1, _sw, _sd, _minH, _scale, _lift;
@@ -84,11 +84,13 @@ void fragment() {
             Position = new Vector3(0, 0.022f, 0),
             MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(0.5f, 0.9f, 1f), EmissionEnabled = true, Emission = new Color(0.4f, 0.85f, 1f), EmissionEnergyMultiplier = 3 },
         });
-        _table = new Node3D { Position = new Vector3(0, -0.15f, -0.72f), Rotation = new Vector3(0.8f, 0, 0) };
+        _table = new Node3D { Position = new Vector3(0, -0.14f, -0.62f), Rotation = new Vector3(0.75f, 0, 0) };
         AddChild(_table);
+        _spin = new Node3D(); // turned about the table's upright when orbited
+        _table.AddChild(_spin);
         _cone = new MeshInstance3D
         {
-            Mesh = new CylinderMesh { TopRadius = 0.2f, BottomRadius = 0.008f, Height = 0.2f, RadialSegments = 24, Rings = 1, CapTop = false, CapBottom = false },
+            Mesh = new CylinderMesh { TopRadius = 0.3f, BottomRadius = 0.008f, Height = 0.24f, RadialSegments = 24, Rings = 1, CapTop = false, CapBottom = false },
             Position = new Vector3(0, -0.3f, -0.66f),
             MaterialOverride = new StandardMaterial3D
             {
@@ -99,14 +101,14 @@ void fragment() {
         AddChild(_cone);
         _mat = new ShaderMaterial { Shader = new Shader { Code = Shader } };
         _relief = new MeshInstance3D { MaterialOverride = _mat };
-        _table.AddChild(_relief);
+        _spin.AddChild(_relief);
         _lineMat = new StandardMaterial3D
         {
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, NoDepthTest = true,
             Transparency = BaseMaterial3D.TransparencyEnum.Alpha, BlendMode = BaseMaterial3D.BlendModeEnum.Add,
         };
         _lines = new MeshInstance3D { MaterialOverride = _lineMat };
-        _table.AddChild(_lines);
+        _spin.AddChild(_lines);
         _cursor = NewLabel();
     }
 
@@ -114,10 +116,10 @@ void fragment() {
     {
         Label3D l = new Label3D
         {
-            Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true, PixelSize = 0.0005f, FontSize = 30, OutlineSize = 8,
+            Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true, PixelSize = 0.0006f, FontSize = 30, OutlineSize = 8,
             OutlineModulate = new Color(0, 0.05f, 0.1f, 0.7f), Shaded = false, DoubleSided = true, RenderPriority = 10, OutlineRenderPriority = 9,
         };
-        _table.AddChild(l);
+        _spin.AddChild(l);
         return l;
     }
 
@@ -213,6 +215,8 @@ void fragment() {
             else if (was.Seq != p.PingSeq) _pings[p.Id] = (p.PingSeq, 0);
         }
         if (!cmd.Out || _builtFor < 0) return;
+        _table.Rotation = new Vector3(cmd.Tilt, 0, 0);
+        _spin.Rotation = new Vector3(0, cmd.Yaw, 0);
         if (zoom != _builtZoom || center.DistanceTo(_builtCenter) > 0.002f / zoom) Build(center, zoom);
         if (_linesFor != _net.MarksVersion) { _linesFor = _net.MarksVersion; Lines(); }
         _used = 0;

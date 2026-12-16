@@ -30,7 +30,7 @@ void BotPlay(Written<long> FrameCount)
         ImmutableArray<int> seen = BotSight.Visible;
         bool vehOk = v.Exists && !v.Down;
         if (Args.Bot == "map") // the hologram map out: the cursor wanders, it pings now and then and draws
-            c = c with { Tool = 4, Look = new Vector2(MathF.Sin(t * 0.7f) * 6, MathF.Cos(t * 0.5f) * 5), Fire = t % 5 < 0.1f, Zoom = t % 7 > 3, Wheel = t % 12 < 1 ? 0.05f : t % 12 is > 6 and < 7 ? -0.05f : 0 };
+            c = c with { Tool = 4, Look = new Vector2(MathF.Sin(t * 0.7f) * 6, MathF.Cos(t * 0.5f) * 5), Fire = t % 5 < 0.1f || t % 9 is > 4 and < 6, Zoom = t % 7 > 5.5f, Wheel = t % 12 < 1 ? 0.05f : t % 12 is > 6 and < 7 ? -0.05f : 0 };
         else if (Args.Bot is "ui" or "hurt" && Seat == 0 && !(Server.Me.Kit == "medic" && Server.Mates.Any(x => x.Client != Server.MyId && x.Bleed >= 0 && !x.Down)))
         {
             EnemyBody target = Server.Enemies.OrderBy(e => Vector3.DistanceSquared(e.Position, Body.Player)).Skip(Server.MyId % 3).FirstOrDefault();
@@ -41,9 +41,10 @@ void BotPlay(Written<long> FrameCount)
             {
                 Tool = map ? 4 : 2, Aim = !map, AimYawTo = YawTo(Body.Player, look), AimPitchTo = PitchTo(Body.Eye, look),
                 Move = phase is > 3 and < 5 ? new Vector2(MathF.Sin(t * 0.9f + Server.MyId), 0) : Vector2.Zero,
-                Fire = map ? phase % 2 < 0.05f : phase % 4 < 0.1f, Zoom = map ? phase is > 16 and < 17.5f : phase is > 8 and < 11,
+                Fire = map ? phase % 2 < 0.05f || phase is > 18 and < 19.2f : phase % 4 < 0.1f, Zoom = map ? phase is > 16 and < 17f : phase is > 8 and < 11,
                 Look = map ? new Vector2(MathF.Sin(t * 0.7f) * 4, MathF.Cos(t * 0.5f) * 3) : Vector2.Zero, Wheel = map && phase < 15.4f ? 0.1f : map && phase > 19.6f ? -0.1f : 0,
             };
+            if (phase is > 11 and < 15) c = c with { Tool = 1, AimPitchTo = phase < 11.8f ? -0.3f : -1.05f, Fire = phase < 11.8f, Zoom = false, Reload = phase is > 12 and < 12.6f }; // a burst, then it looks down at its rig and swaps the magazine
         }
         else if (Args.Bot == "drag" && Seat == 0) // goes to a downed mate, takes hold of him (G) and drags him back to the start
         {
@@ -139,6 +140,8 @@ void BotPlay(Written<long> FrameCount)
         }
     }
     if (Downed) c = c with { Move = Vector2.Zero, Sprint = false }; // downed, it lies still and fights
+    // out of rounds: hold R until a fresh magazine is in
+    if (Seat == 0 && ((MagIn == 0 && Mags.Length > 0 && (Tool == 1 || Downed)) || ReloadStart >= 0)) c = c with { Reload = true, Fire = false };
     Bot = m;
     BotControls = c;
     if (looks.Length > 0 || BotQueries.Length > 0) BotQueries = looks;

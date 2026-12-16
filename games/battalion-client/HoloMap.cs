@@ -32,7 +32,9 @@ public partial class HoloMap : Node3D
     private Vector2 _builtCenter = new(-1, -1);
     private float _builtZoom = -1;
     private readonly Dictionary<int, (int Seq, float Age)> _pings = new();
-    private Label3D _cursor;
+    private Label3D _cursor, _cursorInfo;
+    private MeshInstance3D _tail;
+    private float _k = 1;
     private ShaderMaterial _mat;
     private StandardMaterial3D _lineMat;
 
@@ -106,10 +108,12 @@ void fragment() {
         _lineMat = new StandardMaterial3D
         {
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, NoDepthTest = true,
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha, BlendMode = BaseMaterial3D.BlendModeEnum.Add,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha, CullMode = BaseMaterial3D.CullModeEnum.Disabled, RenderPriority = 5,
         };
         _lines = new MeshInstance3D { MaterialOverride = _lineMat };
         _spin.AddChild(_lines);
+        _tail = new MeshInstance3D { MaterialOverride = _lineMat };
+        _spin.AddChild(_tail);
         StandardMaterial3D Glow(Color c) => new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = c, CullMode = BaseMaterial3D.CullModeEnum.Disabled };
         _treeMesh = new MeshInstance3D { MaterialOverride = Glow(new Color(0.2f, 0.8f, 0.4f)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         _spin.AddChild(_treeMesh);
@@ -125,6 +129,8 @@ void fragment() {
         _gunModel.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.14f, 0.14f, 2.6f), Material = orange }, Position = new Vector3(0, 1.1f, -1.0f), Rotation = new Vector3(0.6f, 0, 0) });
         _spin.AddChild(_gunModel);
         _cursor = NewLabel();
+        _cursorInfo = NewLabel();
+        _cursorInfo.VerticalAlignment = VerticalAlignment.Top;
     }
 
     private Label3D NewLabel()
@@ -220,6 +226,7 @@ void fragment() {
     private void Features(float zoom)
     {
         float k = 1 / Mathf.Pow(zoom, 0.35f); // marks grow less than the land when zoomed in
+        _k = k;
         List<Vector2> trees = new();
         foreach (Vector2 p in _terrain.Trees()) if (Shown(p.X, p.Y)) trees.Add(p);
         int stride = Mathf.Max(1, trees.Count / 2500);
@@ -342,16 +349,30 @@ void fragment() {
         Vector3 me = _units.LocalPlayer ?? Vector3.Zero;
         float cx = cmd.Cursor.X * _w, cz = cmd.Cursor.Y * _d;
         _cursor.Visible = Shown(cx, cz);
-        _cursor.Text = $"+\n{new Vector2(cx - me.X, cz - me.Z).Length():0} m" + (zoom > 1.05f ? $"   x{zoom:0.#}" : "");
+        // the + alone, centred on the point (the distance under it), so what is drawn starts exactly there
+        _cursor.Text = "+";
         _cursor.Modulate = cmd.Drawing ? yellow : Colors.White;
-        _cursor.Position = Local(cx, cz) + new Vector3(0, 0.01f, 0);
+        _cursor.Position = Local(cx, cz) + new Vector3(0, 0.004f, 0);
+        _cursorInfo.Visible = _cursor.Visible;
+        _cursorInfo.Text = $"\n{new Vector2(cx - me.X, cz - me.Z).Length():0} m" + (zoom > 1.05f ? $"   x{zoom:0.#}" : "");
+        _cursorInfo.Modulate = _cursor.Modulate;
+        _cursorInfo.Position = _cursor.Position;
+        // while he draws: his line from its last point the server has to the cursor, at once
+        Vector3 tailFrom = Vector3.Zero;
+        bool tail = false;
+        if (cmd.Drawing)
+            foreach ((int client, int _, List<Vector3> pts) in _net.Strokes)
+                if (client == _net.MyId && pts.Count > 0) { tailFrom = pts[^1]; tail = true; }
+        if (tail && Shown(tailFrom.X, tailFrom.Z) && _cursor.Visible) { SurfaceTool ts = new SurfaceTool(); ts.Begin(Mesh.PrimitiveType.Triangles); Ribbon(ts, [tailFrom, new Vector3(cx, 0, cz)], new Color(1f, 0.95f, 0.5f)); _tail.Mesh = ts.Commit(); }
+        else _tail.Mesh = null;
         for (int i = _used; i < _labels.Count; i++) _labels[i].Visible = false;
     }
 
     /// <summary>The lines everyone drew, as glowing strips just over the relief (cut where they leave the part shown).</summary>
     private void Lines()
     {
-        ImmediateMesh m = new ImmediateMesh();
+        SurfaceTool m = new SurfaceTool();
+        m.Begin(Mesh.PrimitiveType.Triangles);
         bool any = false;
         foreach ((int client, int _, List<Vector3> pts) in _net.Strokes)
         {
@@ -360,22 +381,35 @@ void fragment() {
             List<Vector3> run = new();
             void Flush()
             {
-                if (run.Count >= 2)
-                {
-                    m.SurfaceBegin(Mesh.PrimitiveType.LineStrip);
-                    foreach (Vector3 q in run) { m.SurfaceSetColor(c); m.SurfaceAddVertex(q); }
-                    m.SurfaceEnd();
-                    any = true;
-                }
+                if (run.Count >= 2) { Ribbon(m, run, c); any = true; }
                 run.Clear();
             }
             foreach (Vector3 p in pts)
             {
-                if (Shown(p.X, p.Z)) run.Add(Local(p.X, p.Z) + new Vector3(0, 0.004f, 0));
+                if (Shown(p.X, p.Z)) run.Add(p);
                 else Flush();
             }
             Flush();
         }
-        _lines.Mesh = any ? m : null;
+        _lines.Mesh = any ? m.Commit() : null;
+    }
+
+    /// <summary>A drawn line (world points) as a flat strip over the relief: a dark edge under a bright core, to be seen on any colour.</summary>
+    private void Ribbon(SurfaceTool st, List<Vector3> world, Color c)
+    {
+        List<Vector3> q = new();
+        foreach (Vector3 p in world) q.Add(Local(p.X, p.Z) + new Vector3(0, 0.005f, 0));
+        foreach ((float w, Color col) in new[] { (0.009f * _k, new Color(0.05f, 0.03f, 0f, 0.8f)), (0.005f * _k, c) })
+            for (int i = 0; i + 1 < q.Count; i++)
+            {
+                Vector3 a = q[i], b = q[i + 1];
+                Vector3 along = new Vector3(b.X - a.X, 0, b.Z - a.Z);
+                if (along.LengthSquared() < 1e-10f) continue;
+                along = along.Normalized();
+                Vector3 side = new Vector3(-along.Z, 0, along.X) * (w / 2), up = new Vector3(0, w > 0.007f * _k ? 0 : 0.0005f, 0);
+                a -= along * (w / 2); b += along * (w / 2); // overlapping ends join the bends
+                st.SetColor(col); st.AddVertex(a - side + up); st.SetColor(col); st.AddVertex(b - side + up); st.SetColor(col); st.AddVertex(b + side + up);
+                st.SetColor(col); st.AddVertex(a - side + up); st.SetColor(col); st.AddVertex(b + side + up); st.SetColor(col); st.AddVertex(a + side + up);
+            }
     }
 }

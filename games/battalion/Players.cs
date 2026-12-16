@@ -205,7 +205,7 @@ void Players(ImmutableArray<NetClient> Clients)
                         if (strokes.Count >= 80) strokes.RemoveAt(0);
                         strokes.Add(new Stroke(ci.Id, (int)a.Target, [a.Point], SimTime));
                     }
-                    else if (strokes[idx].Pts.Length < 64) strokes[idx] = strokes[idx] with { Pts = strokes[idx].Pts.Add(a.Point), T = SimTime };
+                    else if (strokes[idx].Pts.Length < 240) strokes[idx] = strokes[idx] with { Pts = strokes[idx].Pts.Add(a.Point), T = SimTime };
                     break;
                 }
                 case "clear":
@@ -267,29 +267,41 @@ void Players(ImmutableArray<NetClient> Clients)
         Vector2 pad = CraftHome(Map, hm);
         Vector2 startAt = HexCenter(Map, hm, start);
         Vector2 respawnAt = pad + new Vector2(-100, 0);
-        int kt = DrillSpot(Map, hm, start, [pad, respawnAt]);
-        Vector2 k = kt >= 0 ? HexCenter(Map, hm, kt) : startAt + new Vector2(110, 0);
-        int ut = DrillSpot(Map, hm, start, [pad, respawnAt, k]);
+        int kt = DrillSpot(Map, hm, start, [pad, respawnAt], 45, 110, 45);
+        if (kt < 0) kt = DrillSpot(Map, hm, start, [pad, respawnAt], 45, 190, 45);
+        Vector2 k = kt >= 0 ? HexCenter(Map, hm, kt) : startAt + new Vector2(80, 0);
+        int ut = DrillSpot(Map, hm, start, [pad, respawnAt, k], 60, 170, 70);
         Vector2 u = ut >= 0 ? HexCenter(Map, hm, ut) : startAt + new Vector2(60, -120);
         Drills = new DrillLayout(Map.Seed, k.X, k.Y, u.X, u.Y, pad.X, pad.Y, KillhouseWalls(k.X, k.Y));
-        Vector2[] rooms = [new(-9, -5), new(9, -6), new(3, -2), new(-9, 5), new(8, 5)];
+        Vector2[] rooms = [new(-18, -10), new(-12, -4), new(0, -11), new(16, -12), new(20, -4), new(-18, 8), new(-5, 5), new(6, 11), new(18, 10)];
         foreach (Vector2 r in rooms)
         {
             Entity d = Spawn();
             Vector2 p = k + r;
-            Drill[d] = new DrillMan("kill", new Vector3(p.X, GroundY(Map, hm, p.X, p.Y), p.Y), MathF.Atan2(-r.X, r.Y), 100, -1, -1, 0);
+            Drill[d] = new DrillMan("kill", new Vector3(p.X, GroundY(Map, hm, p.X, p.Y), p.Y), MathF.Atan2(-r.X, r.Y), 100, -1, -1, 0, -1, Map.Seed);
         }
         for (int i = 0; i < 4; i++)
         {
             Entity d = Spawn();
             Vector2 p = u + new Vector2(-15 + i * 10, -70);
-            Drill[d] = new DrillMan("ui", new Vector3(p.X, GroundY(Map, hm, p.X, p.Y), p.Y), MathF.PI, 100, -1, -1, 0);
+            Drill[d] = new DrillMan("ui", new Vector3(p.X, GroundY(Map, hm, p.X, p.Y), p.Y), MathF.PI, 100, -1, -1, 0, -1, Map.Seed);
         }
         KillhouseEmpty = SimTime;
     }
     {
         DrillLayout dl = Drills;
-        bool Inside(Vector3 p, float margin) => MathF.Abs(p.X - dl.Kx) < 12 + margin && MathF.Abs(p.Z - dl.Kz) < 8 + margin;
+        bool Inside(Vector3 p, float margin) => MathF.Abs(p.X - dl.Kx) < 24 + margin && MathF.Abs(p.Z - dl.Kz) < 16 + margin;
+        // one man to a spot, of this battlefield's layout (a layout laid twice before the first was seen left doubles)
+        System.Collections.Generic.HashSet<(string, float, float)> kept = new System.Collections.Generic.HashSet<(string, float, float)>();
+        System.Collections.Generic.HashSet<int> gone = new System.Collections.Generic.HashSet<int>();
+        foreach ((Entity d, DrillMan dm) in Drill)
+            if (dm.Seed != dl.Seed || !kept.Add((dm.Site, dm.Home.X, dm.Home.Z)))
+            {
+                gone.Add(d.Id);
+                if (dm.Corpse >= 0) Destroy(new Entity(dm.Corpse));
+                if (Placed.Has(d)) Placed.Remove(d);
+                Destroy(d);
+            }
         // the players in the killhouse who can be shot at: on their feet, on foot
         System.Collections.Generic.List<(Entity E, Vector3 P)> inside = new System.Collections.Generic.List<(Entity E, Vector3 P)>();
         bool anyone = false;
@@ -305,6 +317,7 @@ void Players(ImmutableArray<NetClient> Clients)
         ImmutableArray<DrillShot>.Builder fired = DrillShots.Where(x => SimTime - x.T < 1.5f).ToImmutableArray().ToBuilder();
         foreach ((Entity d, DrillMan dm0) in Drill)
         {
+            if (gone.Contains(d.Id)) continue;
             DrillMan dm = dm0;
             if (dm.Site == "kill")
             {

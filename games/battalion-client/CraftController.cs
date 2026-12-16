@@ -106,11 +106,11 @@ public partial class CraftController : Node3D
         Box(this, new Vector3(0, 3.35f, -7.45f), new Vector3(3.2f, 0.25f, 0.5f), hull, new Vector3(-0.4f, 0, 0));
         Box(this, new Vector3(0, 4.05f, 1.5f), new Vector3(2.4f, 0.7f, 5.0f), hull);
         Box(this, new Vector3(0, 4.45f, 0.3f), new Vector3(1.0f, 0.35f, 1.6f), dark);
-        Box(this, new Vector3(0, 3.9f, -0.6f), new Vector3(12.4f, 0.22f, 2.2f), hull);
+        Box(this, new Vector3(0, 3.9f, -0.6f), new Vector3(10.8f, 0.22f, 2.2f), hull); // the wing, out to the ducts
         Box(this, new Vector3(0, 3.65f, 4.9f), new Vector3(4.6f, 0.5f, 0.6f), hull);
         for (int side = -1; side <= 1; side += 2)
         {
-            Node3D duct = new Node3D { Position = new Vector3(side * 6.6f, 3.9f, -0.6f) };
+            Node3D duct = new Node3D { Position = new Vector3(side * 9.4f, 3.9f, -0.6f), Scale = new Vector3(3, 1.4f, 3) }; // big fans, out past the wing tips
             AddChild(duct);
             duct.AddChild(new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = 1.2f, OuterRadius = 1.5f, Rings = 24, RingSegments = 8 }, Scale = new Vector3(1, 2.4f, 1), MaterialOverride = hull });
             duct.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.22f, BottomRadius = 0.28f, Height = 0.6f }, MaterialOverride = dark });

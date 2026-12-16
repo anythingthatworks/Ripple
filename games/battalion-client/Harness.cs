@@ -55,6 +55,7 @@ public partial class Main
             if (args[i] == "--watch-gun") _gunAt = F();
             if (args[i] == "--watch-flak") _watchFlak = v == "1";
             if (args[i] == "--watch-gepard") _gepardAt = F();
+            if (args[i] == "--watch-heron") _heronAt = F();
             if (args[i] == "--strategy") _strategyAtStart = v == "1";
             if (args[i] == "--ov-zoom") _ovStartZoom = F();
             if (args[i] == "--ov-hex") _ovStartHex = int.Parse(v);
@@ -79,6 +80,13 @@ public partial class Main
         if (_pickAt >= 0 && _clock > _pickAt && _spectator.Active) { _pickAt = -1; PickNearestRed(); }
         if (_watchFlak && _net.Flak.Count > 0 && _terrain?.Map != null) { _watchFlak = false; WatchFlak(); }
         if (_gepardAt >= 0 && _clock > _gepardAt && _terrain?.Map != null) WatchGepard();
+        if (_heronAt >= 0 && _clock > _heronAt && _units.Craft != null && _units.Craft.Visible)
+        {
+            _heronAt = -1;
+            Vector3 p = _units.Craft.GlobalPosition;
+            _spectator.Enter(new Transform3D(Basis.Identity, p + new Vector3(22, 9, 26)).LookingAt(p + new Vector3(0, 3, 0), Vector3.Up));
+            Log("watching the gunship");
+        }
         if (_net.Events.Length > 0 && _net.Events[0] != _lastEvent)
         {
             foreach (string e in _net.Events.TakeWhile(e => e != _lastEvent).Reverse()) Log("event: " + e);
@@ -275,7 +283,7 @@ public partial class Main
     }
 
     /// <summary>--watch-gepard s: after s seconds, the debug camera 14 m off the first Gepard (a Red tank), a little above, looking at it.</summary>
-    private float _gepardAt = -1;
+    private float _gepardAt = -1, _heronAt = -1; // --watch-heron s: the debug camera off the gunship's quarter
     private void WatchGepard()
     {
         BodyView g = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1 && b.Kind == "Tank" && _units.Locate(b.Id) != null).OrderBy(b => b.Id).FirstOrDefault();

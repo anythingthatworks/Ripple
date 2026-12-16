@@ -135,7 +135,7 @@ void Move(Written<float> DeltaTime)
     if (now.Y > 0 && was.Y == 0) acts.Add(new ClientAction("clear", 0, Vector3.Zero, Vector3.Zero, 0));
     if (now.X > 0 && t - HoloPressAt > HoloTap)
     {
-        if (StrokeN == 0 || Vector2.Distance(new Vector2(at.X, at.Z), new Vector2(StrokeLast.X, StrokeLast.Z)) > 12)
+        if (StrokeN == 0 || Vector2.Distance(new Vector2(at.X, at.Z), new Vector2(StrokeLast.X, StrokeLast.Z)) > MathF.Max(2, 8 / zoom)) // finer when zoomed in
         {
             acts.Add(new ClientAction("draw", StrokeId, at, Vector3.Zero, StrokeN));
             StrokeN++;

@@ -50,13 +50,17 @@ void BotPlay(Written<long> FrameCount)
         {
             // to the killhouse's south door, in, and on into the south-east room, firing at the men it sees
             Vector3 k = new Vector3(Server.KillX, 0, Server.KillZ);
-            bool outside = Body.Player.Z > k.Z + 8.5f;
-            Vector3 goal = outside && MathF.Abs(Body.Player.X - (k.X + 2)) > 0.8f ? k + new Vector3(2, 0, 13) : k + new Vector3(outside ? 2 : 5, 0, outside ? 6 : 4);
+            float dx = Body.Player.X - k.X, dz = Body.Player.Z - k.Z;
+            bool outside = MathF.Abs(dx) > 24.5f || MathF.Abs(dz) > 16.5f;
+            // round the house to the south (main) door, then in
+            Vector3 goal = !outside ? k + new Vector3(-3, 0, 8)
+                : dz < 16.5f && (MathF.Abs(dx) > 24 || dz < -16) ? k + new Vector3(dx < 3 ? -28 : 28, 0, 21) // beside or behind the house: to its corner first
+                : dz < 24 && MathF.Abs(dx - 3) < 2.5f ? k + new Vector3(3, 0, 10) : k + new Vector3(3, 0, 23);
             Vector3 flat = Body.Player with { Y = 0 };
             Vector3 craft = Body.Craft with { Y = 0 };
             if (Server.Craft.Exists && Vector3.Distance(flat, craft) < 16 && MathF.Abs(flat.Z - craft.Z) < 12) goal = craft + new Vector3(0, 0, 20); // round the parked gunship, not into it
-            (EnemyBody target, float _) = NearestEnemy(Server.Enemies, Body.Player, 30, seen, true, true);
-            if (target is not null && (outside || MathF.Abs(target.Position.X - k.X) > 13 || MathF.Abs(target.Position.Z - k.Z) > 9)) target = null; // only the killhouse's own men, once in
+            (EnemyBody target, float _) = NearestEnemy(Server.Enemies, Body.Player, 45, seen, true, true);
+            if (target is not null && (outside || MathF.Abs(target.Position.X - k.X) > 24 || MathF.Abs(target.Position.Z - k.Z) > 16)) target = null; // only the killhouse's own men, once in
             if (target is not null)
                 c = c with { Aim = true, AimYawTo = YawTo(Body.Eye, target.Position), AimPitchTo = PitchTo(Body.Eye, target.Position), Fire = true, Tool = 1 };
             else c = c with { Move = new Vector2(0, Vector3.Distance(flat, goal) > 0.8f ? 1 : 0), Aim = true, AimYawTo = YawTo(Body.Player, goal), AimPitchTo = 0, Tool = 1 };

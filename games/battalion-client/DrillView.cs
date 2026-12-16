@@ -73,15 +73,15 @@ public partial class DrillView : Node3D
             _built.AddChild(wall);
         }
         // the floor where its men fire: concrete laid over the ground, a yellow line around its edge
-        _built.AddChild(Drape(d.Kx, d.Kz, 13, 9, 1, concrete, 0.05f));
-        foreach ((float cx, float cz, float hx, float hz) in new[] { (d.Kx, d.Kz - 9, 13f, 0.25f), (d.Kx, d.Kz + 9, 13f, 0.25f), (d.Kx - 13, d.Kz, 0.25f, 9f), (d.Kx + 13, d.Kz, 0.25f, 9f) })
+        _built.AddChild(Drape(d.Kx, d.Kz, 25, 17, 1, concrete, 0.05f));
+        foreach ((float cx, float cz, float hx, float hz) in new[] { (d.Kx, d.Kz - 17, 25f, 0.25f), (d.Kx, d.Kz + 17, 25f, 0.25f), (d.Kx - 25, d.Kz, 0.25f, 17f), (d.Kx + 25, d.Kz, 0.25f, 17f) })
             _built.AddChild(Drape(cx, cz, hx, hz, 0.5f, stripe, 0.07f));
-        Sign("KILLHOUSE", new Vector3(d.Kx, _terrain.HeightAt(d.Kx, d.Kz + 9) + 4.5f, d.Kz + 9.2f));
+        Sign("KILLHOUSE", new Vector3(d.Kx + 3, _terrain.HeightAt(d.Kx + 3, d.Kz + 17) + 4.5f, d.Kz + 17.2f)); // over the main door
         Sign("UI TEST AREA", new Vector3(d.Ux, _terrain.HeightAt(d.Ux, d.Uz - 7) + 2.5f, d.Uz - 7)); // the far edge of the pad, ahead of whoever arrives on it
         _built.AddChild(Drape(d.Ux, d.Uz, 6, 6, 1, concrete, 0.05f));
         // the helipad: a square of concrete laid over the ground (no step to trip on), a yellow edge, a white H
-        _built.AddChild(Drape(d.PadX, d.PadZ, 10, 10, 1, concrete, 0.05f));
-        foreach ((float cx, float cz, float hx, float hz) in new[] { (d.PadX, d.PadZ - 9.6f, 10f, 0.35f), (d.PadX, d.PadZ + 9.6f, 10f, 0.35f), (d.PadX - 9.6f, d.PadZ, 0.35f, 10f), (d.PadX + 9.6f, d.PadZ, 0.35f, 10f) })
+        _built.AddChild(Drape(d.PadX, d.PadZ, 15, 15, 1, concrete, 0.05f));
+        foreach ((float cx, float cz, float hx, float hz) in new[] { (d.PadX, d.PadZ - 14.6f, 15f, 0.35f), (d.PadX, d.PadZ + 14.6f, 15f, 0.35f), (d.PadX - 14.6f, d.PadZ, 0.35f, 15f), (d.PadX + 14.6f, d.PadZ, 0.35f, 15f) })
             _built.AddChild(Drape(cx, cz, hx, hz, 0.5f, stripe, 0.07f));
         foreach ((float cx, float cz, float hx, float hz) in new[] { (d.PadX - 2.2f, d.PadZ, 0.5f, 3.5f), (d.PadX + 2.2f, d.PadZ, 0.5f, 3.5f), (d.PadX, d.PadZ, 1.7f, 0.5f) })
             _built.AddChild(Drape(cx, cz, hx, hz, 0.5f, white, 0.08f));

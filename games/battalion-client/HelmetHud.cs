@@ -15,6 +15,11 @@ public partial class HelmetHud : Control
     private UnitsView _units;
     /// <summary>Set by the host every frame: whether the soldier's own eyes are what is shown (not the overview or the debug camera).</summary>
     public bool Active;
+    /// <summary>Set by the host: in the pilot's or chin gunner's seat (1 pilot, 2 chin), the gunship's velocity, and the lased spot the pilot's guns are on (zero: none).</summary>
+    public int Gunship;
+    public Vector3 CraftVelocity, LockAt;
+
+    private static readonly Color Green = new(0.45f, 1f, 0.55f, 0.95f);
 
     private static readonly Color Cyan = new(0.45f, 0.86f, 1f, 0.9f), Amber = new(1f, 0.72f, 0.2f, 0.95f), Red = new(1f, 0.22f, 0.18f, 0.95f);
 
@@ -39,6 +44,7 @@ public partial class HelmetHud : Control
         float t = Time.GetTicksMsec() / 1000f;
         if (me != null && me.Bleed >= 0 && !me.Down) Vignette(size, 0.25f + 0.15f * Mathf.Sin(t * 3));
         Vector3 eye = cam.GlobalPosition;
+        if (Gunship > 0) GunshipMarks(cam, size, t);
         bool medic = me != null && me.Kit == "medic";
 
         // the enemies the squad spotted
@@ -107,6 +113,43 @@ public partial class HelmetHud : Control
     {
         DrawString(font, at + new Vector2(-150, 0), text, HorizontalAlignment.Center, 300, size, new Color(0, 0, 0, c.A * 0.6f));
         DrawString(font, at + new Vector2(-151, -1), text, HorizontalAlignment.Center, 300, size, c);
+    }
+
+    /// <summary>The gunship's marks: where it is going (a ring with wings, the velocity pipper: rounds and rockets carry that drift), every spot a mate is
+    /// lasing (a diamond), and the one the pilot's guns are on (a box closing on it, a line from the crosshair, the crosshair's ring red).</summary>
+    private void GunshipMarks(Camera3D cam, Vector2 size, float t)
+    {
+        Vector2 mid = size / 2;
+        if (Gunship == 1 && CraftVelocity.Length() > 3)
+        {
+            Vector3 ahead = cam.GlobalPosition + CraftVelocity.Normalized() * 400;
+            if (!cam.IsPositionBehind(ahead))
+            {
+                Vector2 v = cam.UnprojectPosition(ahead);
+                DrawArc(v, 9, 0, Mathf.Tau, 24, Green, 2, true);
+                DrawLine(v + new Vector2(-9, 0), v + new Vector2(-20, 0), Green, 2);
+                DrawLine(v + new Vector2(9, 0), v + new Vector2(20, 0), Green, 2);
+                DrawLine(v + new Vector2(0, -9), v + new Vector2(0, -16), Green, 2);
+            }
+        }
+        float now = Time.GetTicksMsec();
+        foreach (PlayerView p in _net.Players.Values)
+        {
+            if (p.LaserSeq <= 0 || now - p.LaserAt > 700 || cam.IsPositionBehind(p.LaserTo)) continue;
+            if (LockAt != Vector3.Zero && p.LaserTo.DistanceTo(LockAt) < 3) continue;
+            Vector2 s = cam.UnprojectPosition(p.LaserTo);
+            Vector2[] d = [s + new Vector2(0, -8), s + new Vector2(8, 0), s + new Vector2(0, 8), s + new Vector2(-8, 0), s + new Vector2(0, -8)];
+            DrawPolyline(d, Red, 2, true);
+        }
+        if (Gunship == 1 && LockAt != Vector3.Zero && !cam.IsPositionBehind(LockAt))
+        {
+            Vector2 s = cam.UnprojectPosition(LockAt);
+            float r = 16 + 5 * Mathf.Sin(t * 8); // the box breathes: locked
+            DrawRect(new Rect2(s - new Vector2(r, r), new Vector2(r, r) * 2), Red, false, 2.5f);
+            DrawCircle(s, 3, Red);
+            DrawLine(mid, s, new Color(Red.R, Red.G, Red.B, 0.5f), 1.5f, true);
+            DrawArc(mid, 22, 0, Mathf.Tau, 32, Red, 2.5f, true);
+        }
     }
 
     private void Brackets(Vector2 s, float r, Color c)

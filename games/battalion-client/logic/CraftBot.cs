@@ -48,6 +48,9 @@
         float lift = b.CraftAgl < want - 10 ? 1 : b.CraftAgl > want + 10 ? -0.6f : 0;
         c = c with { Move = new Vector2(0, b.CraftAgl < 25 ? 0 : 1), Lift = lift, Aim = true, AimYawTo = yaw };
         if (high) c = c with { Flare = s.Craft.Lock == 2, Fire = t % 6 < 1, Zoom = t % 15 < 0.5f };
+        // it looks down at a mate's lased spot ahead, if there is one (its guns snap to it), else a little down
+        Lase ahead = high ? s.Lases.Where(l => MathF.Abs(WrapAngle(YawTo(b.Craft, l.Point) - b.CraftYaw)) < 0.5f).FirstOrDefault() : null;
+        if (high) c = c with { AimPitchTo = ahead is not null ? PitchTo(b.Craft + new Vector3(0, 10, 0), ahead.Point) : -0.35f };
     }
     else if (seat == 4 || seat == 5)
     {

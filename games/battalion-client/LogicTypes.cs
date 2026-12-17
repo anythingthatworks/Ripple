@@ -38,7 +38,7 @@ public sealed record HostArgs(string Name, string Bot, string Kit = "", bool UiT
 public sealed record PlayerCmd(V3 Velocity, bool Jump, float Yaw, float Pitch, bool OnFoot, int Tool, int Frame, bool Pinned, V3 PinAt, float Eye = 1.62f);
 public sealed record HoloCmd(bool Out, V2 Cursor, bool Drawing, V2 Center = default, float Zoom = 1, float Yaw = 0, float Tilt = 0.75f);
 public sealed record RigView(ImmutableArray<int> Mags, int In, int Cap, int Pouches, float Reload, bool Check = false);
-public sealed record CraftCmd(bool Fly, V3 Velocity, float Yaw, float Pitch, float Roll, int Seat, float GunYaw, float GunPitch);
+public sealed record CraftCmd(bool Fly, V3 Velocity, float Yaw, float Pitch, float Roll, int Seat, float GunYaw, float GunPitch, float ViewPitch = 0);
 public sealed record VehicleCmd(bool Drive, bool Gun, float Speed, float Yaw, float TurretYaw, float TurretPitch);
 public sealed record CameraCmd(string Mode, float PlayerFov, float GunnerFov, float ChaseYaw);
 public sealed record Place(float At, float X, float Z);

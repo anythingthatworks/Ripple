@@ -167,7 +167,7 @@ void Weapons(Written<float> Time)
         ChinUnsent++;
         float side = (FrameCount % 2) * 1.2f - 0.6f;
         Vector3 from = chinner ? Body.GunMuzzle : nose + new Vector3(MathF.Cos(-Body.CraftYaw), 0, MathF.Sin(-Body.CraftYaw)) * side;
-        Vector3 look = chinner ? Body.GunDir : Body.ViewDir;
+        Vector3 look = chinner ? Body.GunDir : Vector3.Normalize(Body.Eye + Body.ViewDir * AimDist - from); // the pilot's: to what the crosshair is on
         Vector3 v;
         if (snap is not null && !chinner)
         {
@@ -188,9 +188,11 @@ void Weapons(Written<float> Time)
         NextRocketAt = t + 0.4f;
         RocketsSince++;
         ShotsFired++;
-        float side = (RocketsSince % 2) * 4f - 2f;
-        Vector3 from = Body.Craft + new Vector3(MathF.Cos(-Body.CraftYaw), 0, MathF.Sin(-Body.CraftYaw)) * side + new Vector3(0, 1.2f, 0);
-        Vector3 dir = chinner ? Body.GunDir : snap is not null ? Vector3.Normalize(snap.Point - from) : Body.ViewDir;
+        // from the pods under the wing roots, clear of the hull: left and right in turn, a little ahead of the wing
+        float side = (RocketsSince % 2) * 7f - 3.5f;
+        Vector3 fwd = new Vector3(MathF.Sin(-Body.CraftYaw), 0, -MathF.Cos(-Body.CraftYaw));
+        Vector3 from = Body.Craft + new Vector3(MathF.Cos(-Body.CraftYaw), 0, MathF.Sin(-Body.CraftYaw)) * side + fwd * 1.5f + new Vector3(0, 3.2f, 0);
+        Vector3 dir = chinner ? Body.GunDir : snap is not null ? Vector3.Normalize(snap.Point - from) : Vector3.Normalize(Body.Eye + Body.ViewDir * AimDist - from);
         flying.Insert(0, new Round(FrameCount * 64 + 30, true, from, dir * 160 + Body.CraftVelocity * 0.5f, 0, 0, true, snap is not null && !chinner ? snap.Point : default, snap is not null && !chinner));
         spend.Add(new ClientAction("spend", 1, from, dir, 1));
     }

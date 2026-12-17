@@ -10,8 +10,7 @@ string HudText
             0 => "on foot",
             1 => "DRIVING",
             2 => "GUNNER",
-            3 => $"PILOT   {Body.CraftAgl:0} m up   {new Vector2(Body.CraftVelocity.X, Body.CraftVelocity.Z).Length() * 3.6f:0} km/h   CHIN {k.Chin}   ROCKETS {k.Rockets}   FLARES {k.Flares}   HULL {k.Hp:0}%" +
-                 (SnapTo is not null ? $"   GUNS ON {SnapTo.Name}'s LASE" : Server.Lases.Length > 0 ? $"   {Server.Lases.Length} lasing" : ""),
+            3 => $"PILOT   {Body.CraftAgl:0} m up   {new Vector2(Body.CraftVelocity.X, Body.CraftVelocity.Z).Length() * 3.6f:0} km/h   CHIN {k.Chin}   ROCKETS {k.Rockets}   FLARES {k.Flares}   HULL {k.Hp:0}%",
             4 => "LEFT DOOR GUN",
             5 => "RIGHT DOOR GUN",
             6 => "ABOARD",

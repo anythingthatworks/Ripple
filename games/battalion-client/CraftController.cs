@@ -110,7 +110,7 @@ public partial class CraftController : Node3D
         Box(this, new Vector3(0, 3.65f, 4.9f), new Vector3(4.6f, 0.5f, 0.6f), hull);
         for (int side = -1; side <= 1; side += 2)
         {
-            Node3D duct = new Node3D { Position = new Vector3(side * 9.4f, 3.9f, -0.6f), Scale = new Vector3(3, 1.4f, 3) }; // big fans, out past the wing tips
+            Node3D duct = new Node3D { Position = new Vector3(side * 8.0f, 3.9f, -0.6f), Scale = new Vector3(2, 1.25f, 2) }; // big fans, out past the wing tips
             AddChild(duct);
             duct.AddChild(new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = 1.2f, OuterRadius = 1.5f, Rings = 24, RingSegments = 8 }, Scale = new Vector3(1, 2.4f, 1), MaterialOverride = hull });
             duct.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.22f, BottomRadius = 0.28f, Height = 0.6f }, MaterialOverride = dark });
@@ -294,11 +294,13 @@ public partial class CraftController : Node3D
         foreach (Node3D r in _rotors) r.Rotation = new Vector3(0, _spin, 0);
         foreach (Node3D d in _ducts) d.Rotation = new Vector3(-Mathf.Clamp(ahead / 60, -0.3f, 1) * 0.5f, 0, 0);
 
-        // the pilot's chase view: behind and above, following the heading (not the lean)
-        float yaw = Rotation.Y;
-        Vector3 want = GlobalPosition + new Vector3(0, 7, 24).Rotated(Vector3.Up, yaw);
-        ChaseCam.GlobalPosition = ChaseCam.GlobalPosition.DistanceTo(want) > 60 ? want : ChaseCam.GlobalPosition.Lerp(want, 1 - Mathf.Exp(-10 * dt));
-        ChaseCam.LookAt(GlobalPosition + new Vector3(0, 3, -10).Rotated(Vector3.Up, yaw), Vector3.Up);
+        // the pilot's chase view: it looks the way he aims (the heading, and his own pitch up or down), from behind the gunship along that line and
+        // 7 m above it, so the hull always sits under the crosshair, never on it
+        float yaw = Rotation.Y, vp = _cmd.ViewPitch;
+        Vector3 dir = new Vector3(-Mathf.Sin(yaw) * Mathf.Cos(vp), Mathf.Sin(vp), -Mathf.Cos(yaw) * Mathf.Cos(vp));
+        Vector3 want = GlobalPosition + new Vector3(0, 3, 0) - dir * 24 + new Vector3(0, 7, 0);
+        ChaseCam.GlobalPosition = ChaseCam.GlobalPosition.DistanceTo(want) > 60 ? want : ChaseCam.GlobalPosition.Lerp(want, 1 - Mathf.Exp(-14 * dt));
+        ChaseCam.LookAt(ChaseCam.GlobalPosition + dir, Vector3.Up);
 
         // the view of the body aboard: its camera on the still copy, carried onto the hull
         if (Rider != null)

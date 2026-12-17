@@ -60,6 +60,7 @@ void Move(Written<float> DeltaTime)
     if (seat == 3 && inCraft)
     {
         float turn = Overview ? 0 : c.Aim ? Math.Clamp(WrapAngle(c.AimYawTo - Flight.Yaw), -0.9f * dt, 0.9f * dt) : -c.Look.X * Sens;
+        if (!Overview) PilotPitch = Math.Clamp(c.Aim ? c.AimPitchTo : PilotPitch - c.Look.Y * Sens, -1.25f, 0.2f); // the view up and down: down to steep
         Flight = FlyStep(Flight, Overview ? Vector2.Zero : c.Move, Overview ? 0 : c.Lift, c.Sprint, turn, Body.CraftAgl, dt);
     }
     else Flight = new CraftFlight(Body.CraftVelocity, Body.CraftYaw, Body.CraftPitch, Body.CraftRoll);

@@ -17,7 +17,7 @@ void Resolve(Written<ImmutableArray<RayHit>> Rays)
     long frame = FrameCount;
     // what the crosshair is on, and the next ray to find it
     foreach (RayHit a in Rays.Value) if (a.Query.Kind == "aim") AimDist = Math.Clamp(a.Distance, 2, 1500);
-    bool aiming = Walking && Server.Me.Exists && !Down && !Overview;
+    bool aiming = (Walking || (Seat == 3 && InCraft)) && Server.Me.Exists && !Down && !Overview; // the pilot too: his rounds meet the view's line there
     if (aiming) AimQueries = [new RayQuery(-(frame * 8 + 7), "aim", Body.Eye, AimDir, 1500, -1)];
     else if (AimQueries.Length > 0) AimQueries = ImmutableArray<RayQuery>.Empty;
     ImmutableArray<int>.Builder seen = SpotSeen.ToBuilder();

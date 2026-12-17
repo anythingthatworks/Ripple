@@ -534,7 +534,7 @@ public partial class Main : Node3D
         (Vector3 gun, Vector3 gunDir) = _craft.Muzzle(_craftSeat);
         // aboard, the body is on the still copy of the dropship's inside: its place there is its place in the dropship
         Vector3 aboard = _inCraft ? _player.GlobalPosition - CraftController.ProxyOrigin : _craft.ToLocal(_player.GlobalPosition);
-        Camera3D view = _inCraft ? _craft.AboardCam : _player.Camera;
+        Camera3D view = _inCraft && _craftSeat == 3 ? _craft.ChaseCam : _inCraft ? _craft.AboardCam : _player.Camera; // the pilot aims with his chase view
         return new BodyReport(N(_player.GlobalPosition), N(_player.Velocity), _player.IsOnFloor(), N(view.GlobalPosition),
             N(_vehicle.GlobalPosition), N(_vehicle.Velocity), _vehicle.Rotation.Y, _vehicle.Hull.Rotation.X, _vehicle.Hull.Rotation.Z,
             N(_vehicle.Turret.GlobalPosition), N(muzzle), N(dir),
@@ -604,6 +604,10 @@ public partial class Main : Node3D
         _camera = Out<CameraCmd>("Camera");
         _holo.Show(Out<HoloCmd>("Holo"), (float)GetProcessDeltaTime());
         _helmet.Active = !_spectator.Active && _camera.Mode != "overview";
+        _helmet.Gunship = _inCraft && _craftSeat == 3 ? 1 : _inCraft && _craftSeat == 8 ? 2 : 0;
+        _helmet.CraftVelocity = _craft.Velocity;
+        V3 lockAt = Out<V3>("SnapAt");
+        _helmet.LockAt = new Vector3(lockAt.X, lockAt.Y, lockAt.Z);
         _vehicle.Command(vc, _camera.ChaseYaw);
         // the local player and the vehicle as the AI's rounds see them (UnitsView draws those rounds stopping there)
         PlayerView me = _net.Me();

@@ -237,7 +237,8 @@ void Players(ImmutableArray<NetClient> Clients)
                     if (unit < 0) break;
                     bool cannon = a.Kind is "cannon" or "rocket";
                     int shooter = cannon && seat == 2 && hasVeh ? veh.Id : e.Id;
-                    shots.Add(new PlayerShot(++seq, shooter, unit, body, a.Kind == "rocket" ? c.RocketDamage : cannon ? c.CannonDamage : c.RifleDamage, cannon, SimTime));
+                    shots.Add(new PlayerShot(++seq, shooter, unit, body, a.Kind == "rocket" ? c.RocketDamage : cannon ? c.CannonDamage : c.RifleDamage, cannon, SimTime,
+                        seat >= 3 && Units.Has(e) ? Units[e] : null));
                     break;
                 }
             }

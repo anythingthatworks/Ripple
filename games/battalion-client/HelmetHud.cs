@@ -6,7 +6,8 @@ namespace Battalion;
 /// <summary>
 /// The helmet's display, drawn over the view and through anything: every squad mate (a thin cyan chevron, name and kit), the squad leader
 /// (an amber diamond with his distance, pinned to the edge of the view when he is behind you, so men regroup on him), downed mates (a red
-/// cross and the seconds they have left; a medic sees them at the edge too), and the enemies the squad has spotted (red brackets). Downed,
+/// cross and the seconds they have left; a medic sees them at the edge too), and the enemies the squad has spotted that you cannot see yourself (a
+/// small red diamond: a hill, a building or trees are between you). Downed,
 /// the edges of your own view pulse red.
 /// </summary>
 public partial class HelmetHud : Control
@@ -18,13 +19,20 @@ public partial class HelmetHud : Control
     /// <summary>Set by the host: in the pilot's or chin gunner's seat (1 pilot, 2 chin), the gunship's velocity, and the lased spot the pilot's guns are on (zero: none).</summary>
     public int Gunship;
     public Vector3 CraftVelocity, LockAt, NoseAt, NoseDir;
+    /// <summary>Set by the host: the bodies a sight line from the eye passes through (your own, your vehicle's, the gunship's hull).</summary>
+    public Godot.Collections.Array<Rid> SightExclude = new();
+    private Terrain _terrain;
+    // whether each spotted enemy was in sight from the eye at its last check (a few are checked each frame)
+    private readonly Dictionary<int, bool> _inSight = new();
+    private int _sightTurn;
 
     private static readonly Color Green = new(0.45f, 1f, 0.55f, 0.95f);
 
     private static readonly Color Cyan = new(0.45f, 0.86f, 1f, 0.9f), Amber = new(1f, 0.72f, 0.2f, 0.95f), Red = new(1f, 0.22f, 0.18f, 0.95f);
 
-    public void Init(NetClient net, UnitsView units)
+    public void Init(NetClient net, UnitsView units, Terrain terrain)
     {
+        _terrain = terrain;
         _net = net;
         _units = units;
         MouseFilter = MouseFilterEnum.Ignore;
@@ -47,17 +55,37 @@ public partial class HelmetHud : Control
         if (Gunship > 0) GunshipMarks(cam, size, t);
         bool medic = me != null && me.Kit == "medic";
 
-        // the enemies the squad spotted
-        foreach (int id in _net.Spots)
+        // the enemies the squad spotted that you cannot see: a small diamond (those in sight you see for yourself)
+        List<int> spots = new List<int>(_net.Spots);
+        foreach (int gone in new List<int>(_inSight.Keys)) if (!spots.Contains(gone)) _inSight.Remove(gone);
+        PhysicsDirectSpaceState3D space = cam.GetWorld3D().DirectSpaceState;
+        for (int k = 0; k < System.Math.Min(6, spots.Count); k++)
         {
+            int id = spots[(_sightTurn + k) % spots.Count];
+            if (!_net.Bodies.TryGetValue(id, out BodyView sb) || _units.Locate(id) is not Vector3 sf) continue;
+            Vector3 to = sf + Vector3.Up * (sb.Kind == "Inf" ? (sb.Stance == 2 ? 0.3f : sb.Stance == 1 ? 0.8f : 1.1f) : 1.6f);
+            Vector3 from = eye + (to - eye).Normalized() * 0.5f;
+            float far = from.DistanceTo(to) - 1.5f;
+            PhysicsRayQueryParameters3D ray = PhysicsRayQueryParameters3D.Create(from, from + (to - from).Normalized() * far);
+            ray.Exclude = SightExclude;
+            bool clear = far <= 0 || space.IntersectRay(ray).Count == 0;
+            if (clear && _terrain != null && _terrain.SegObstacle(from, from + (to - from).Normalized() * far) >= 0) clear = false;
+            _inSight[id] = clear;
+        }
+        _sightTurn = spots.Count == 0 ? 0 : (_sightTurn + 6) % spots.Count;
+        foreach (int id in spots)
+        {
+            if (!_inSight.TryGetValue(id, out bool inSight) || inSight) continue;
             if (!_net.Bodies.TryGetValue(id, out BodyView b) || !b.Alive || b.Side != 1) continue;
             if (_units.Locate(id) is not Vector3 feet) continue;
             Vector3 p = feet + Vector3.Up * (b.Kind == "Inf" ? (b.Stance == 2 ? 0.3f : b.Stance == 1 ? 0.8f : 1.1f) : 1.6f);
             if (cam.IsPositionBehind(p)) continue;
             Vector2 s = cam.UnprojectPosition(p);
             float d = eye.DistanceTo(p);
-            float r = Mathf.Clamp(900f / Mathf.Max(d, 1), 6, 26) * (b.Kind == "Inf" ? 1 : 1.8f);
-            Brackets(s, r, Red);
+            float r = Mathf.Clamp(300f / Mathf.Max(d, 1), 4, 7) * (b.Kind == "Inf" ? 1 : 1.4f);
+            Vector2[] dia = { s + new Vector2(0, -r), s + new Vector2(r, 0), s + new Vector2(0, r), s + new Vector2(-r, 0) };
+            DrawColoredPolygon(dia, new Color(Red.R, Red.G, Red.B, 0.85f));
+            DrawPolyline(new[] { dia[0], dia[1], dia[2], dia[3], dia[0] }, new Color(0, 0, 0, 0.6f), 1, true);
         }
 
         // squad mates

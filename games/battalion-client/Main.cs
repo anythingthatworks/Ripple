@@ -185,7 +185,7 @@ public partial class Main : Node3D
         layer.AddChild(_flash);
         _helmet = new HelmetHud();
         layer.AddChild(_helmet);
-        _helmet.Init(_net, _units);
+        _helmet.Init(_net, _units, _terrain);
         _hud = new Label { Position = new Vector2(12, 8) };
         _hud.AddThemeFontSizeOverride("font_size", 16);
         _hud.AddThemeColorOverride("font_outline_color", Colors.Black);
@@ -622,6 +622,8 @@ public partial class Main : Node3D
         _helmet.Active = !_spectator.Active && _camera.Mode != "overview";
         _helmet.Gunship = _inCraft && _craftSeat == 3 ? 1 : _inCraft && _craftSeat == 8 ? 2 : 0;
         _helmet.CraftVelocity = _craft.Velocity;
+        _helmet.SightExclude = new Godot.Collections.Array<Rid> { _player.GetRid(), _vehicle.GetRid() };
+        if (_inCraft) _helmet.SightExclude.Add(_craft.ShellRid);
         _helmet.NoseAt = _craft.GlobalPosition + new Vector3(0, 0.8f, 0) - _craft.GlobalBasis.Z * 6;
         _helmet.NoseDir = -_craft.GlobalBasis.Z;
         _cross.Visible = _helmet.Gunship != 1; // the pilot's crosshair is the helmet's, off the nose

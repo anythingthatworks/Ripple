@@ -134,7 +134,8 @@ void Weapons(Written<float> Time)
             Vector3 x = Vector3.Normalize(Vector3.Cross(dir, up)), y = Vector3.Cross(x, dir);
             dir = Vector3.Normalize(dir + (x * MathF.Cos(a) + y * MathF.Sin(a)) * r);
         }
-        flying.Insert(0, new Round(FrameCount * 64, cannon, from + dir * 0.5f, dir * (cannon ? 300 : door ? 250 : 220), 0, 0));
+        // the door guns: heavy rounds (they hurt armour, without the cannon's burst), carried on with the gunship's speed
+        flying.Insert(0, new Round(FrameCount * 64 + (door ? 5 : 0), cannon || door, from + dir * 0.5f, dir * (cannon ? 300 : door ? 250 : 220) + (door ? Body.CraftVelocity : Vector3.Zero), 0, 0));
     }
     if (launcher && c.Fire && t >= NextFireAt && AtRockets > 0)
     {
@@ -170,7 +171,10 @@ void Weapons(Written<float> Time)
         ChinSince++;
         ChinUnsent++;
         float side = (FrameCount % 2) * 1.2f - 0.6f;
-        Vector3 from = chinner ? Body.GunMuzzle : nose + new Vector3(MathF.Cos(-Body.CraftYaw), 0, MathF.Sin(-Body.CraftYaw)) * side;
+        // the pilot's: from the chin turret's muzzles, under the nose and ahead of it (the hull reaches 8.6 m forward), with the gunship's pitch
+        Vector3 flatFwd = new Vector3(MathF.Sin(-Body.CraftYaw), 0, -MathF.Cos(-Body.CraftYaw));
+        Vector3 noseUp = Vector3.UnitY * MathF.Cos(Body.CraftPitch) - flatFwd * MathF.Sin(Body.CraftPitch);
+        Vector3 from = chinner ? Body.GunMuzzle : Body.Craft + noseDir * 9.8f + noseUp * 0.1f + new Vector3(MathF.Cos(-Body.CraftYaw), 0, MathF.Sin(-Body.CraftYaw)) * side * 0.2f + Body.CraftVelocity * dt;
         Vector3 look = chinner ? Body.GunDir : noseDir; // the pilot's: off the nose
         Vector3 v;
         if (snap is not null && !chinner)
@@ -243,7 +247,7 @@ void Weapons(Written<float> Time)
                 ImmutableArray<int>.Builder targets = ImmutableArray.CreateBuilder<int>();
                 if (body >= 0) targets.Add(body);
                 float splash = r.Rocket ? 10 : 4;
-                if (r.Cannon)
+                if (r.Cannon && r.Id % 64 != 5)
                     foreach (EnemyBody e in Server.Enemies)
                         if (e.Id != body && (e.Kind == "Inf" || r.Rocket) && Vector3.Distance(e.Position, end) < (e.Kind == "Inf" ? splash : 6)) targets.Add(e.Id);
                 foreach (int id in targets) actions.Add(new ClientAction(r.Rocket ? "rocket" : r.Cannon ? "cannon" : "hit", id, end, answer.Query.Dir, 0));

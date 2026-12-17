@@ -2,8 +2,10 @@
 // nothing to armour). It works on the AI like any hit.
 void PlayerHit(World w, FireField field, PlayerShot s)
 {
-    if (!HasUnit(w, s.Shooter) || !HasUnit(w, s.Target)) return;
-    ref UnitState a = ref Un(w, s.Shooter);
+    bool here = HasUnit(w, s.Shooter);
+    if ((!here && s.Aboard is null) || !HasUnit(w, s.Target)) return;
+    UnitState stand = s.Aboard ?? default;
+    ref UnitState a = ref here ? ref Un(w, s.Shooter) : ref stand; // one of the gunship's crew: a stand-in
     ref UnitState t = ref Un(w, s.Target);
     if (a.Side == t.Side || (Tc(w, t.Type).Hard && !s.Cannon)) return;
     float loss = s.Damage;

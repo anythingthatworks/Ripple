@@ -83,9 +83,13 @@ public partial class HelmetHud : Control
             Vector2 s = cam.UnprojectPosition(p);
             float d = eye.DistanceTo(p);
             float r = Mathf.Clamp(300f / Mathf.Max(d, 1), 4, 7) * (b.Kind == "Inf" ? 1 : 1.4f);
-            Vector2[] dia = { s + new Vector2(0, -r), s + new Vector2(r, 0), s + new Vector2(0, r), s + new Vector2(-r, 0) };
-            DrawColoredPolygon(dia, new Color(Red.R, Red.G, Red.B, 0.85f));
-            DrawPolyline(new[] { dia[0], dia[1], dia[2], dia[3], dia[0] }, new Color(0, 0, 0, 0.6f), 1, true);
+            if (!float.IsFinite(s.X) || !float.IsFinite(s.Y)) continue;
+            // a square turned 45 degrees, with a dark edge
+            float h = r * 0.7071f;
+            DrawSetTransform(s, Mathf.Pi / 4);
+            DrawRect(new Rect2(-h, -h, 2 * h, 2 * h), new Color(Red.R, Red.G, Red.B, 0.85f));
+            DrawRect(new Rect2(-h, -h, 2 * h, 2 * h), new Color(0, 0, 0, 0.6f), false, 1);
+            DrawSetTransform(Vector2.Zero, 0);
         }
 
         // squad mates

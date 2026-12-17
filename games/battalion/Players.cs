@@ -312,9 +312,12 @@ void Players(ImmutableArray<NetClient> Clients)
             anyone = true;
             if (Combat[pe].BleedUntil < 0) inside.Add((pe, pp.Position));
         }
+        // the house fills up again once, 2 s after the last player in it has left (-1: someone is in it, -2: filled since); men shot from outside
+        // (from the gunship) stay down 30 s
         if (anyone) KillhouseEmpty = -1;
-        else if (KillhouseEmpty < 0) KillhouseEmpty = SimTime;
+        else if (KillhouseEmpty == -1) KillhouseEmpty = SimTime;
         bool refill = !anyone && KillhouseEmpty >= 0 && SimTime - KillhouseEmpty > 2;
+        if (refill) KillhouseEmpty = -2;
         ImmutableArray<DrillShot>.Builder fired = DrillShots.Where(x => SimTime - x.T < 1.5f).ToImmutableArray().ToBuilder();
         foreach ((Entity d, DrillMan dm0) in Drill)
         {
@@ -322,7 +325,7 @@ void Players(ImmutableArray<NetClient> Clients)
             DrillMan dm = dm0;
             if (dm.Site == "kill")
             {
-                if (refill && (dm.Hp < 100 || dm.DeadAt >= 0))
+                if ((refill && (dm.Hp < 100 || dm.DeadAt >= 0)) || (!anyone && dm.DeadAt >= 0 && SimTime - dm.DeadAt > 30))
                 {
                     if (dm.Corpse >= 0) Destroy(new Entity(dm.Corpse));
                     dm = dm with { Hp = 100, DeadAt = -1, SeenAt = -1, Corpse = -1 };

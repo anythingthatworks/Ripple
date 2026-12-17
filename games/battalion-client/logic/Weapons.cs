@@ -153,14 +153,16 @@ void Weapons(Written<float> Time)
     {
         // more rockets at the gunship or the start
         bool atCraft = k.Exists && !k.Lost && Vector3.Distance(Body.Player, Body.Craft) < 15;
-        bool atStart = Vector2.Distance(new Vector2(Body.Player.X, Body.Player.Z), new Vector2(Server.StartX, Server.StartZ)) < 60;
+        bool atStart = Vector2.Distance(new Vector2(Body.Player.X, Body.Player.Z), new Vector2(Server.StartX, Server.StartZ)) < 60
+            && !(Server.KillX != 0 && MathF.Abs(Body.Player.X - Server.KillX) < 27 && MathF.Abs(Body.Player.Z - Server.KillZ) < 19); // not in the killhouse, close by
         if (atCraft || atStart) AtRockets = 4;
     }
     if (Seat == 0 && (MagIn < cap || Mags.Length < MagCount(kit) || Mags.Any(m => m < cap)) && MagKit != "")
     {
         // full magazines at the gunship or the start
         bool atCraft = k.Exists && !k.Lost && Vector3.Distance(Body.Player, Body.Craft) < 15;
-        bool atStart = Vector2.Distance(new Vector2(Body.Player.X, Body.Player.Z), new Vector2(Server.StartX, Server.StartZ)) < 60;
+        bool atStart = Vector2.Distance(new Vector2(Body.Player.X, Body.Player.Z), new Vector2(Server.StartX, Server.StartZ)) < 60
+            && !(Server.KillX != 0 && MathF.Abs(Body.Player.X - Server.KillX) < 27 && MathF.Abs(Body.Player.Z - Server.KillZ) < 19); // not in the killhouse, close by
         if (atCraft || atStart) { MagIn = cap; Mags = [.. Enumerable.Repeat(cap, MagCount(kit))]; }
     }
     if (guns && c.Fire && t >= NextFireAt && k.Chin - ChinSince > 0)

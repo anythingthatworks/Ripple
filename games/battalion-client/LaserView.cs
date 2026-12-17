@@ -60,7 +60,7 @@ public partial class LaserView : Node3D
         if (_net == null) return;
         float dt = (float)delta;
         HashSet<int> seen = new HashSet<int>();
-        foreach (PlayerView p in _net.Players.Values)
+        foreach (PlayerView p in _net.Lasers)
         {
             if (p.LaserSeq <= 0) continue;
             seen.Add(p.Id);

@@ -1,7 +1,7 @@
 // The dropship's arcade flight for one frame: it hovers on its fans. Move pushes it forward (W, faster with dash) or back
 // and sideways, Lift climbs or descends, turn is how far it yaws this frame. It speeds up and slows down at a steady rate,
 // noses down as it goes forward and banks into strafes and turns. On the ground it stays put until it lifts off.
-CraftFlight FlyStep(CraftFlight f, Vector2 move, float lift, bool dash, float turn, float agl, float dt)
+CraftFlight FlyStep(CraftFlight f, Vector2 move, float lift, bool dash, float turn, float agl, float dt, float aimPitch = 0)
 {
     const float Cruise = 32, Dash = 60, Back = 12, Strafe = 14, Climb = 10, Accel = 9, VAccel = 7;
     float yaw = WrapAngle(f.Yaw + turn);
@@ -17,7 +17,8 @@ CraftFlight FlyStep(CraftFlight f, Vector2 move, float lift, bool dash, float tu
     float vy = Toward(f.Velocity.Y, lift * Climb, VAccel * dt);
     float ahead = Vector3.Dot(flat, fwd), aside = Vector3.Dot(flat, right);
     float rate = dt > 0 ? Math.Clamp(turn / dt, -2, 2) : 0;
-    float pitchTo = landed ? 0 : Math.Clamp(-0.006f * ahead - 0.1f * move.Y, -0.4f, 0.3f);
+    // the nose follows the pilot's aim up and down (its guns fire off the nose), leaning a little further forward with speed
+    float pitchTo = landed ? 0 : Math.Clamp(aimPitch * 0.95f - 0.003f * ahead - 0.05f * move.Y, -1.05f, 0.35f);
     float rollTo = landed ? 0 : Math.Clamp(-0.02f * aside + 0.2f * rate, -0.55f, 0.55f);
     float ease = MathF.Min(1, 3 * dt);
     return new CraftFlight(new Vector3(flat.X, vy, flat.Z), yaw, f.Pitch + (pitchTo - f.Pitch) * ease, f.Roll + (rollTo - f.Roll) * ease);

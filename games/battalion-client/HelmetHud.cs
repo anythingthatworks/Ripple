@@ -17,7 +17,7 @@ public partial class HelmetHud : Control
     public bool Active;
     /// <summary>Set by the host: in the pilot's or chin gunner's seat (1 pilot, 2 chin), the gunship's velocity, and the lased spot the pilot's guns are on (zero: none).</summary>
     public int Gunship;
-    public Vector3 CraftVelocity, LockAt;
+    public Vector3 CraftVelocity, LockAt, NoseAt, NoseDir;
 
     private static readonly Color Green = new(0.45f, 1f, 0.55f, 0.95f);
 
@@ -132,8 +132,28 @@ public partial class HelmetHud : Control
                 DrawLine(v + new Vector2(0, -9), v + new Vector2(0, -16), Green, 2);
             }
         }
+        if (Gunship == 1)
+        {
+            // the guns' crosshair: off the nose, or on the lased spot they snap to; the small dot in the middle is where he is steering
+            Vector3 aim = LockAt != Vector3.Zero ? LockAt : NoseAt + NoseDir * 800;
+            if (!cam.IsPositionBehind(aim))
+            {
+                Vector2 g = cam.UnprojectPosition(aim);
+                Color gc = LockAt != Vector3.Zero ? Red : Colors.White;
+                DrawLine(g + new Vector2(-18, 0), g + new Vector2(-6, 0), gc, 2.5f); DrawLine(g + new Vector2(6, 0), g + new Vector2(18, 0), gc, 2.5f);
+                DrawLine(g + new Vector2(0, -18), g + new Vector2(0, -6), gc, 2.5f); DrawLine(g + new Vector2(0, 6), g + new Vector2(0, 18), gc, 2.5f);
+                if (LockAt != Vector3.Zero) DrawArc(g, 22, 0, Mathf.Tau, 32, Red, 2.5f, true);
+                else
+                {
+                    // how near a lased spot has to be for the guns to snap to it (8 degrees off the nose)
+                    float r = Mathf.Tan(Mathf.DegToRad(8)) / Mathf.Tan(Mathf.DegToRad(cam.Fov) / 2) * size.Y / 2;
+                    for (int i = 0; i < 16; i++) DrawArc(g, r, i * Mathf.Tau / 16, i * Mathf.Tau / 16 + Mathf.Tau / 32, 4, new Color(1, 1, 1, 0.35f), 1.5f, true);
+                }
+            }
+            DrawCircle(mid, 2.5f, new Color(1, 1, 1, 0.85f));
+        }
         float now = Time.GetTicksMsec();
-        foreach (PlayerView p in _net.Players.Values)
+        foreach (PlayerView p in _net.Lasers)
         {
             if (p.LaserSeq <= 0 || now - p.LaserAt > 700 || cam.IsPositionBehind(p.LaserTo)) continue;
             if (LockAt != Vector3.Zero && p.LaserTo.DistanceTo(LockAt) < 3) continue;
@@ -147,8 +167,6 @@ public partial class HelmetHud : Control
             float r = 16 + 5 * Mathf.Sin(t * 8); // the box breathes: locked
             DrawRect(new Rect2(s - new Vector2(r, r), new Vector2(r, r) * 2), Red, false, 2.5f);
             DrawCircle(s, 3, Red);
-            DrawLine(mid, s, new Color(Red.R, Red.G, Red.B, 0.5f), 1.5f, true);
-            DrawArc(mid, 22, 0, Mathf.Tau, 32, Red, 2.5f, true);
         }
     }
 

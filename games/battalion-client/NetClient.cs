@@ -189,6 +189,10 @@ public sealed class NetClient : INetEventListener
     public GunInfo Gun;
     /// <summary>The practice areas and the gunship's pad (NetDrill), and the killhouse men's rounds.</summary>
     public DrillInfo Drill;
+    /// <summary>Lasers the host keeps on itself (the UI test area's, always on one of its men), drawn and used like players' marks.</summary>
+    public List<PlayerView> Fixed = new();
+    /// <summary>Every rangefinder mark: the players', then the fixed ones.</summary>
+    public IEnumerable<PlayerView> Lasers => System.Linq.Enumerable.Concat(Players.Values, Fixed);
     public List<DrillShotInfo> DrillShots = new();
     /// <summary>The air war (NetAir): missiles in flight (where, velocity, chasing a flare), flares burning, the Gepards' latest bursts (from, to, SimTime).</summary>
     public List<(Godot.Vector3 P, Godot.Vector3 V, bool Fooled)> Missiles = new();

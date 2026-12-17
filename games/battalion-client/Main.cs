@@ -562,11 +562,26 @@ public partial class Main : Node3D
             [.. _net.Spots], _net.Drill?.Ux ?? 0, _net.Drill?.Uz ?? 0, _net.Drill?.Kx ?? 0, _net.Drill?.Kz ?? 0);
     }
 
+    /// <summary>The UI test area's laser: from a post on its pad, held on the second of its men, always (its mark renewed every 0.4 s, as a held one is).</summary>
+    private void FixedLase()
+    {
+        DrillInfo d = _net.Drill;
+        if (d == null || d.Ux == 0 || _terrain?.Map == null) { _net.Fixed.Clear(); return; }
+        if (_net.Fixed.Count == 0) _net.Fixed.Add(new PlayerView { Id = -9, Client = -9, Name = "UI TEST" });
+        PlayerView f = _net.Fixed[0];
+        ulong now = Godot.Time.GetTicksMsec();
+        f.LaserFrom = new Vector3(d.Ux + 6, _terrain.HeightAt(d.Ux + 6, d.Uz - 5) + 1.6f, d.Uz - 5);
+        f.LaserTo = new Vector3(d.Ux - 5, _terrain.HeightAt(d.Ux - 5, d.Uz - 70) + 1.1f, d.Uz - 70);
+        f.LaserDistance = f.LaserFrom.DistanceTo(f.LaserTo);
+        int seq = 1 + (int)(now / 400);
+        if (seq != f.LaserSeq) { f.LaserSeq = seq; f.LaserAt = now; }
+    }
+
     /// <summary>The spots players are lasing now: their mark changed within the last 0.7 s.</summary>
     private ImmutableArray<Lase> Lasing()
     {
         ulong now = Godot.Time.GetTicksMsec();
-        return _net.Players.Values.Where(p => p.LaserSeq > 0 && !p.Down && now - p.LaserAt < 700).Select(p => new Lase(p.Client, p.Name, N(p.LaserTo))).ToImmutableArray();
+        return _net.Lasers.Where(p => p.LaserSeq > 0 && !p.Down && now - p.LaserAt < 700).Select(p => new Lase(p.Client, p.Name, N(p.LaserTo))).ToImmutableArray();
     }
 
     private WaterMap WaterNow()
@@ -603,9 +618,13 @@ public partial class Main : Node3D
         _craft.Command(kc);
         _camera = Out<CameraCmd>("Camera");
         _holo.Show(Out<HoloCmd>("Holo"), (float)GetProcessDeltaTime());
+        FixedLase();
         _helmet.Active = !_spectator.Active && _camera.Mode != "overview";
         _helmet.Gunship = _inCraft && _craftSeat == 3 ? 1 : _inCraft && _craftSeat == 8 ? 2 : 0;
         _helmet.CraftVelocity = _craft.Velocity;
+        _helmet.NoseAt = _craft.GlobalPosition + new Vector3(0, 0.8f, 0) - _craft.GlobalBasis.Z * 6;
+        _helmet.NoseDir = -_craft.GlobalBasis.Z;
+        _cross.Visible = _helmet.Gunship != 1; // the pilot's crosshair is the helmet's, off the nose
         V3 lockAt = Out<V3>("SnapAt");
         _helmet.LockAt = new Vector3(lockAt.X, lockAt.Y, lockAt.Z);
         _vehicle.Command(vc, _camera.ChaseYaw);

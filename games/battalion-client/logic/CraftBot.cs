@@ -19,13 +19,14 @@
         return (c, m with { StuckT = 0 });
     }
     if (!aboard) return (c, m);
+    if (role == "leaver" && seat is 6 or 7 && m.StuckT > 30) return (c, m with { StuckT = m.StuckT + dt }); // "leaver" flew off and stood up: it stays in the bay, the gunship flying on alone
     if (role is "pilot" or "highpilot" && seat is 4 or 5 or 7) return (c with { Mount = t % 2 < 0.2f }, m); // respawned on a gun or bench: up, to the cockpit
     m = m with { StuckT = m.StuckT + dt };
     if (seat == 6)
     {
         Vector3[] round = [new(-1.2f, 0.6f, 3.2f), new(1.2f, 0.6f, -2.0f), new(1.2f, 0.6f, 3.2f), new(-1.2f, 0.6f, -2.0f)];
-        bool settle = role is "pilot" or "highpilot" or "chin" || (role == "rider" && m.StuckT >= 8);
-        Vector3 goal = role is "pilot" or "highpilot" ? StationSpot(3) : role == "chin" ? StationSpot(8) : role == "jumper" ? (m.StuckT > 20 ? new Vector3(4, 0.6f, 0) : new Vector3(0.5f, 0.6f, 0)) : settle ? StationSpot(4) : round[(int)(m.StuckT / 2) % 4];
+        bool settle = role is "pilot" or "highpilot" or "leaver" or "lockpilot" or "chin" || (role == "rider" && m.StuckT >= 8);
+        Vector3 goal = role is "pilot" or "highpilot" or "leaver" or "lockpilot" ? StationSpot(3) : role == "chin" ? StationSpot(8) : role == "jumper" ? (m.StuckT > 20 ? new Vector3(4, 0.6f, 0) : new Vector3(0.5f, 0.6f, 0)) : settle ? StationSpot(4) : round[(int)(m.StuckT / 2) % 4];
         Vector3 to = goal - b.Aboard;
         float d = new Vector2(to.X, to.Z).Length();
         if (d < 0.8f && settle)
@@ -35,6 +36,13 @@
             m = m with { WaitT = wait };
         }
         else c = c with { Move = new Vector2(0, d < 0.4f ? 0 : 1), Aim = true, AimYawTo = YawTo(b.Aboard, goal), AimPitchTo = 0 };
+    }
+    else if (seat == 3 && role == "lockpilot" && m.StuckT > 6)
+    {
+        // "lockpilot" (a test): up to 30 m where it is, then it hovers with its nose on the first lased spot, firing now and then
+        Lase l = s.Lases.Where(x => x.Client == -9).FirstOrDefault() ?? s.Lases.FirstOrDefault();
+        float lift = b.CraftAgl < 25 ? 1 : b.CraftAgl > 35 ? -0.6f : 0;
+        c = c with { Lift = lift, Aim = true, AimYawTo = l is not null ? YawTo(b.Craft, l.Point) : b.CraftYaw, AimPitchTo = l is not null && b.CraftAgl > 20 ? PitchTo(b.Craft, l.Point) : 0, Fire = l is not null && b.CraftAgl > 20 && t % 4 < 0.5f };
     }
     else if (seat == 3 && m.StuckT > 12)
     {
@@ -47,6 +55,7 @@
         float want = high ? 220 : 50;
         float lift = b.CraftAgl < want - 10 ? 1 : b.CraftAgl > want + 10 ? -0.6f : 0;
         c = c with { Move = new Vector2(0, b.CraftAgl < 25 ? 0 : 1), Lift = lift, Aim = true, AimYawTo = yaw };
+        if (role == "leaver" && m.StuckT > 30) c = c with { Mount = t % 2 < 0.2f }; // then it leaves the seat in flight
         if (high) c = c with { Flare = s.Craft.Lock == 2, Fire = t % 6 < 1, Zoom = t % 15 < 0.5f };
         // it looks down at a mate's lased spot ahead, if there is one (its guns snap to it), else a little down
         Lase ahead = high ? s.Lases.Where(l => MathF.Abs(WrapAngle(YawTo(b.Craft, l.Point) - b.CraftYaw)) < 0.5f).FirstOrDefault() : null;

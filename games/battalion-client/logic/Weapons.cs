@@ -52,16 +52,20 @@ void Weapons(Written<float> Time)
     bool chinner = Seat == 8 && !Overview && !Down && k.Exists && !k.Lost; // the chin gunner aims the chin gun and the rockets
     bool guns = chinner || (pilot && k.ChinGunner < 0); // with nobody on the chin gun it points ahead for the pilot
     Vector3 nose = Body.Craft + new Vector3(MathF.Sin(-Body.CraftYaw), 0, -MathF.Cos(-Body.CraftYaw)) * 6 + new Vector3(0, 0.8f, 0);
+    // straight off the nose, with the gunship's pitch: where its guns and rockets go (the crosshair shows it), unless they snap to a lased spot
+    Vector3 noseDir = Vector3.Normalize(new Vector3(MathF.Sin(-Body.CraftYaw), 0, -MathF.Cos(-Body.CraftYaw)) * MathF.Cos(Body.CraftPitch) + Vector3.UnitY * MathF.Sin(Body.CraftPitch));
     Lase snap = null;
     if (pilot)
     {
         Lase best = Server.Lases.Where(l => l.Client != Server.MyId && Vector3.Distance(l.Point, nose) < 3500)
-            .OrderBy(l => Vector3.Dot(Vector3.Normalize(l.Point - nose), Body.ViewDir)).LastOrDefault();
-        if (best is not null && Vector3.Dot(Vector3.Normalize(best.Point - nose), Body.ViewDir) > MathF.Cos(6 * MathF.PI / 180))
+            .OrderBy(l => Vector3.Dot(Vector3.Normalize(l.Point - nose), noseDir)).LastOrDefault();
+        if (best is not null && Vector3.Dot(Vector3.Normalize(best.Point - nose), noseDir) > MathF.Cos(8 * MathF.PI / 180))
         {
             RayHit seen = Rays.FirstOrDefault(a => a.Query.Kind == "los" && a.Query.Target == best.Client);
-            if (seen is not null && seen.Distance >= Vector3.Distance(nose, best.Point) - 6) snap = best;
-            SnapQueries = [new RayQuery(FrameCount * 64 + 62, "los", nose, Vector3.Normalize(best.Point - nose), Vector3.Distance(nose, best.Point) + 2, best.Client)];
+            // the sight line starts 10 m out, clear of the gunship's own hull
+            Vector3 toward = Vector3.Normalize(best.Point - nose);
+            if (seen is not null && seen.Distance >= Vector3.Distance(nose, best.Point) - 16) snap = best;
+            SnapQueries = [new RayQuery(FrameCount * 64 + 62, "los", nose + toward * 10, toward, Vector3.Distance(nose, best.Point) - 8, best.Client)];
         }
         else if (SnapQueries.Length > 0) SnapQueries = ImmutableArray<RayQuery>.Empty;
     }
@@ -167,7 +171,7 @@ void Weapons(Written<float> Time)
         ChinUnsent++;
         float side = (FrameCount % 2) * 1.2f - 0.6f;
         Vector3 from = chinner ? Body.GunMuzzle : nose + new Vector3(MathF.Cos(-Body.CraftYaw), 0, MathF.Sin(-Body.CraftYaw)) * side;
-        Vector3 look = chinner ? Body.GunDir : Vector3.Normalize(Body.Eye + Body.ViewDir * AimDist - from); // the pilot's: to what the crosshair is on
+        Vector3 look = chinner ? Body.GunDir : noseDir; // the pilot's: off the nose
         Vector3 v;
         if (snap is not null && !chinner)
         {
@@ -192,7 +196,7 @@ void Weapons(Written<float> Time)
         float side = (RocketsSince % 2) * 7f - 3.5f;
         Vector3 fwd = new Vector3(MathF.Sin(-Body.CraftYaw), 0, -MathF.Cos(-Body.CraftYaw));
         Vector3 from = Body.Craft + new Vector3(MathF.Cos(-Body.CraftYaw), 0, MathF.Sin(-Body.CraftYaw)) * side + fwd * 1.5f + new Vector3(0, 3.2f, 0);
-        Vector3 dir = chinner ? Body.GunDir : snap is not null ? Vector3.Normalize(snap.Point - from) : Vector3.Normalize(Body.Eye + Body.ViewDir * AimDist - from);
+        Vector3 dir = chinner ? Body.GunDir : snap is not null ? Vector3.Normalize(snap.Point - from) : noseDir;
         flying.Insert(0, new Round(FrameCount * 64 + 30, true, from, dir * 160 + Body.CraftVelocity * 0.5f, 0, 0, true, snap is not null && !chinner ? snap.Point : default, snap is not null && !chinner));
         spend.Add(new ClientAction("spend", 1, from, dir, 1));
     }

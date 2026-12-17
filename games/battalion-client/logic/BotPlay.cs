@@ -79,7 +79,7 @@ void BotPlay(Written<long> FrameCount)
                 c = c with { Move = new Vector2(0, dh > 1.5f ? 1 : 0), Aim = true, AimYawTo = YawTo(Body.Player, hurt.Position), AimPitchTo = 0, Drag = dh < 2.5f };
             }
         }
-        else if (Args.Bot is "pilot" or "highpilot" or "rider" or "chin" or "jumper") (c, m) = CraftBot(Args.Bot, Server, Body, Seat, InCraft, m, t, dt, seen);
+        else if (Args.Bot is "pilot" or "highpilot" or "leaver" or "lockpilot" or "rider" or "chin" or "jumper") (c, m) = CraftBot(Args.Bot, Server, Body, Seat, InCraft, m, t, dt, seen);
         else if (Seat == 0)
         {
             float toVeh = Vector3.Distance(Body.Player, Body.Vehicle);

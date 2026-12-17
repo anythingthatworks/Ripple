@@ -79,6 +79,10 @@ public partial class DrillView : Node3D
         Sign("KILLHOUSE", new Vector3(d.Kx + 3, _terrain.HeightAt(d.Kx + 3, d.Kz + 17) + 4.5f, d.Kz + 17.2f)); // over the main door
         Sign("UI TEST AREA", new Vector3(d.Ux, _terrain.HeightAt(d.Ux, d.Uz - 7) + 2.5f, d.Uz - 7)); // the far edge of the pad, ahead of whoever arrives on it
         _built.AddChild(Drape(d.Ux, d.Uz, 6, 6, 1, concrete, 0.05f));
+        // the post the area's laser stands on (Main.FixedLase): always on one of its men
+        float postY = _terrain.HeightAt(d.Ux + 6, d.Uz - 5);
+        _built.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.12f, 1.5f, 0.12f) }, Position = new Vector3(d.Ux + 6, postY + 0.75f, d.Uz - 5), MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.2f, 0.2f, 0.2f) } });
+        _built.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.25f, 0.18f, 0.35f) }, Position = new Vector3(d.Ux + 6, postY + 1.6f, d.Uz - 5), MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.25f, 0.28f, 0.2f) } });
         // the helipad: a square of concrete laid over the ground (no step to trip on), a yellow edge, a white H
         _built.AddChild(Drape(d.PadX, d.PadZ, 15, 15, 1, concrete, 0.05f));
         foreach ((float cx, float cz, float hx, float hz) in new[] { (d.PadX, d.PadZ - 14.6f, 15f, 0.35f), (d.PadX, d.PadZ + 14.6f, 15f, 0.35f), (d.PadX - 14.6f, d.PadZ, 0.35f, 15f), (d.PadX + 14.6f, d.PadZ, 0.35f, 15f) })

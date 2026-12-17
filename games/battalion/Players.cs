@@ -451,10 +451,16 @@ void Players(ImmutableArray<NetClient> Clients)
         }
         if (st.Pilot < 0)
         {
-            // nobody flying: it levels out and lets itself down gently where it is
+            // nobody flying: it keeps on as it was left, hovering or flying on the same line (climbing or sinking as it was, between 2 m and 400 m
+            // over the ground), until it reaches the battlefield's edge, where it stops and hovers; on the ground it stays put
             float ground = CraftGround(Map, hm, cs.Position, cs.Yaw);
-            float y = MathF.Max(ground, cs.Position.Y - 6 * DeltaTime);
-            cs = cs with { Position = cs.Position with { Y = y }, Velocity = new Vector3(0, y > ground ? -6 : 0, 0), Pitch = cs.Pitch * 0.9f, Roll = cs.Roll * 0.9f };
+            Vector3 far = new Vector3(HexCenter(Map, hm, Map.N - 1).X, 0, HexCenter(Map, hm, Map.N - 1).Y);
+            Vector3 v = cs.Position.Y - ground < 0.5f ? Vector3.Zero : cs.Velocity;
+            Vector3 p = cs.Position + v * DeltaTime;
+            if (p.X < 30 || p.Z < 30 || p.X > far.X - 30 || p.Z > far.Z - 30) { p = cs.Position; v = Vector3.Zero; }
+            float g = CraftGround(Map, hm, p, cs.Yaw);
+            if (v != Vector3.Zero && (p.Y < g + 2 || p.Y > g + 400)) { p.Y = Math.Clamp(p.Y, g + 2, g + 400); v.Y = 0; }
+            cs = cs with { Position = p with { Y = MathF.Max(p.Y, g) }, Velocity = v };
         }
         Craft[craft] = cs;
         Stations[craft] = st;

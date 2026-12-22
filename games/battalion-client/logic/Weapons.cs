@@ -109,7 +109,7 @@ void Weapons(Written<float> Time)
         int best = 0;
         for (int i = 1; i < Mags.Length; i++) if (Mags[i] > Mags[best]) best = i;
         int fresh = Mags[best];
-        Mags = MagIn > 0 ? Mags.SetItem(best, MagIn) : Mags.RemoveAt(best);
+        Mags = (MagIn > 0 ? Mags.SetItem(best, MagIn) : Mags.RemoveAt(best)).Sort(); // sorted: started ones to the left, full ones to the right
         MagIn = fresh;
         ReloadStart = -1;
     }

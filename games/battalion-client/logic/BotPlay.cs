@@ -48,6 +48,7 @@ void BotPlay(Written<long> FrameCount)
             };
             if (phase is > 11 and < 15) c = c with { Tool = 1, AimPitchTo = phase < 11.8f ? -0.3f : -1.05f, Fire = phase < 11.8f, Zoom = false, Reload = phase is > 12 and < 12.1f or > 13 and < 14.8f }; // a burst, it swaps the magazine (a tap of R), then looks at it (R held)
         }
+        else if (Args.Bot == "edge" && Seat == 0) c = c with { Aim = true, AimYawTo = MathF.PI, AimPitchTo = 0, Move = new Vector2(0, 1), Sprint = true }; // sprints south off the map (the killbox)
         else if (Args.Bot == "checker" && Seat == 0) // looks a little up, fires a burst, then holds R a while to look at the rig, again and again
         {
             float s = t % 6;

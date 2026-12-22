@@ -75,6 +75,16 @@ void Move(Written<float> DeltaTime)
         if (keys != had) StanceWas = keys;
         if (st != Stance) Stance = st;
     }
+    // the killbox: on foot below the lowest ground (20 m under sea level) or 40 m past the map's edge, he is put back where he would respawn
+    // (at the killhouse's door if he fell from there)
+    if (seat == 0 && !inCraft && Server.Me.Exists && clock - FallPlace.At > 2
+        && (Body.Player.Y < -20 || Body.Player.X < -40 || Body.Player.Z < -40 || Body.Player.X > Server.Width + 40 || Body.Player.Z > Server.Depth + 40))
+    {
+        bool kh = Server.KillX != 0 && MathF.Abs(Body.Player.X - Server.KillX) < 25 && MathF.Abs(Body.Player.Z - Server.KillZ) < 17;
+        FallPlace = kh ? new Place(clock, Server.KillX + 3 + (Server.MyId % 3) * 1.5f, Server.KillZ + 21)
+            : new Place(clock, Server.StartX - 18 - 100 + (Server.MyId % 6) * 3, Server.StartZ + 4 + (Server.MyId / 6 % 3) * 3);
+        FallNote = new Note("fell off the map: back at the start", clock);
+    }
     // the crosshair (not the view) drifts: a slow wander that grows when he moves, runs or is in the air and with firing (Bloom), less crouched
     // or prone and aiming down the sights, with a bounce in step while he moves; shot kicks (Weapons) settle back into it at the gun's rate
     if (seat == 0 && !inCraft && !Down)

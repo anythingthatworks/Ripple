@@ -191,18 +191,15 @@ public partial class PlayerController : CharacterBody3D
         if (_cmd.Eye >= 0.4f && _cmd.Eye < 0.9f && !rig.Check) _rig.Visible = false; // prone: lying on it
         _rig.Position = lying ? new Vector3(0, Camera.Position.Y - 0.2f, -0.42f) : new Vector3(0, Camera.Position.Y - 0.5f, -0.11f); // close against the belly: seen only looking well down (lying downed: just before his face, above the ground)
         _rig.Rotation = new Vector3(lying ? 0.9f : 0, 0, 0);
-        // each pouch's magazine, standing as high as it is full; the one a swap takes (the fullest) is out of its pouch from when the hand reaches it
-        int taking = -1;
+        // the magazines fill the pouches from the right (the program keeps them sorted: started ones to the left, full ones to the right), so the empty
+        // pouches are on the left; the one a swap takes (the fullest: the rightmost) is out of its pouch from when the hand reaches it
+        int empty = _rigMags.Count - rig.Mags.Length, taking = -1;
         if (rig.Reload >= 0.25f)
-            for (int i = 0; i < rig.Mags.Length; i++) if (taking < 0 || rig.Mags[i] > rig.Mags[taking]) taking = i;
-        for (int i = 0; i < _rigMags.Count; i++)
+            for (int i = 0; i < rig.Mags.Length; i++) if (taking < 0 || rig.Mags[i] >= rig.Mags[taking]) taking = i;
+        for (int p = 0; p < _rigMags.Count; p++)
         {
-            bool has = i < rig.Mags.Length && rig.Mags[i] > 0 && i != taking;
-            _rigMags[i].Visible = has;
-            if (!has) continue;
-            float fill = Mathf.Clamp((float)rig.Mags[i] / Mathf.Max(1, rig.Cap), 0, 1);
-            _rigMags[i].Scale = new Vector3(1, 0.3f + 0.7f * fill, 1);
-            _rigMags[i].Position = new Vector3(0, 0.035f - 0.035f * (1 - fill), 0);
+            int i = p - empty;
+            _rigMags[p].Visible = i >= 0 && i < rig.Mags.Length && rig.Mags[i] > 0 && i != taking;
         }
         float s = rig.Check ? 1 : rig.Reload < 0 ? 0 : Mathf.Min(1, Mathf.Sin(Mathf.Clamp(rig.Reload, 0, 1) * Mathf.Pi) * 1.6f);
         _held.Visible = _heldCount.Visible = rig.Check && onFoot;

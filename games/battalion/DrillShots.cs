@@ -1,2 +1,2 @@
-// The killhouse's rounds of the last second and a half.
+// The killhouse's bolts of the last 2.5 s.
 ImmutableArray<DrillShot> DrillShots = ImmutableArray<DrillShot>.Empty;

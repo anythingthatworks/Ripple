@@ -118,18 +118,14 @@ public partial class PlayerController : CharacterBody3D
                 _gunMag = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.03f, 0.11f, 0.05f) }, Position = new Vector3(0, -0.08f, -0.06f), Rotation = new Vector3(0.25f, 0, 0), MaterialOverride = metal };
                 break;
             case "shield":
-                // a pistol in the right hand, and the shield on the left arm: a dark slab across the left of the view with a glass slit to look through
+                // a pistol in the right hand, and the force field before him (seen from inside: faint, brighter at its edges)
                 Part(new Vector3(0.035f, 0.05f, 0.16f), new Vector3(0, 0.02f, -0.02f), metal);
                 Part(new Vector3(0.03f, 0.09f, 0.04f), new Vector3(0, -0.04f, 0.04f), furniture);
                 _gunMag = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.022f, 0.08f, 0.03f) }, Position = new Vector3(0, -0.07f, 0.04f), MaterialOverride = metal };
                 if (_shield == null)
                 {
-                    _shield = new Node3D { Position = new Vector3(-0.4f, -0.2f, -0.55f), Rotation = new Vector3(0, 0.45f, 0), Scale = new Vector3(0.7f, 0.7f, 0.7f) };
-                    StandardMaterial3D plate = new StandardMaterial3D { AlbedoColor = new Color(0.12f, 0.13f, 0.12f), Roughness = 0.5f, Metallic = 0.3f };
-                    _shield.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.42f, 0.55f, 0.025f) }, Position = new Vector3(0, -0.12f, 0), MaterialOverride = plate });
-                    _shield.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.42f, 0.06f, 0.025f) }, Position = new Vector3(0, 0.27f, 0), MaterialOverride = plate });
-                    _shield.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.22f, 0.06f, 0.01f) }, Position = new Vector3(0.1f, 0.2f, 0), MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.4f, 0.6f, 0.7f, 0.35f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Metallic = 0.6f, Roughness = 0.05f } }); // the slit's glass
-                    _shield.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.2f, 0.06f, 0.025f) }, Position = new Vector3(-0.11f, 0.2f, 0), MaterialOverride = plate });
+                    _shield = new Node3D();
+                    _shield.AddChild(ForceField.Make(-1.55f, 0.35f, 0.78f, 0.9f, 0.18f)); // the eye 1.6 m up: the field from the ground to over his head
                     _gun.GetParent().AddChild(_shield); // wherever the viewmodel is
                 }
                 break;

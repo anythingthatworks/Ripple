@@ -318,7 +318,43 @@ void Players(ImmutableArray<NetClient> Clients)
         else if (KillhouseEmpty == -1) KillhouseEmpty = SimTime;
         bool refill = !anyone && KillhouseEmpty >= 0 && SimTime - KillhouseEmpty > 2;
         if (refill) KillhouseEmpty = -2;
-        ImmutableArray<DrillShot>.Builder fired = DrillShots.Where(x => SimTime - x.T < 1.5f).ToImmutableArray().ToBuilder();
+        ImmutableArray<DrillShot>.Builder fired = DrillShots.Where(x => SimTime - x.T < 2.5f).ToImmutableArray().ToBuilder();
+        // bolts reaching where they were aimed: a hit if the player is still there (within 0.45 m of its line) and no force field is in the way
+        for (int si = 0; si < fired.Count; si++)
+        {
+            DrillShot s = fired[si];
+            if (s.Done || SimTime < s.Arrive) continue;
+            Vector3 dir = Vector3.Normalize(s.To - s.From);
+            Vector3 at = s.From + dir * ((s.Arrive - s.T) * 120 + 1.5f);
+            Vector3 end = s.To;
+            bool blocked = false, hit = false;
+            float nearest = 2;
+            foreach ((Entity se, PlayerPose sp) in Pose)
+            {
+                if (sp.Seat != 0 || !Kit.Has(se) || Kit[se] != "shield" || !Combat.Has(se) || Combat[se].BleedUntil >= 0 || Combat[se].DownUntil >= 0) continue;
+                float sh = ShieldHit(sp.Position, sp.Yaw, s.From, at);
+                if (sh >= 0 && sh < nearest) { nearest = sh; blocked = true; end = Vector3.Lerp(s.From, at, sh); }
+            }
+            Entity pe = new Entity(s.Target);
+            if (!blocked && Pose.Has(pe) && Combat.Has(pe) && Combat[pe].BleedUntil < 0 && Combat[pe].DownUntil < 0 && Pose[pe].Seat == 0)
+            {
+                Vector3 chest = Pose[pe].Position + new Vector3(0, 1.2f, 0);
+                float along = Vector3.Dot(chest - s.From, dir);
+                Vector3 off = chest - (s.From + dir * along);
+                if (along > 0 && along < (s.Arrive - s.T) * 120 + 3 && off.Length() < 0.45f) { hit = true; end = s.From + dir * along; }
+            }
+            fired[si] = s with { Done = true, Hit = hit, To = end };
+            if (!hit) continue;
+            float left = (Strength.Has(pe) ? Strength[pe] : 100) - 25;
+            if (left <= 1)
+            {
+                // killed in the killhouse: no bleeding out there, straight back (the client puts him at its door)
+                Strength[pe] = c.DownedHp;
+                Combat[pe] = Combat[pe] with { BleedUntil = SimTime };
+                notes.Add($"t{SimTime:0} Blue {(NetPlayer.Has(pe) ? NetPlayer[pe].Name : "player")} down by Red killhouse");
+            }
+            else Strength[pe] = left;
+        }
         foreach ((Entity d, DrillMan dm0) in Drill)
         {
             if (gone.Contains(d.Id)) continue;
@@ -358,20 +394,9 @@ void Players(ImmutableArray<NetClient> Clients)
                             bool hit = Hash01(key, 1) < 0.4f;
                             Vector3 aim = target.P + new Vector3(0, 1.2f, 0);
                             Vector3 to = hit ? aim : aim + new Vector3(Hash01(key, 2) * 2 - 1, Hash01(key, 3) * 1.5f - 0.5f, Hash01(key, 4) * 2 - 1) * 1.5f;
-                            fired.Add(new DrillShot(SimTime, eye, eye + Vector3.Normalize(to - eye) * (Vector3.Distance(eye, to) + (hit ? 0 : 30)), hit));
+                            float dist = Vector3.Distance(eye, to);
+                            fired.Add(new DrillShot(SimTime, eye, eye + Vector3.Normalize(to - eye) * (dist + 40), false, target.E.Id, SimTime + dist / 120, false));
                             dm = dm with { NextShot = SimTime + 0.45f + Hash01(key, 5) * 0.4f };
-                            Entity pe = target.E;
-                            if (hit && Combat[pe].BleedUntil < 0)
-                            {
-                                float left = (Strength.Has(pe) ? Strength[pe] : 100) - 25;
-                                if (left <= 1)
-                                {
-                                    Strength[pe] = c.DownedHp;
-                                    Combat[pe] = Combat[pe] with { BleedUntil = SimTime + c.BleedSeconds };
-                                    notes.Add($"t{SimTime:0} Blue {(NetPlayer.Has(pe) ? NetPlayer[pe].Name : "player")} down by Red killhouse");
-                                }
-                                else Strength[pe] = left;
-                            }
                         }
                     }
                     else if (dm.SeenAt >= 0) dm = dm with { SeenAt = -1 };

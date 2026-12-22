@@ -123,27 +123,37 @@ public partial class DrillView : Node3D
         return new MeshInstance3D { Mesh = st.Commit(), MaterialOverride = m };
     }
 
-    /// <summary>The killhouse men's rounds: a bright streak along the last part of each, for a moment.</summary>
+    private readonly List<MeshInstance3D> _bolts = new();
+
+    /// <summary>The killhouse men's bolts: glowing red streaks flying at 120 m/s (the server's speed), gone where they hit.</summary>
     private void Tracers()
     {
         List<DrillShotInfo> shots = _net.DrillShots;
-        float now = _net.SimTime;
-        ImmediateMesh m = null;
+        float now = _net.SimTime + (float)(Time.GetTicksMsec() / 1000.0 - _shotsAt);
+        if (_net.SimTime != _lastSim) { _lastSim = _net.SimTime; _shotsAt = Time.GetTicksMsec() / 1000.0; now = _net.SimTime; }
+        int used = 0;
         foreach (DrillShotInfo s in shots)
         {
-            float age = now - s.T;
-            if (age < 0 || age > 0.25f) continue;
-            m ??= new ImmediateMesh();
+            float head = (now - s.T) * 120, len = s.From.DistanceTo(s.To);
+            if (head < 0 || head - 5 > len) continue;
+            if (used == _bolts.Count)
+            {
+                StandardMaterial3D glow = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(1f, 0.3f, 0.2f), EmissionEnabled = true, Emission = new Color(1f, 0.25f, 0.15f), EmissionEnergyMultiplier = 10 };
+                MeshInstance3D b = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.09f, 0.09f, 1) }, MaterialOverride = glow, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                AddChild(b);
+                _bolts.Add(b);
+            }
             Vector3 dir = (s.To - s.From).Normalized();
-            float len = s.From.DistanceTo(s.To);
-            float head = Mathf.Min(len, 8 + age * 600);
-            m.SurfaceBegin(Mesh.PrimitiveType.Lines);
-            m.SurfaceSetColor(new Color(1f, 0.85f, 0.4f));
-            m.SurfaceAddVertex(s.From + dir * Mathf.Max(0, head - 8));
-            m.SurfaceSetColor(new Color(1f, 0.95f, 0.7f));
-            m.SurfaceAddVertex(s.From + dir * head);
-            m.SurfaceEnd();
+            float h = Mathf.Min(head, len), t = Mathf.Max(0, head - 5);
+            MeshInstance3D bolt = _bolts[used++];
+            bolt.Visible = h > t;
+            if (h <= t) continue;
+            Vector3 mid = s.From + dir * ((h + t) / 2);
+            Basis basis = Basis.LookingAt(dir, Mathf.Abs(dir.Y) > 0.99f ? Vector3.Right : Vector3.Up).Scaled(new Vector3(1, 1, h - t));
+            bolt.GlobalTransform = new Transform3D(basis, mid);
         }
-        _tracers.Mesh = m;
+        for (int i = used; i < _bolts.Count; i++) _bolts[i].Visible = false;
     }
+    private float _lastSim;
+    private double _shotsAt;
 }

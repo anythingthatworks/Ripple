@@ -285,12 +285,12 @@ public partial class UnitsView : Node3D
         }
         if (weapon == 5)
         {
-            // the shield bearer: a pistol, and the ballistic shield held before him (the server's ShieldHit plate: 0.7 by 1.7 m, 0.55 m out)
+            // the shield bearer: a pistol, and on his left forearm the field projector (the field itself is its own node: UpdatePlayers)
             Box(0.2f, hold, z - 0.35f, 0.06f, 0.1f, 0.25f);
-            st.SetColor(new Color(0.14f, 0.15f, 0.14f));
-            Box(0, 0.95f, -0.55f, 0.7f, 1.7f, 0.06f);
-            st.SetColor(new Color(0.45f, 0.65f, 0.75f));
-            Box(0, 1.55f, -0.59f, 0.36f, 0.09f, 0.02f); // the glass slit
+            st.SetColor(new Color(0.2f, 0.22f, 0.25f));
+            Box(-0.24f, 1.05f, -0.2f, 0.12f, 0.1f, 0.3f);
+            st.SetColor(new Color(0.3f, 0.85f, 1f));
+            Box(-0.24f, 1.11f, -0.2f, 0.06f, 0.03f, 0.2f);
             st.SetColor(Colors.White);
             return;
         }
@@ -638,6 +638,11 @@ public partial class UnitsView : Node3D
                 v.Node.Position = v.Node.Position.DistanceTo(target) > 20 ? target : v.Node.Position.Lerp(target, 0.3f);
                 v.Node.Rotation = new Vector3(0, -p.Yaw, p.Down || p.Bleed >= 0 ? Mathf.Pi / 2 : 0); // dead or downed: lying
             }
+            // the shield bearer's force field, up while he is on his feet on foot
+            bool field = p.Kit == "shield" && !p.Down && p.Bleed < 0 && p.Seat == 0;
+            Node3D ff = v.Node.GetNodeOrNull<Node3D>("Field");
+            if (field && ff == null) { ff = ForceField.Make(strength: 0.7f); ff.Name = "Field"; v.Node.AddChild(ff); }
+            if (ff != null) ff.Visible = field;
             v.Label.Text = p.Down ? $"{p.Name} (down)" : p.Name;
             v.Label.Visible = false; // the helmet display names them (HelmetHud)
         }
@@ -820,12 +825,12 @@ public partial class UnitsView : Node3D
     private static float ShieldHit(Vector3 p, float yaw, Vector3 a, Vector3 b)
     {
         Vector3 fwd = new Vector3(Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)), right = new Vector3(Mathf.Cos(yaw), 0, Mathf.Sin(yaw));
-        Vector3 c = p + fwd * 0.55f + new Vector3(0, 0.95f, 0);
+        Vector3 c = p + fwd * 0.75f + new Vector3(0, 1.0f, 0);
         float da = (a - c).Dot(fwd), db = (b - c).Dot(fwd);
         if (da == db || (da > 0) == (db > 0)) return -1;
         float t = da / (da - db);
         Vector3 q = a.Lerp(b, t) - c;
-        return Mathf.Abs(q.Dot(right)) <= 0.35f && Mathf.Abs(q.Y) <= 0.85f ? t : -1;
+        return Mathf.Abs(q.Dot(right)) <= 0.6f && Mathf.Abs(q.Y) <= 0.95f ? t : -1;
     }
 
     private void UpdateFx()

@@ -8,6 +8,6 @@ void PickKit(bool WantsKit)
         KitNote = new Note("change kit at the start, or while dead", Time);
         return;
     }
-    KitPicked = KitChoice switch { "rifle" => "mg", "mg" => "at", "at" => "medic", "medic" => "leader", _ => "rifle" };
+    KitPicked = KitChoice switch { "rifle" => "mg", "mg" => "at", "at" => "medic", "medic" => "shield", "shield" => "leader", _ => "rifle" };
     KitNote = new Note($"kit: {KitName(KitPicked)}", Time);
 }

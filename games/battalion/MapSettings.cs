@@ -1,1 +1,1 @@
-MapCfg MapSettings = new MapCfg { W = 44, H = 72, Entries = 1, Cities = 2, Factories = 0, Oil = 0, Rivers = 0, LakeChance = 0 }; // the mission's 2 × 3 km (the war's: new MapCfg())
+MapCfg MapSettings = new MapCfg { W = 76, H = 72, Entries = 1, Cities = 2, Factories = 0, Oil = 0, Rivers = 0, LakeChance = 0 }; // the mission's 3.8 × 3 km (wide: room to go round the gun's defences) (the war's: new MapCfg())

@@ -1,9 +1,10 @@
 // Every AI unit moves along its plan; then units answer their triggers (arrived, no path). While Config.SquadsHold, squads move only to
 // the hex their battalion's orders give them (to a post, AddBattalion; around their lead, SupportPhase; storming, AssaultPhase; back home, FallBackPhase), on foot or by truck (RidePhase). A
 // battalion marches together: squads that get ahead of the lead squad wait for it, and it waits for those behind.
-void MovePhase(World w, StrategyMap s)
+void MovePhase(World w, StrategyMap s, Mission plan)
 {
     float dt = w.C.TickDt * w.C.Pace;
+    if (w.C.Mission) PatrolPhase(w, plan);
     FallBackPhase(w, s);
     AssaultPhase(w, s);
     RidePhase(w);

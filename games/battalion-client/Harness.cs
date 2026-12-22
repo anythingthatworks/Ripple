@@ -56,6 +56,7 @@ public partial class Main
             if (args[i] == "--watch-flak") _watchFlak = v == "1";
             if (args[i] == "--watch-gepard") _gepardAt = F();
             if (args[i] == "--watch-heron") _heronAt = F();
+            if (args[i] == "--watch-mates") _matesAt = F();
             if (args[i] == "--strategy") _strategyAtStart = v == "1";
             if (args[i] == "--ov-zoom") _ovStartZoom = F();
             if (args[i] == "--ov-hex") _ovStartHex = int.Parse(v);
@@ -80,6 +81,19 @@ public partial class Main
         if (_pickAt >= 0 && _clock > _pickAt && _spectator.Active) { _pickAt = -1; PickNearestRed(); }
         if (_watchFlak && _net.Flak.Count > 0 && _terrain?.Map != null) { _watchFlak = false; WatchFlak(); }
         if (_gepardAt >= 0 && _clock > _gepardAt && _terrain?.Map != null) WatchGepard();
+        if (_matesAt >= 0 && _clock > _matesAt)
+        {
+            System.Collections.Generic.List<PlayerView> others = _net.Players.Values.Where(p => p.Client != _net.MyId && p.Seat == 0 && !p.Down).ToList();
+            if (others.Count > 0)
+            {
+                _matesAt = -1;
+                Vector3 mid = new Vector3(others.Average(p => p.X), others.Average(p => p.Y), others.Average(p => p.Z));
+                float yaw = others[0].Yaw;
+                Vector3 fwd = new Vector3(Mathf.Sin(yaw), 0, -Mathf.Cos(yaw));
+                _spectator.Enter(new Transform3D(Basis.Identity, mid + fwd * 9 + new Vector3(0, 2.2f, 0)).LookingAt(mid + new Vector3(0, 1, 0), Vector3.Up));
+                Log("watching the mates");
+            }
+        }
         if (_heronAt >= 0 && _clock > _heronAt && _units.Craft != null && _units.Craft.Visible)
         {
             _heronAt = -1;
@@ -283,6 +297,7 @@ public partial class Main
     }
 
     /// <summary>--watch-gepard s: after s seconds, the debug camera 14 m off the first Gepard (a Red tank), a little above, looking at it.</summary>
+    private float _matesAt = -1; // --watch-mates s: the debug camera in front of the other players, to see their kits
     private float _gepardAt = -1, _heronAt = -1; // --watch-heron s: the debug camera off the gunship's quarter
     private void WatchGepard()
     {

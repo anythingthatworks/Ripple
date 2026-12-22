@@ -7,7 +7,7 @@ void FireTick(Rising FireNow)
     World w = MakeWorld(Map, Settings, Battle, AllUnits);
     // where each unit's bodies are, and where its men fire from (out of their cover); worked out when asked for
     ObstacleGrid obs = Obstacles;
-    System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<Hitbox>> bodies = Hitboxes.GroupBy(h => h.Unit).ToDictionary(g => g.Key, g => g.ToList());
+    System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<Hitbox>> bodies = Hitboxes.Where(h => h.Body != -3).GroupBy(h => h.Unit).ToDictionary(g => g.Key, g => g.ToList());
     System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<Vector3>> eyes = new System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<Vector3>>();
     System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<Vector3>> launchers = new System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<Vector3>>(); // and where its man with the rocket launcher does
     bool Clear(UnitState u, UnitState e, bool launcher)

@@ -84,7 +84,7 @@ void Players(ImmutableArray<NetClient> Clients)
         bool down = Combat.Has(e) && Combat[e].DownUntil >= 0;
         bool wasDown = NetPlayer.Has(e) && NetPlayer[e].Down;
         bool bleeding = !down && Combat.Has(e) && Combat[e].BleedUntil >= 0; // downed: lying there, fighting on, bleeding out
-        string kit = ci.Kit is "mg" or "at" or "medic" ? ci.Kit : ci.Kit == "leader" && ci.Id == leader ? "leader" : "rifle";
+        string kit = ci.Kit is "mg" or "at" or "medic" or "shield" ? ci.Kit : ci.Kit == "leader" && ci.Id == leader ? "leader" : "rifle";
         if (!Kit.Has(e) || Kit[e] != kit) Kit[e] = kit;
         if (down || bleeding)
         {

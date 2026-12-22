@@ -11,6 +11,8 @@ ImmutableArray<Hitbox> Hitboxes
             if (p.Seat != 0 || (Combat.Has(e) && Combat[e].DownUntil >= 0)) continue;
             bool prone = Combat.Has(e) && Combat[e].BleedUntil >= 0; // downed: lying down
             all.Add(new Hitbox(-1, e.Id, Side.Has(e) ? Side[e] : 0, UnitType.Player, p.Position, p.Position, p.Yaw, prone ? 2 : 0));
+            // a shield bearer's shield (Body -3): it stops rounds, his and those of whoever is behind it (not while he is down)
+            if (!prone && Kit.Has(e) && Kit[e] == "shield") all.Add(new Hitbox(-3, e.Id, Side.Has(e) ? Side[e] : 0, UnitType.Player, p.Position, p.Position, p.Yaw));
         }
         foreach ((Entity e, VehicleState v) in Vehicle)
         {

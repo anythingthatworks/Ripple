@@ -33,6 +33,7 @@ public partial class UnitsView : Node3D
     private readonly Dictionary<string, MultiMesh> _alive = new();
     private readonly Dictionary<string, MultiMesh> _dead = new();
     private readonly Dictionary<int, (Node3D Node, Label3D Label)> _players = new();
+    private readonly Dictionary<int, string> _playerLook = new(); // which kit's model each is drawn with
     /// <summary>Where each other player aboard the dropship is drawn, in its frame (eased toward the server's).</summary>
     private readonly Dictionary<int, Vector3> _aboard = new();
     /// <summary>The players' dropship (players aboard are drawn in its frame).</summary>
@@ -104,7 +105,7 @@ public partial class UnitsView : Node3D
             {
                 Multimesh = mm,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-                MaterialOverride = new StandardMaterial3D { AlbedoColor = col, EmissionEnabled = true, Emission = col, EmissionEnergyMultiplier = 6 },
+                MaterialOverride = new StandardMaterial3D { AlbedoColor = col, EmissionEnabled = true, Emission = col, EmissionEnergyMultiplier = cls == "red" ? 10 : 6 },
             });
             _boltMesh[cls] = mm;
         }
@@ -136,6 +137,10 @@ public partial class UnitsView : Node3D
         {
             case "Inf": case "Inf1": case "Inf2": Soldier(st, kind.Length == 3 ? 0 : kind[^1] - '0', 1); break;
             case "Mg": case "Mg1": case "Mg2": Soldier(st, kind.Length == 2 ? 0 : kind[^1] - '0', 2); break;
+            case "Medic": Soldier(st, 0, 3); break;   // players' kits (standing)
+            case "Leader": Soldier(st, 0, 4); break;
+            case "ShieldMan": Soldier(st, 0, 5); break;
+            case "AtMan": Soldier(st, 0, 1); st.SetColor(new Color(0.55f, 0.6f, 0.35f)); SlungLauncher(st, 0); break;
             case "Slung": case "Slung1": case "Slung2": SlungLauncher(st, kind.Length == 5 ? 0 : kind[^1] - '0'); break;
             case "Rocket": case "Rocket1": case "Rocket2": Soldier(st, kind.Length == 6 ? 0 : kind[^1] - '0', 0); break;
             case "Tube": case "Tube1": case "Tube2": Launcher(st, kind.Length == 4 ? 0 : kind[^1] - '0'); break;
@@ -263,6 +268,45 @@ public partial class UnitsView : Node3D
         if (weapon == 0) return;
         st.SetColor(new Color(0.25f, 0.25f, 0.25f));
         if (weapon == 1) { Box(0.2f, hold, z - 0.45f, 0.08f, 0.1f, 0.9f); return; }
+        float back = stance == 2 ? 0.36f : stance == 1 ? 0.83f : 1.2f; // the middle of his back
+        float backZ = stance == 2 ? -0.15f : stance == 1 ? 0.14f : 0.2f;
+        if (weapon == 3)
+        {
+            // the medic: a short submachine gun, and a white bag with a red cross on his back
+            Box(0.2f, hold, z - 0.3f, 0.08f, 0.11f, 0.5f);
+            Box(0.2f, hold - 0.12f, z - 0.32f, 0.05f, 0.18f, 0.06f);
+            st.SetColor(new Color(0.95f, 0.95f, 0.92f));
+            if (stance == 2) Box(0, back + 0.2f, backZ, 0.42f, 0.14f, 0.4f); else Box(0, back, backZ + 0.08f, 0.42f, 0.4f, 0.16f);
+            st.SetColor(new Color(0.85f, 0.08f, 0.06f));
+            if (stance == 2) { Box(0, back + 0.28f, backZ, 0.08f, 0.02f, 0.26f); Box(0, back + 0.28f, backZ, 0.26f, 0.02f, 0.08f); }
+            else { Box(0, back, backZ + 0.17f, 0.08f, 0.26f, 0.02f); Box(0, back, backZ + 0.17f, 0.26f, 0.08f, 0.02f); }
+            st.SetColor(Colors.White);
+            return;
+        }
+        if (weapon == 5)
+        {
+            // the shield bearer: a pistol, and the ballistic shield held before him (the server's ShieldHit plate: 0.7 by 1.7 m, 0.55 m out)
+            Box(0.2f, hold, z - 0.35f, 0.06f, 0.1f, 0.25f);
+            st.SetColor(new Color(0.14f, 0.15f, 0.14f));
+            Box(0, 0.95f, -0.55f, 0.7f, 1.7f, 0.06f);
+            st.SetColor(new Color(0.45f, 0.65f, 0.75f));
+            Box(0, 1.55f, -0.59f, 0.36f, 0.09f, 0.02f); // the glass slit
+            st.SetColor(Colors.White);
+            return;
+        }
+        if (weapon == 4)
+        {
+            // the leader: a rifle with a scope and a grenade launcher under it, a radio on his back with a tall whip aerial
+            Box(0.2f, hold, z - 0.45f, 0.08f, 0.1f, 0.9f);
+            Box(0.2f, hold + 0.1f, z - 0.35f, 0.07f, 0.07f, 0.3f);
+            Box(0.2f, hold - 0.1f, z - 0.65f, 0.09f, 0.09f, 0.3f);
+            st.SetColor(new Color(0.3f, 0.32f, 0.22f));
+            if (stance == 2) Box(0, back + 0.18f, backZ, 0.34f, 0.12f, 0.36f); else Box(0, back, backZ + 0.07f, 0.34f, 0.36f, 0.14f);
+            st.SetColor(new Color(0.1f, 0.1f, 0.1f));
+            if (stance == 2) Box(0.12f, back + 0.25f, backZ + 0.7f, 0.025f, 0.025f, 1.1f); else Box(0.12f, back + 0.75f, backZ + 0.07f, 0.025f, 1.2f, 0.025f);
+            st.SetColor(Colors.White);
+            return;
+        }
         st.SetColor(new Color(0.12f, 0.12f, 0.12f));
         Box(0.2f, hold, z - 0.35f, 0.13f, 0.17f, 0.8f);
         Box(0.2f, hold + 0.02f, z - 1.05f, 0.06f, 0.06f, 0.7f); // the barrel
@@ -562,9 +606,17 @@ public partial class UnitsView : Node3D
             bool aboard = p.Seat >= 3;
             if (p.Client == _net.MyId || p.Seat is 1 or 2 || (aboard && (Craft == null || !Craft.Visible))) continue;
             seen.Add(p.Id);
+            // the kit's weapon shows: rifle, machine gun, medic, leader, anti-tank
+            string look = p.Kit switch { "mg" => "Mg", "medic" => "Medic", "leader" => "Leader", "at" => "AtMan", "shield" => "ShieldMan", _ => "Inf" };
+            if (_players.TryGetValue(p.Id, out (Node3D Node, Label3D Label) had) && _playerLook.TryGetValue(p.Id, out string was0) && was0 != look)
+            {
+                ((MeshInstance3D)had.Node).Mesh = MeshFor(look);
+                _playerLook[p.Id] = look;
+            }
             if (!_players.TryGetValue(p.Id, out (Node3D Node, Label3D Label) v))
             {
-                MeshInstance3D node = new MeshInstance3D { Mesh = MeshFor("Inf"), MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.4f, 0.75f, 1f) } };
+                _playerLook[p.Id] = look;
+                MeshInstance3D node = new MeshInstance3D { Mesh = MeshFor(look), MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.4f, 0.75f, 1f), VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true } };
                 Label3D label = new Label3D { Text = p.Name, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, Position = new Vector3(0, 2.4f, 0), FontSize = 48, PixelSize = 0.01f };
                 node.AddChild(label);
                 AddChild(node);
@@ -590,7 +642,7 @@ public partial class UnitsView : Node3D
             v.Label.Visible = false; // the helmet display names them (HelmetHud)
         }
         foreach (int id in new List<int>(_players.Keys))
-            if (!seen.Contains(id)) { _players[id].Node.QueueFree(); _players.Remove(id); }
+            if (!seen.Contains(id)) { _players[id].Node.QueueFree(); _players.Remove(id); _playerLook.Remove(id); }
     }
 
     // ------------------------------------------------------------------ hit boxes (the server's SegHit, same shapes)
@@ -764,6 +816,18 @@ public partial class UnitsView : Node3D
     /// <summary>Heavy weapons charging up: where, since when, for how long, whose.</summary>
     private readonly List<(Vector3 P, float T0, float Life, int Side)> _charges = new();
 
+    /// <summary>Where along a..b a round meets a shield bearer's shield (the server's ShieldHit), or -1.</summary>
+    private static float ShieldHit(Vector3 p, float yaw, Vector3 a, Vector3 b)
+    {
+        Vector3 fwd = new Vector3(Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)), right = new Vector3(Mathf.Cos(yaw), 0, Mathf.Sin(yaw));
+        Vector3 c = p + fwd * 0.55f + new Vector3(0, 0.95f, 0);
+        float da = (a - c).Dot(fwd), db = (b - c).Dot(fwd);
+        if (da == db || (da > 0) == (db > 0)) return -1;
+        float t = da / (da - db);
+        Vector3 q = a.Lerp(b, t) - c;
+        return Mathf.Abs(q.Dot(right)) <= 0.35f && Mathf.Abs(q.Y) <= 0.85f ? t : -1;
+    }
+
     private void UpdateFx()
     {
         float dt = _serverStep; // server time: stands still while it is paused, moves by a frame per step
@@ -811,13 +875,22 @@ public partial class UnitsView : Node3D
             }
             float wall = _terrain.SegObstacle(a, b);
             if (wall >= 0 && wall < best) best = wall;
+            // the shield bearers' shields stop the enemy's rounds (as on the server: ShieldHit)
+            if (s.Side != 0)
+                foreach (PlayerView pl in _net.Players.Values)
+                {
+                    if (pl.Kit != "shield" || pl.Down || pl.Bleed >= 0 || pl.Seat != 0) continue;
+                    float sh = ShieldHit(new Vector3(pl.X, pl.Y, pl.Z), pl.Yaw, a, b);
+                    if (sh >= 0 && sh < best) best = sh;
+                }
             s.Age += dt;
             Vector3 end = best <= 1 ? a.Lerp(b, best) : b;
             Color col = s.Kind is "art" or "rocket" ? new Color(1f, 0.75f, 0.35f) : s.Side == 0 ? new Color(0.6f, 0.8f, 1f) : new Color(1f, 0.55f, 0.4f);
-            _streaks.Add(new Streak { A = a, B = end, T0 = _clock, Life = s.Kind == "art" ? 0.5f : s.Kind == "rocket" ? 0.6f : s.Kind == "tank" ? 0.25f : 0.08f, Width = s.Kind == "art" ? 0.3f : s.Kind == "rocket" ? 0.22f : s.Kind == "tank" ? 0.2f : 0.1f, C = col });
+            _streaks.Add(new Streak { A = a, B = end, T0 = _clock, Life = s.Kind == "art" ? 0.5f : s.Kind == "rocket" ? 0.6f : s.Kind == "tank" ? 0.25f : s.Side == 1 ? 0.18f : 0.08f, Width = s.Kind == "art" ? 0.3f : s.Kind == "rocket" ? 0.22f : s.Kind == "tank" ? 0.2f : 0.1f, C = col });
             if (best > 1)
             {
-                (float w, float l) = s.Kind == "art" ? (0.7f, 2.2f) : s.Kind == "rocket" ? (0.3f, 1.4f) : s.Kind == "tank" ? (0.6f, 4f) : (0.22f, 2.6f); // bolts: fat and bright, to be seen coming
+                // bolts: fat and bright, to be seen coming; the enemy's rifle and machine gun bolts long glowing darts
+                (float w, float l) = s.Kind == "art" ? (0.7f, 2.2f) : s.Kind == "rocket" ? (0.3f, 1.4f) : s.Kind == "tank" ? (0.6f, 4f) : s.Side == 1 ? (0.34f, 6f) : (0.22f, 2.6f);
                 _bolts.Add((b, s.V, s.Kind is "art" or "rocket" ? "art" : s.Side == 0 ? "blue" : "red", w, l));
             }
             if (s.Kind == "rocket")

@@ -68,9 +68,15 @@
                     if (h.Side == r.Side) continue;
                     if (Vector3.DistanceSquared(p, mid) > reach * reach) continue;
                     if (h.Unit != r.Near && passed < 0 && h.Kind != UnitType.Player && NearPath(a, b, p) < 3) passed = h.Unit;
-                    float t = SegHit(h.Kind, p, h.Yaw, a, b, h.Stance);
+                    float t = h.Body == -3 ? ShieldHit(p, h.Yaw, a, b) : SegHit(h.Kind, p, h.Yaw, a, b, h.Stance);
                     if (t < 0 || t >= best) continue;
                     best = t;
+                    if (h.Body == -3)
+                    {
+                        // on a shield: it stops there, harmless
+                        (unit, body, solid) = (-1, -1, true);
+                        continue;
+                    }
                     if (HitsLip(m, hm, p, a, b, t))
                     {
                         // into the edge of his trench

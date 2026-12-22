@@ -23,4 +23,6 @@ record PlanState
     public int With { get; init; } = -1;
     public int Aim { get; init; } = -1;
     public int Post { get; init; } = -1;
+    // A patrol's count of waypoints walked (PatrolPhase; -1: none yet).
+    public int Step { get; init; } = -1;
 }

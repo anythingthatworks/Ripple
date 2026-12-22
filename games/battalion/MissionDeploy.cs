@@ -20,5 +20,17 @@ void MissionDeploy(World w, Mission plan)
         PlanState orders = new PlanState { Kind = "hold", Node = "post", Dest = t, T = w.T, Why = "covering the sky" };
         w.Spawns.Add(new SpawnReq(UnitType.Tank, 1, t, -1, -1, 0, true, orders, $"AA{k}"));
     }
+    // two patrols of two squads, one on each flank: the lead squad walks the beat, the other keeps with it (Lead)
+    for (int which = 0; which < 2; which++)
+    {
+        int[] route = PatrolRoute(w.M, w.C.HexMeters, plan, which);
+        if (route.Length == 0) continue;
+        string name = which == 0 ? "A" : "B";
+        int lead = w.Spawns.Count;
+        PlanState walk = new PlanState { Kind = "patrol", Node = "post", Dest = route[0], Aim = route[1 % route.Length], Step = 0, Until = -1, T = w.T, Why = "on patrol" };
+        w.Spawns.Add(new SpawnReq(UnitType.Inf, 1, route[0], -1, -1, 0, false, walk, $"P{name}1"));
+        int start = w.M.Nb[route[0]].Where(n => !w.M.River[n] && !w.M.Lake[n]).DefaultIfEmpty(route[0]).First();
+        w.Spawns.Add(new SpawnReq(UnitType.Inf, 1, start, -1, lead, 1, false, new PlanState { Kind = "patrol", Node = "post", Dest = start, T = w.T, Why = "on patrol with its lead squad" }, $"P{name}2"));
+    }
     LogEvent(w, $"The great gun at {Tn(w, plan.Gun)} is held by {plan.Posts.Length} squads");
 }

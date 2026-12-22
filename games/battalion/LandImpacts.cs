@@ -77,6 +77,7 @@ void LandImpacts(World w, FireField field, ImmutableArray<Impact> impacts, long 
         Vector3 burst = imp.At + new Vector3(0, 1.2f, 0);
         foreach (Hitbox h in field.Boxes)
         {
+            if (h.Body == -3) continue; // a shield takes no blast
             if (h.Side == r.Side) continue;
             float d = Vector3.Distance(h.To, imp.At);
             if (d > shock) continue;

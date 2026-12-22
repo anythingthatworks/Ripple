@@ -121,7 +121,7 @@ void Weapons(Written<float> Time)
         // the rifle, or the machine gunner's machine gun: faster, and it scatters
         bool cannon = Seat == 2;
         bool mg = hands && kit == "mg";
-        NextFireAt = t + (cannon ? 0.35f : door ? 0.08f : mg ? 0.075f : 0.13f);
+        NextFireAt = t + (cannon ? 0.35f : door ? 0.08f : mg ? 0.075f : kit == "shield" ? 0.2f : 0.13f); // the shield bearer's pistol: slower
         ShotsFired++;
         if (!cannon && !door) MagIn--;
         // the rifle fires from its muzzle, at what the crosshair is on (its tracer shows)

@@ -613,6 +613,7 @@ public partial class Main : Node3D
         _player.CollisionMask = inCraft ? CraftController.ProxyLayer : _terrain.InTrenchCell(_player.GlobalPosition.X, _player.GlobalPosition.Z) ? Terrain.WallLayer | Terrain.TrenchLayer : 1u;
         _player.ViewmodelTo(inCraft ? _craft.AboardCam : _player.Camera);
         _craft.Rider = inCraft ? _player.Camera : null;
+        if (_net.Me() is PlayerView kitMe) _player.SetKit(kitMe.Kit);
         _player.Command(pc);
         _player.ShowRig(Out<RigView>("Rig"), !inCraft && pc.OnFoot && !Out<HoloCmd>("Holo").Out); // the rig hides while the map is out, not to cover it
         _craft.Command(kc);

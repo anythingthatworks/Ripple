@@ -31,15 +31,13 @@ public partial class PlayerController : CharacterBody3D
         AddChild(new CollisionShape3D { Shape = new CapsuleShape3D { Radius = 0.35f, Height = 1.8f }, Position = new Vector3(0, 0.9f, 0) });
         Camera = new Camera3D { Position = new Vector3(0, 1.62f, 0), Fov = 75, Near = 0.05f, Far = 6000 };
         AddChild(Camera);
-        // the rifle, seen in first person
+        // the kit's weapon, seen in first person (built by SetKit)
         StandardMaterial3D metal = new StandardMaterial3D { AlbedoColor = new Color(0.16f, 0.16f, 0.15f), Roughness = 0.6f };
         Node3D gun = new Node3D { Position = new Vector3(0.17f, -0.17f, -0.5f), Rotation = new Vector3(0.02f, 0.05f, 0), Scale = new Vector3(0.75f, 0.75f, 0.75f) };
-        gun.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.045f, 0.075f, 0.36f) }, MaterialOverride = metal });
-        gun.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.018f, 0.018f, 0.3f) }, Position = new Vector3(0, 0.01f, -0.32f), MaterialOverride = metal });
-        _gunMag = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.03f, 0.11f, 0.05f) }, Position = new Vector3(0, -0.08f, -0.06f), Rotation = new Vector3(0.25f, 0, 0), MaterialOverride = metal };
-        gun.AddChild(_gunMag);
         Camera.AddChild(gun);
         _gun = gun;
+        _metal = metal;
+        SetKit("rifle");
         // the laser rangefinder (key 2): a pair of boxy lenses held up in both hands
         StandardMaterial3D olive = new StandardMaterial3D { AlbedoColor = new Color(0.22f, 0.25f, 0.17f), Roughness = 0.8f };
         StandardMaterial3D glass = new StandardMaterial3D { AlbedoColor = new Color(0.05f, 0.06f, 0.1f), Metallic = 0.6f, Roughness = 0.15f };
@@ -75,11 +73,90 @@ public partial class PlayerController : CharacterBody3D
         FloorMaxAngle = Mathf.DegToRad(50);
     }
 
+    private string _kitShown = "";
+    private Node3D _shield; // the shield bearer's shield, on his left arm (kit "shield"; shown on foot whatever he holds)
+    /// <summary>Builds the kit's weapon in the hands: the rifleman's rifle, the machine gunner's heavy belt-fed gun (its ammunition box, a bipod folded
+    /// under the barrel), the medic's short submachine gun, the leader's rifle with a scope and a grenade launcher under the barrel, the anti-tank
+    /// man's short carbine. _gunMag is what comes out at a reload.</summary>
+    public void SetKit(string kit)
+    {
+        if (kit == _kitShown || _gun == null) return;
+        _kitShown = kit;
+        foreach (Node c in _gun.GetChildren()) c.QueueFree();
+        StandardMaterial3D metal = _metal;
+        StandardMaterial3D furniture = new StandardMaterial3D { AlbedoColor = new Color(0.3f, 0.27f, 0.2f), Roughness = 0.85f };
+        StandardMaterial3D ammo = new StandardMaterial3D { AlbedoColor = new Color(0.3f, 0.34f, 0.18f), Roughness = 0.8f };
+        StandardMaterial3D glass = new StandardMaterial3D { AlbedoColor = new Color(0.1f, 0.25f, 0.35f), Metallic = 0.7f, Roughness = 0.1f };
+        void Part(Vector3 size, Vector3 at, StandardMaterial3D m) => _gun.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = size }, Position = at, MaterialOverride = m });
+        void Tube(float r, float len, Vector3 at, StandardMaterial3D m) => _gun.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = r, BottomRadius = r, Height = len }, Position = at, Rotation = new Vector3(Mathf.Pi / 2, 0, 0), MaterialOverride = m });
+        switch (kit)
+        {
+            case "mg":
+                Part(new Vector3(0.07f, 0.1f, 0.42f), Vector3.Zero, metal);                              // the receiver, big and square
+                Tube(0.016f, 0.5f, new Vector3(0, 0.015f, -0.45f), metal);                               // the long barrel
+                Tube(0.03f, 0.22f, new Vector3(0, 0.015f, -0.33f), metal);                                // its cooling jacket
+                Part(new Vector3(0.02f, 0.05f, 0.12f), new Vector3(0, 0.08f, -0.05f), metal);            // the carrying handle
+                Part(new Vector3(0.05f, 0.08f, 0.18f), new Vector3(0, -0.02f, 0.26f), furniture);        // the stock
+                foreach (float s in new[] { -0.02f, 0.02f }) Part(new Vector3(0.01f, 0.01f, 0.22f), new Vector3(s, -0.02f, -0.55f), metal); // the bipod, folded
+                _gunMag = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.1f, 0.1f, 0.12f) }, Position = new Vector3(-0.07f, -0.07f, -0.02f), MaterialOverride = ammo }; // the ammunition box
+                break;
+            case "medic":
+                Part(new Vector3(0.045f, 0.075f, 0.2f), Vector3.Zero, metal);                            // a short boxy body
+                Tube(0.014f, 0.1f, new Vector3(0, 0.01f, -0.14f), metal);                                // a stubby barrel
+                Part(new Vector3(0.03f, 0.03f, 0.05f), new Vector3(0, 0.01f, -0.21f), metal);            // its suppressor-like muzzle
+                Part(new Vector3(0.01f, 0.05f, 0.16f), new Vector3(0, -0.005f, 0.17f), metal);           // the folding wire stock
+                Part(new Vector3(0.03f, 0.06f, 0.03f), new Vector3(0, -0.06f, 0.05f), furniture);        // the grip
+                _gunMag = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.025f, 0.16f, 0.035f) }, Position = new Vector3(0, -0.11f, -0.04f), MaterialOverride = metal }; // a long straight magazine
+                break;
+            case "leader":
+                Part(new Vector3(0.045f, 0.075f, 0.36f), Vector3.Zero, metal);
+                Tube(0.009f, 0.3f, new Vector3(0, 0.01f, -0.32f), metal);
+                Tube(0.022f, 0.16f, new Vector3(0, 0.07f, -0.02f), metal);                               // the scope
+                Tube(0.024f, 0.012f, new Vector3(0, 0.07f, -0.105f), glass);                             // its lens
+                Tube(0.028f, 0.16f, new Vector3(0, -0.05f, -0.24f), furniture);                          // the grenade launcher under the barrel
+                Part(new Vector3(0.05f, 0.07f, 0.16f), new Vector3(0, -0.01f, 0.24f), furniture);
+                _gunMag = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.03f, 0.11f, 0.05f) }, Position = new Vector3(0, -0.08f, -0.06f), Rotation = new Vector3(0.25f, 0, 0), MaterialOverride = metal };
+                break;
+            case "shield":
+                // a pistol in the right hand, and the shield on the left arm: a dark slab across the left of the view with a glass slit to look through
+                Part(new Vector3(0.035f, 0.05f, 0.16f), new Vector3(0, 0.02f, -0.02f), metal);
+                Part(new Vector3(0.03f, 0.09f, 0.04f), new Vector3(0, -0.04f, 0.04f), furniture);
+                _gunMag = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.022f, 0.08f, 0.03f) }, Position = new Vector3(0, -0.07f, 0.04f), MaterialOverride = metal };
+                if (_shield == null)
+                {
+                    _shield = new Node3D { Position = new Vector3(-0.4f, -0.2f, -0.55f), Rotation = new Vector3(0, 0.45f, 0), Scale = new Vector3(0.7f, 0.7f, 0.7f) };
+                    StandardMaterial3D plate = new StandardMaterial3D { AlbedoColor = new Color(0.12f, 0.13f, 0.12f), Roughness = 0.5f, Metallic = 0.3f };
+                    _shield.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.42f, 0.55f, 0.025f) }, Position = new Vector3(0, -0.12f, 0), MaterialOverride = plate });
+                    _shield.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.42f, 0.06f, 0.025f) }, Position = new Vector3(0, 0.27f, 0), MaterialOverride = plate });
+                    _shield.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.22f, 0.06f, 0.01f) }, Position = new Vector3(0.1f, 0.2f, 0), MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.4f, 0.6f, 0.7f, 0.35f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Metallic = 0.6f, Roughness = 0.05f } }); // the slit's glass
+                    _shield.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.2f, 0.06f, 0.025f) }, Position = new Vector3(-0.11f, 0.2f, 0), MaterialOverride = plate });
+                    _gun.GetParent().AddChild(_shield); // wherever the viewmodel is
+                }
+                break;
+            case "at":
+                Part(new Vector3(0.045f, 0.075f, 0.26f), Vector3.Zero, metal);                           // a short carbine
+                Tube(0.009f, 0.16f, new Vector3(0, 0.01f, -0.2f), metal);
+                Part(new Vector3(0.02f, 0.06f, 0.14f), new Vector3(0, -0.005f, 0.19f), metal);
+                _gunMag = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.03f, 0.1f, 0.05f) }, Position = new Vector3(0, -0.075f, -0.04f), Rotation = new Vector3(0.25f, 0, 0), MaterialOverride = metal };
+                break;
+            default: // the rifleman's rifle, with a wooden stock
+                Part(new Vector3(0.045f, 0.075f, 0.36f), Vector3.Zero, metal);
+                Tube(0.009f, 0.3f, new Vector3(0, 0.01f, -0.32f), metal);
+                Part(new Vector3(0.05f, 0.07f, 0.16f), new Vector3(0, -0.01f, 0.24f), furniture);
+                Part(new Vector3(0.05f, 0.04f, 0.14f), new Vector3(0, -0.02f, -0.12f), furniture);       // the handguard
+                _gunMag = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.03f, 0.11f, 0.05f) }, Position = new Vector3(0, -0.08f, -0.06f), Rotation = new Vector3(0.25f, 0, 0), MaterialOverride = metal };
+                break;
+        }
+        _gun.AddChild(_gunMag);
+        if (_shield != null) _shield.Visible = kit == "shield";
+    }
+
     /// <summary>This frame's command from the program.</summary>
     public void Command(PlayerCmd cmd)
     {
         _cmd = cmd;
         _gun.Visible = cmd.Tool == 1;
+        if (_shield != null) _shield.Visible = _kitShown == "shield" && cmd.Eye > 0.9f; // dropped while he lies downed
         _finder.Visible = cmd.Tool == 2;
         _tube.Visible = cmd.Tool == 3;
         Camera.Position = new Vector3(0, Mathf.Lerp(Camera.Position.Y, cmd.Eye, 0.12f), 0); // lower lying downed
@@ -133,6 +210,7 @@ public partial class PlayerController : CharacterBody3D
         _held.Reparent(cam, false);
         _heldCount.Reparent(cam, false);
         _tube.Reparent(cam, false);
+        _shield?.Reparent(cam, false);
     }
 
     public override void _PhysicsProcess(double delta)

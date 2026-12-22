@@ -5,6 +5,7 @@
 // and on the way there ranges the ground ahead every three seconds).
 // "ui" (the UI test area) stays about its spot facing Red: it pings and lases the soldiers it sees, side-steps now and then, and holds the map out a while,
 // zooming and drawing. "drag" drags a downed mate back to the start. "map" holds the hologram map out, pinging and drawing on it. "pilot", "rider", "chin" and "jumper" fly, ride, man the chin gun and jump out of the dropship (CraftBot).
+// "killlase" goes into the killhouse like "killhouse" but lases its men for the escort; "checker" fires and holds R to look at the rig.
 // "diver" tries the stances: a sprint and a dive prone, firing prone, crouched and standing.
 // Four times a second it asks which of the nearest enemies it can see.
 void BotPlay(Written<long> FrameCount)
@@ -47,7 +48,12 @@ void BotPlay(Written<long> FrameCount)
             };
             if (phase is > 11 and < 15) c = c with { Tool = 1, AimPitchTo = phase < 11.8f ? -0.3f : -1.05f, Fire = phase < 11.8f, Zoom = false, Reload = phase is > 12 and < 12.1f or > 13 and < 14.8f }; // a burst, it swaps the magazine (a tap of R), then looks at it (R held)
         }
-        else if (Args.Bot == "killhouse" && Seat == 0 && Server.KillX != 0)
+        else if (Args.Bot == "checker" && Seat == 0) // looks a little up, fires a burst, then holds R a while to look at the rig, again and again
+        {
+            float s = t % 6;
+            c = c with { Tool = 1, Look = s < 0.2f ? new Vector2(0, -20) : Vector2.Zero, Fire = s > 1 && s < 2, Reload = s > 3 && s < 4.5f };
+        }
+        else if ((Args.Bot == "killhouse" || Args.Bot == "killlase") && Seat == 0 && Server.KillX != 0)
         {
             // to the killhouse's south door, in, and on into the south-east room, firing at the men it sees
             Vector3 k = new Vector3(Server.KillX, 0, Server.KillZ);
@@ -63,7 +69,7 @@ void BotPlay(Written<long> FrameCount)
             (EnemyBody target, float _) = NearestEnemy(Server.Enemies, Body.Player, 45, seen, true, true);
             if (target is not null && (outside || MathF.Abs(target.Position.X - k.X) > 24 || MathF.Abs(target.Position.Z - k.Z) > 16)) target = null; // only the killhouse's own men, once in
             if (target is not null)
-                c = c with { Aim = true, AimYawTo = YawTo(Body.Eye, target.Position), AimPitchTo = PitchTo(Body.Eye, target.Position), Fire = true, Tool = 1 };
+                c = c with { Aim = true, AimYawTo = YawTo(Body.Eye, target.Position), AimPitchTo = PitchTo(Body.Eye, target.Position), Fire = Args.Bot == "killhouse", Tool = Args.Bot == "killhouse" ? 1 : 2, Zoom = Args.Bot == "killlase" }; // killlase: lases them for the escort
             else c = c with { Move = new Vector2(0, Vector3.Distance(flat, goal) > 0.8f ? 1 : 0), Aim = true, AimYawTo = YawTo(Body.Player, goal), AimPitchTo = 0, Tool = 1 };
         }
         else if (Args.Bot == "drag" && Seat == 0) // goes to a downed mate, takes hold of him (G) and drags him back to the start

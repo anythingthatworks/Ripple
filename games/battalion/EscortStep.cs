@@ -1,6 +1,6 @@
 // The escort gunship, every frame: players (entity, where, heading, their laser mark's Seq and where it fell) and the enemy's bodies (body, unit,
 // where). A player's new laser mark sets it on that spot for 20 s, and it then keeps by him. It flies 35 m up behind and to the right of the
-// player it keeps by (at most 45 m/s); set on a spot, it stands off toward it and turns to it, and from within 1200 m fires what the Heron
+// player it keeps by (at most 70 m/s); set on a spot, it stands off toward it and turns to it, and from within 1200 m fires what the Heron
 // fires: the chin gun (a round every 0.06 s in bursts of 20, 300 m/s, scattering 0.03 rad; it hurts every soldier within 4 m of where it
 // strikes) and rockets (one every 0.4 s in salvos of four, five seconds apart, 160 m/s; every soldier within 10 m), at the enemy near the
 // spot (at the spot itself if none). Rounds are settled when they get there. Returns the new state, its rounds, and the hits (unit, body,
@@ -10,6 +10,10 @@
     float chinDamage, float rocketDamage)
 {
     ImmutableArray<(int Unit, int Body, float Damage)>.Builder hits = ImmutableArray.CreateBuilder<(int Unit, int Body, float Damage)>();
+    // its own clock: the battle's time moves in half-second steps, the escort's runs on smoothly within each
+    float clock = Math.Clamp(es.Clock + dt, now, now + 0.5f);
+    es = es with { Clock = clock };
+    now = clock;
     // the rounds that got there: every soldier near where each struck
     ImmutableArray<EscortShot>.Builder shots = ImmutableArray.CreateBuilder<EscortShot>();
     foreach (EscortShot s in fx)
@@ -49,7 +53,7 @@
     goal.Y = GroundY(m, hm, goal.X, goal.Z) + 35;
     Vector3 p = es.P == Vector3.Zero ? goal : es.P;
     Vector3 want = (goal - p) * 0.6f;
-    if (want.Length() > 45) want = want / want.Length() * 45;
+    if (want.Length() > 70) want = want / want.Length() * 70;
     Vector3 v = Vector3.Lerp(es.V, want, MathF.Min(1, dt * 1.5f));
     p += v * dt;
     p.Y = MathF.Max(p.Y, GroundY(m, hm, p.X, p.Z) + 15);
@@ -70,13 +74,14 @@
         end.Y = MathF.Max(GroundY(m, hm, end.X, end.Z) + 0.3f, at.Y - 1);
         return end;
     }
-    if (now >= es.NextRound)
+    for (int burst = 0; burst < 3 && now >= es.NextRound; burst++)
     {
         // the chin gun under the nose
         int k = es.Fired;
         Vector3 from = p + hf * 9.7f + new Vector3(0, 0.1f, 0);
         Vector3 end = Strike(from, k, 0.03f);
-        shots.Add(new EscortShot(now, from, end, false, now + Vector3.Distance(from, end) / 300));
+        float tf = MathF.Max(es.NextRound, now - dt); // when it was due: rounds fired in one frame keep their spacing
+        shots.Add(new EscortShot(tf, from, end, false, tf + Vector3.Distance(from, end) / 300));
         es = es with { Fired = k + 1, NextRound = now + ((k + 1) % 20 == 0 ? 0.8f : 0.06f) };
     }
     if (now >= es.NextRocket)

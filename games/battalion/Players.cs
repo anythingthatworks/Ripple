@@ -535,10 +535,17 @@ void Players(ImmutableArray<NetClient> Clients)
                 if (ba.Side == 1 && ba.Alive && Body.Has(b) && Body[b].Hp > 0
                     && ((Escort.AimUntil > SimTime && new Vector2(ba.To.X - Escort.Aim.X, ba.To.Z - Escort.Aim.Z).Length() < 12) || strikes.Any(x => Vector3.Distance(x, ba.To) < 14)))
                     foes.Add((b.Id, Body[b].Platoon, ba.To));
+        // and the killhouse's men (unit -2), so it can be tried out there; the UI area's take no harm
+        if (Escort.AimUntil > SimTime || strikes.Length > 0)
+            foreach ((Entity d, DrillMan dm) in Drill)
+                if (dm.Site == "kill" && dm.DeadAt < 0 && dm.Hp > 0
+                    && ((Escort.AimUntil > SimTime && new Vector2(dm.Home.X - Escort.Aim.X, dm.Home.Z - Escort.Aim.Z).Length() < 12) || strikes.Any(x => Vector3.Distance(x, dm.Home) < 14)))
+                    foes.Add((d.Id, -2, dm.Home));
         (EscortState es, ImmutableArray<EscortShot> efx, ImmutableArray<(int Unit, int Body, float Damage)> ehits) = EscortStep(Escort, EscortShots, SimTime, DeltaTime, Map, hm, ps.ToImmutable(), foes.ToImmutable(), c.CannonDamage, c.RocketDamage);
         Entity fe = new Entity(es.Follow);
         foreach ((int hu, int hb, float dmg) in ehits)
-            shots.Add(new PlayerShot(++seq, es.Follow, hu, hb, dmg, true, SimTime, Units.Has(fe) ? Units[fe] : null));
+            if (hu == -2) { Entity de = new Entity(hb); if (Drill.Has(de) && Drill[de].DeadAt < 0) Drill[de] = Drill[de] with { Hp = Drill[de].Hp - dmg }; }
+            else shots.Add(new PlayerShot(++seq, es.Follow, hu, hb, dmg, true, SimTime, Units.Has(fe) ? Units[fe] : null));
         if (es != Escort) Escort = es;
         if (!efx.SequenceEqual(EscortShots)) EscortShots = efx;
     }

@@ -19,7 +19,18 @@ void Move(Written<float> DeltaTime)
         {
             LookYaw = c.Aim ? c.AimYawTo : LookYaw - c.Look.X * Sens;
             LookPitch = Math.Clamp(c.Aim ? c.AimPitchTo : LookPitch - c.Look.Y * Sens, -1.45f, 1.45f);
-            if (MagCheck) LookPitch += ((Downed ? -0.5f : -1.2f) - LookPitch) * MathF.Min(1, dt * 10); // looking at the magazine and the rig: the view stays down there (lying downed, only a little down: the rig is before him)
+            if (MagCheck)
+            {
+                if (CheckPitch < -5) CheckPitch = LookPitch; // where he was looking, to go back to
+                LookPitch += ((Downed ? -0.5f : -1.2f) - LookPitch) * MathF.Min(1, dt * 10); // looking at the magazine and the rig: the view stays down there (lying downed, only a little down: the rig is before him)
+            }
+            else if (CheckPitch > -5)
+            {
+                // R let go: the view goes back up to where it was (moving the mouse meanwhile moves that too)
+                float back = Math.Clamp(CheckPitch - c.Look.Y * Sens, -1.45f, 1.45f);
+                LookPitch += (back - LookPitch) * MathF.Min(1, dt * 12);
+                CheckPitch = MathF.Abs(back - LookPitch) < 0.01f ? -9 : back;
+            }
         }
         else if (seat == 2)
         {

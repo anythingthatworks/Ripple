@@ -63,10 +63,11 @@ public partial class PlayerController : CharacterBody3D
         _held.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.02f, 0.012f, 0.045f) }, Position = new Vector3(0, 0.085f, 0), MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.75f, 0.6f, 0.25f), Metallic = 0.8f, Roughness = 0.3f } }); // the top round
         _heldCount = new Label3D
         {
-            Position = new Vector3(0.075f, -0.07f, -0.3f), FontSize = 64, PixelSize = 0.0003f, OutlineSize = 12, NoDepthTest = true, Shaded = false,
+            Position = new Vector3(0.022f, 0.01f, 0), FontSize = 64, PixelSize = 0.00022f, OutlineSize = 12, NoDepthTest = true, Shaded = false, // on the magazine's side
+            Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
             Modulate = new Color(1f, 0.95f, 0.8f), OutlineModulate = new Color(0, 0, 0, 0.8f), Visible = false, RenderPriority = 10, OutlineRenderPriority = 9,
         };
-        Camera.AddChild(_heldCount);
+        _held.AddChild(_heldCount);
         _rig = new Node3D { Position = new Vector3(0, 1.1f, -0.12f), Visible = false };
         AddChild(_rig);
         _rig.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.36f, 0.17f, 0.04f) }, Position = new Vector3(0, -0.03f, 0.025f), MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.2f, 0.22f, 0.15f), Roughness = 0.9f } });
@@ -190,7 +191,19 @@ public partial class PlayerController : CharacterBody3D
         if (_cmd.Eye >= 0.4f && _cmd.Eye < 0.9f && !rig.Check) _rig.Visible = false; // prone: lying on it
         _rig.Position = lying ? new Vector3(0, Camera.Position.Y - 0.2f, -0.42f) : new Vector3(0, Camera.Position.Y - 0.5f, -0.11f); // close against the belly: seen only looking well down (lying downed: just before his face, above the ground)
         _rig.Rotation = new Vector3(lying ? 0.9f : 0, 0, 0);
-        for (int i = 0; i < _rigMags.Count; i++) _rigMags[i].Visible = i < rig.Mags.Length;
+        // each pouch's magazine, standing as high as it is full; the one a swap takes (the fullest) is out of its pouch from when the hand reaches it
+        int taking = -1;
+        if (rig.Reload >= 0.25f)
+            for (int i = 0; i < rig.Mags.Length; i++) if (taking < 0 || rig.Mags[i] > rig.Mags[taking]) taking = i;
+        for (int i = 0; i < _rigMags.Count; i++)
+        {
+            bool has = i < rig.Mags.Length && rig.Mags[i] > 0 && i != taking;
+            _rigMags[i].Visible = has;
+            if (!has) continue;
+            float fill = Mathf.Clamp((float)rig.Mags[i] / Mathf.Max(1, rig.Cap), 0, 1);
+            _rigMags[i].Scale = new Vector3(1, 0.3f + 0.7f * fill, 1);
+            _rigMags[i].Position = new Vector3(0, 0.035f - 0.035f * (1 - fill), 0);
+        }
         float s = rig.Check ? 1 : rig.Reload < 0 ? 0 : Mathf.Min(1, Mathf.Sin(Mathf.Clamp(rig.Reload, 0, 1) * Mathf.Pi) * 1.6f);
         _held.Visible = _heldCount.Visible = rig.Check && onFoot;
         _heldCount.Text = rig.In.ToString();
@@ -210,7 +223,6 @@ public partial class PlayerController : CharacterBody3D
         _gun.Reparent(cam, false);
         _finder.Reparent(cam, false);
         _held.Reparent(cam, false);
-        _heldCount.Reparent(cam, false);
         _tube.Reparent(cam, false);
         _shield?.Reparent(cam, false);
     }

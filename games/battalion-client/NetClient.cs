@@ -99,6 +99,8 @@ public sealed class PlayerView
     public int Dragger = -1;
     public string Kit = "rifle";
     public bool Leader;
+    /// <summary>On foot: 0 standing, 1 crouching, 2 prone.</summary>
+    public int Stance;
 }
 
 public sealed class VehicleView
@@ -398,7 +400,7 @@ public sealed class NetClient : INetEventListener
         {
             Godot.Vector3 P(JsonElement p) => new Godot.Vector3(F(p, "X"), F(p, "Y"), F(p, "Z"));
             Escort = new EscortInfo(P(esc.GetProperty("P")), F(esc, "Yaw"), P(esc.GetProperty("Aim")), esc.GetProperty("Engaging").GetBoolean(),
-                new(Arr(esc, "Shots", s => new DrillShotInfo(F(s, "T"), P(s.GetProperty("From")), P(s.GetProperty("To")), s.GetProperty("Hit").GetBoolean()))));
+                new(Arr(esc, "Shots", s => new EscortShotInfo(F(s, "T"), P(s.GetProperty("From")), P(s.GetProperty("To")), s.GetProperty("Rocket").GetBoolean(), F(s, "Arrive")))));
         }
         if (g.TryGetProperty("NetGun", out JsonElement gun) && gun.ValueKind == JsonValueKind.Object)
             Gun = new GunInfo(F(gun, "X"), F(gun, "Z"), F(gun, "Yaw"), F(gun, "Last"), I(gun, "Shots"), F(gun, "Hp"));
@@ -499,7 +501,7 @@ public sealed class NetClient : INetEventListener
                 pl.Client = I(v, "Client"); pl.Name = S(v, "Name"); pl.X = F(v, "X"); pl.Y = F(v, "Y"); pl.Z = F(v, "Z"); pl.Yaw = F(v, "Yaw");
                 pl.Pitch = F(v, "Pitch"); pl.Health = F(v, "Health"); pl.Down = B(v, "Down"); pl.Seat = I(v, "Seat"); pl.Vehicle = I(v, "Vehicle");
                 pl.Bleed = v.TryGetProperty("Bleed", out _) ? F(v, "Bleed") : -1; pl.Dragger = v.TryGetProperty("Dragger", out _) ? I(v, "Dragger") : -1;
-                pl.Kit = v.TryGetProperty("Kit", out _) ? S(v, "Kit") : "rifle"; pl.Leader = B(v, "Leader");
+                pl.Kit = v.TryGetProperty("Kit", out _) ? S(v, "Kit") : "rifle"; pl.Leader = B(v, "Leader"); pl.Stance = v.TryGetProperty("Stance", out JsonElement stv) ? stv.GetInt32() : 0;
                 if (v.TryGetProperty("Laser", out JsonElement mark) && mark.ValueKind == JsonValueKind.Object)
                 {
                     int lseq = I(mark, "Seq");

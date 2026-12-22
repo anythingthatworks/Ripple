@@ -73,9 +73,14 @@ public partial class CraftController : Node3D
         _ => Vector3.Zero,
     };
 
-    public void Init(Terrain terrain)
+    /// <summary>Only the look of it (the escort): nothing collides with it, nobody boards it; whoever owns it places it, and its chin gun turns to GhostAim (zero: ahead).</summary>
+    public bool Ghost;
+    public Vector3 GhostAim;
+
+    public void Init(Terrain terrain, bool ghost = false, string name = "HERON 07")
     {
         _terrain = terrain;
+        Ghost = ghost;
         Visible = false;
         StandardMaterial3D hull = new StandardMaterial3D { AlbedoColor = new Color(0.36f, 0.4f, 0.35f), Roughness = 0.7f, Metallic = 0.25f };
         StandardMaterial3D dark = new StandardMaterial3D { AlbedoColor = new Color(0.14f, 0.15f, 0.15f), Roughness = 0.6f, Metallic = 0.4f };
@@ -96,6 +101,7 @@ public partial class CraftController : Node3D
         foreach ((Vector3 c, Vector3 s, int look) in Solid)
         {
             Box(this, c, s, look == 1 ? floor : look == 2 ? glass : hull);
+            if (ghost) continue;
             _shell.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = s }, Position = c });
             _proxy.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = s }, Position = c });
         }
@@ -131,8 +137,8 @@ public partial class CraftController : Node3D
         }
         Box(this, new Vector3(0, 3.3f, 7.7f), new Vector3(1.0f, 0.9f, 6.5f), hull); // tail boom
         Box(this, new Vector3(0, 3.4f, 10.4f), new Vector3(3.4f, 0.12f, 1.1f), hull);
-        AddChild(new Label3D { Text = "HERON 07", Position = new Vector3(0.52f, 3.3f, 8.5f), Rotation = new Vector3(0, Mathf.Pi / 2, 0), FontSize = 64, PixelSize = 0.006f, Modulate = new Color(0.9f, 0.9f, 0.85f) });
-        AddChild(new Label3D { Text = "HERON 07", Position = new Vector3(-0.52f, 3.3f, 8.5f), Rotation = new Vector3(0, -Mathf.Pi / 2, 0), FontSize = 64, PixelSize = 0.006f, Modulate = new Color(0.9f, 0.9f, 0.85f) });
+        AddChild(new Label3D { Text = name, Position = new Vector3(0.52f, 3.3f, 8.5f), Rotation = new Vector3(0, Mathf.Pi / 2, 0), FontSize = 64, PixelSize = 0.006f, Modulate = new Color(0.9f, 0.9f, 0.85f) });
+        AddChild(new Label3D { Text = name, Position = new Vector3(-0.52f, 3.3f, 8.5f), Rotation = new Vector3(0, -Mathf.Pi / 2, 0), FontSize = 64, PixelSize = 0.006f, Modulate = new Color(0.9f, 0.9f, 0.85f) });
 
         // inside: the pilot's seat and console, the benches, rails to hold on to, a light
         Box(this, new Vector3(0, 0.85f, -5.2f), new Vector3(0.7f, 0.5f, 0.6f), seat);
@@ -261,6 +267,18 @@ public partial class CraftController : Node3D
     {
         if (!Visible) return;
         float dt = (float)delta;
+        if (Ghost)
+        {
+            // the escort: fans spinning, tilted with speed; the chin gun on what it fires at
+            _spin += dt * 40;
+            float fwdSpeed = Velocity.Dot(-GlobalBasis.Z);
+            foreach (Node3D r in _rotors) r.Rotation = new Vector3(0, _spin, 0);
+            foreach (Node3D d in _ducts) d.Rotation = new Vector3(-Mathf.Clamp(fwdSpeed / 60, -0.3f, 1) * 0.5f, 0, 0);
+            Vector3 l = GhostAim == Vector3.Zero ? new Vector3(0, -0.15f, -1) : ToLocal(GhostAim) - _chin.Position;
+            _chin.Rotation = new Vector3(0, Mathf.Clamp(Mathf.Atan2(-l.X, -l.Z), -1.9f, 1.9f), 0);
+            _chinBarrel.Rotation = new Vector3(Mathf.Clamp(Mathf.Atan2(l.Y, new Vector2(l.X, l.Z).Length()), -1.3f, 0.2f), 0, 0);
+            return;
+        }
         // flown here it moves in physics steps, drawn smoothly between them; otherwise it moves every frame
         PhysicsInterpolationModeEnum mode = LocalPilot ? PhysicsInterpolationModeEnum.On : PhysicsInterpolationModeEnum.Off;
         if (PhysicsInterpolationMode != mode) { PhysicsInterpolationMode = mode; ResetPhysicsInterpolation(); }

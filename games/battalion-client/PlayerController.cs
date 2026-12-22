@@ -186,7 +186,8 @@ public partial class PlayerController : CharacterBody3D
             }
         }
         _rig.Visible = onFoot;
-        bool lying = Camera.Position.Y < 0.9f;
+        bool lying = _cmd.Eye < 0.4f || (_cmd.Eye < 0.9f && rig.Check); // downed, the rig is before him; prone, only while he looks at it (else it is under him)
+        if (_cmd.Eye >= 0.4f && _cmd.Eye < 0.9f && !rig.Check) _rig.Visible = false; // prone: lying on it
         _rig.Position = lying ? new Vector3(0, Camera.Position.Y - 0.2f, -0.42f) : new Vector3(0, Camera.Position.Y - 0.5f, -0.11f); // close against the belly: seen only looking well down (lying downed: just before his face, above the ground)
         _rig.Rotation = new Vector3(lying ? 0.9f : 0, 0, 0);
         for (int i = 0; i < _rigMags.Count; i++) _rigMags[i].Visible = i < rig.Mags.Length;
@@ -195,7 +196,10 @@ public partial class PlayerController : CharacterBody3D
         _heldCount.Text = rig.In.ToString();
         _heldMag.Scale = rig.Cap > 30 ? new Vector3(2.2f, 0.8f, 1.6f) : Vector3.One; // a belt box
         _gun.Position = new Vector3(0.17f - 0.05f * s, -0.17f - 0.09f * s, -0.5f + 0.08f * s);
-        _gun.Rotation = new Vector3(0.02f + 0.3f * s, 0.05f, 0.55f * s);
+        // the gun points where the crosshair is (Sway), its muzzle carried a little with it
+        Vector2 sway = new Vector2(_cmd.Sway.X, _cmd.Sway.Y);
+        _gun.Position += new Vector3(sway.X * 0.35f, sway.Y * 0.35f, 0);
+        _gun.Rotation = new Vector3(0.02f + 0.3f * s + sway.Y, 0.05f - sway.X, 0.55f * s);
         _gunMag.Visible = !rig.Check && (rig.Reload < 0.3f || rig.Reload > 0.7f);
     }
 

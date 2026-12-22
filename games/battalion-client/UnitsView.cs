@@ -636,7 +636,9 @@ public partial class UnitsView : Node3D
                 _aboard.Remove(p.Id);
                 Vector3 target = new Vector3(p.X, p.Y, p.Z);
                 v.Node.Position = v.Node.Position.DistanceTo(target) > 20 ? target : v.Node.Position.Lerp(target, 0.3f);
-                v.Node.Rotation = new Vector3(0, -p.Yaw, p.Down || p.Bleed >= 0 ? Mathf.Pi / 2 : 0); // dead or downed: lying
+                bool lying = p.Down || p.Bleed >= 0 || p.Stance == 2;
+                v.Node.Rotation = lying && !p.Down && p.Bleed < 0 ? new Vector3(-Mathf.Pi / 2, -p.Yaw, 0) : new Vector3(0, -p.Yaw, lying ? Mathf.Pi / 2 : 0); // dead or downed: on his side; prone: face down, head forward
+                v.Node.Scale = !lying && p.Stance == 1 ? new Vector3(1, 0.68f, 1) : Vector3.One; // crouching
             }
             // the shield bearer's force field, up while he is on his feet on foot
             bool field = p.Kit == "shield" && !p.Down && p.Bleed < 0 && p.Seat == 0;
@@ -667,7 +669,7 @@ public partial class UnitsView : Node3D
         _boxes.Clear();
         foreach ((int id, Track tr) in _tracks) if (tr.Alive && tr.Ride < 0) _boxes.Add((id, tr.Side, tr.Kind, tr.Now, tr.Yaw, tr.Stance));
         foreach (PlayerView p in _net.Players.Values)
-            if (p.Client != _net.MyId && p.Seat == 0 && !p.Down) _boxes.Add((-1, 0, "Player", new Vector3(p.X, p.Y, p.Z), 0, 0));
+            if (p.Client != _net.MyId && p.Seat == 0 && !p.Down) _boxes.Add((-1, 0, "Player", new Vector3(p.X, p.Y, p.Z), p.Yaw, p.Bleed >= 0 ? 2 : p.Stance));
         if (LocalPlayer is { } me) _boxes.Add((-1, 0, "Player", me, 0, 0));
         if (LocalVehicle is { } v) _boxes.Add((-1, 0, "Ifv", v.P, v.Yaw, 0));
     }

@@ -8,4 +8,4 @@
     4 or 5 or 8 => new ClientState(Args.Name, Body.Aboard, Vector3.Zero, -LookYaw, LookPitch, GunYaw, GunPitch, 0),
     _ => InCraft ? new ClientState(Args.Name, Body.Aboard, Body.PlayerVelocity, -LookYaw, LookPitch, 0, 0, 0)
                  : new ClientState(Args.Name, Body.Player, Body.PlayerVelocity, -LookYaw, LookPitch, 0, 0, 0),
-}) with { Kit = KitChoice };
+}) with { Kit = KitChoice, Stance = Seat == 0 ? Stance : 0 };

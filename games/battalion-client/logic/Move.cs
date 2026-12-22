@@ -1,5 +1,5 @@
-// Every frame (then the hands, below): looking and aiming (not while the hologram map is out), zoom, the body's wished velocity on foot (or aboard; crawling when
-// downed, slow dragging a man, pulled along when dragged), the IFV's speed and heading when
+// Every frame (then the hands, below): looking and aiming (not while the hologram map is out), zoom, stance, the crosshair's drift, the body's wished velocity on
+// foot (or aboard; crawling when downed or prone, slower crouched, slow dragging a man, pulled along when dragged), the IFV's speed and heading when
 // driving, and the dropship's flight when piloting it.
 void Move(Written<float> DeltaTime)
 {
@@ -40,6 +40,44 @@ void Move(Written<float> DeltaTime)
         else if (seat == 1) ChaseYaw -= c.Look.X * Sens;
     }
     Zoom += ((c.Zoom ? 1 : 0) - Zoom) * MathF.Min(1, dt * 14);
+    // stance (on foot): Ctrl or mouse 5 crouches (again: up); Alt goes prone, and on the move he dives forward into it; Alt again, a jump or
+    // sprinting gets him up (not in the middle of a dive)
+    float clock = Time;
+    bool afoot = seat == 0 && !inCraft && !Downed && !Down;
+    if (!afoot) { if (Stance != 0) Stance = 0; }
+    else
+    {
+        Vector2 keys = new(c.Crouch ? 1 : 0, c.Prone ? 1 : 0), had = StanceWas;
+        int st = Stance;
+        if (keys.X > 0 && had.X == 0) st = st == 1 ? 0 : 1;
+        if (keys.Y > 0 && had.Y == 0)
+        {
+            Vector3 hv = new(Body.PlayerVelocity.X, 0, Body.PlayerVelocity.Z);
+            if (st == 2) st = 0;
+            else
+            {
+                if (hv.Length() > 2.5f && Body.OnFloor) { DiveAt = clock; DiveDir = Vector3.Normalize(hv); }
+                st = 2;
+            }
+        }
+        if ((c.Jump || (c.Sprint && c.Move != Vector2.Zero)) && st != 0 && clock - DiveAt > 0.6f) st = 0;
+        if (keys != had) StanceWas = keys;
+        if (st != Stance) Stance = st;
+    }
+    // the crosshair (not the view) drifts: a slow wander that grows when he moves, runs or is in the air and with firing (Bloom), less crouched
+    // or prone and aiming down the sights, with a bounce in step while he moves; shot kicks (Weapons) settle back into it at the gun's rate
+    if (seat == 0 && !inCraft && !Down)
+    {
+        GunFeel f = Feel(Server.Me.Kit);
+        float moving = MathF.Min(new Vector2(Body.PlayerVelocity.X, Body.PlayerVelocity.Z).Length() / 5f, 1.8f);
+        float hold = Steady(Stance, Downed) * (1 - 0.4f * Zoom);
+        float wander = (f.Sway * (1 + 2.5f * moving + (Body.OnFloor ? 0 : 3)) + Bloom) * hold;
+        Vector2 drift = new Vector2(MathF.Sin(clock * 0.9f) + 0.5f * MathF.Sin(clock * 2.3f + 1), MathF.Cos(clock * 0.7f + 2) + 0.5f * MathF.Sin(clock * 1.9f)) / 1.5f * wander;
+        Vector2 bob = new Vector2(MathF.Sin(clock * 5.5f), MathF.Sin(clock * 11f) * 0.6f) * 0.012f * moving * Steady(Stance, Downed);
+        Sway += (drift + bob - Sway) * MathF.Min(1, dt * f.Recover);
+        Bloom -= MathF.Min(Bloom, Bloom * MathF.Min(1, dt * f.Recover * 0.35f) + dt * 0.0005f);
+    }
+    else if (Sway != Vector2.Zero || Bloom != 0) { Sway -= Sway; Bloom -= Bloom; }
     Mate by = DraggedBy;
     if (by is not null && Downed && Seat == 0)
     {
@@ -49,7 +87,10 @@ void Move(Written<float> DeltaTime)
         Vector3 pull = new Vector3(goal.X - Body.Player.X, 0, goal.Z - Body.Player.Z) * 4;
         PlayerVelocity = pull.Length() > 6 ? Vector3.Normalize(pull) * 6 : pull;
     }
-    else PlayerVelocity = Walking ? Walk(Body.PlayerVelocity, Body.OnFloor, c.Move, c.Sprint && !Downed && Dragging is null, LookYaw, dt, Downed ? 0.15f : Dragging is not null ? 0.45f : 1) : Vector3.Zero;
+    else if (Walking && Stance == 2 && clock - DiveAt < 0.45f)
+        PlayerVelocity = DiveDir * 8.5f * (1 - (clock - DiveAt) / 0.45f * 0.7f); // the dive: thrown forward, slowing as he lands
+    else PlayerVelocity = Walking ? Walk(Body.PlayerVelocity, Body.OnFloor, c.Move, c.Sprint && !Downed && Dragging is null && Stance == 0, LookYaw, dt,
+        Downed ? 0.15f : Dragging is not null ? 0.45f : Stance == 2 ? 0.25f : Stance == 1 ? 0.55f : 1) : Vector3.Zero; // crawling prone, slower crouched
     if (seat == 1)
         (Speed, DriveYaw) = DriveStep(Speed, DriveYaw, c, Body.Vehicle, Water, dt);
     else

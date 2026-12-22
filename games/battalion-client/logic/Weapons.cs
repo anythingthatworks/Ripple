@@ -124,15 +124,16 @@ void Weapons(Written<float> Time)
         NextFireAt = t + (cannon ? 0.35f : door ? 0.08f : mg ? 0.075f : kit == "shield" ? 0.2f : 0.13f); // the shield bearer's pistol: slower
         ShotsFired++;
         if (!cannon && !door) MagIn--;
-        // the rifle fires from its muzzle, at what the crosshair is on (its tracer shows)
+        // the rifle fires from its muzzle, at what the crosshair is on (where the gun points: Sway; its tracer shows), and kicks the crosshair:
+        // up and a little aside, less crouched or prone, and adds to its drift (Bloom)
         Vector3 from = cannon ? Body.Muzzle : door ? Body.GunMuzzle : HandAt(Body.Eye, AimDir, 0.17f, 0.16f, 0.85f);
-        Vector3 dir = cannon ? Body.MuzzleDir : door ? Body.GunDir : Vector3.Normalize(Body.Eye + AimDir * AimDist - from);
-        if (mg)
+        Vector3 dir = cannon ? Body.MuzzleDir : door ? Body.GunDir : Vector3.Normalize(Body.Eye + GunDir * AimDist - from);
+        if (hands && Seat == 0 && !InCraft)
         {
-            float a = Hash01(FrameCount, 3) * MathF.Tau, r = Hash01(FrameCount, 4) * (c.Zoom ? 0.008f : 0.02f);
-            Vector3 up = MathF.Abs(dir.Y) > 0.9f ? Vector3.UnitX : Vector3.UnitY;
-            Vector3 x = Vector3.Normalize(Vector3.Cross(dir, up)), y = Vector3.Cross(x, dir);
-            dir = Vector3.Normalize(dir + (x * MathF.Cos(a) + y * MathF.Sin(a)) * r);
+            GunFeel f = Feel(kit);
+            float hold = Steady(Stance, Downed) * (Stance == 2 ? 1.5f : 1); // prone: less wander, but the kick still shows
+            Sway += new Vector2((Hash01(FrameCount, 5) - 0.5f) * f.Kick * 0.9f, f.Kick) * hold;
+            Bloom += MathF.Max(0, MathF.Min(f.Bloom * hold, 0.035f - Bloom));
         }
         // the door guns: heavy rounds (they hurt armour, without the cannon's burst), carried on with the gunship's speed
         flying.Insert(0, new Round(FrameCount * 64 + (door ? 5 : 0), cannon || door, from + dir * 0.5f, dir * (cannon ? 300 : door ? 250 : 220) + (door ? Body.CraftVelocity : Vector3.Zero), 0, 0));
@@ -146,7 +147,7 @@ void Weapons(Written<float> Time)
         AtRockets = left;
         ShotNote = new Note($"rockets left: {left}", t);
         Vector3 tubeAt = HandAt(Body.Eye, AimDir, 0.2f, 0.1f, 0.7f);
-        Vector3 tubeDir = Vector3.Normalize(Body.Eye + AimDir * AimDist - tubeAt);
+        Vector3 tubeDir = Vector3.Normalize(Body.Eye + GunDir * AimDist - tubeAt);
         flying.Insert(0, new Round(FrameCount * 64 + 31, true, tubeAt + tubeDir * 0.3f, tubeDir * 90, 0, 0, true));
     }
     if (kit == "at" && AtRockets < 4 && Seat == 0)

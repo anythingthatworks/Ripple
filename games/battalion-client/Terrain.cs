@@ -90,8 +90,9 @@ public partial class Terrain : Node3D
         double a = Math.Sin(x / 160.0 + s) * Math.Cos(z / 130.0 - s * 1.3);
         double b = Math.Sin((x + z) / 290.0 + s * 2.1) * Math.Sin((x - z) / 230.0 + 0.4);
         double c = Math.Sin(x / 70.0 + z / 90.0 + s * 0.6);
-        double v = a * 0.55 + b * 0.45 + c * 0.15;
-        return (float)(Math.Clamp((v + 1.15) / 2.3, 0, 1) * Map.HillMeters);
+        double d = Math.Sin(x / 33.0 + s * 1.7) * Math.Cos(z / 41.0 - s * 0.9);
+        double v = a * 0.55 + b * 0.45 + c * 0.15 + d * 0.16;
+        return (float)(Math.Clamp((v + 1.31) / 2.62, 0, 1) * Map.HillMeters);
     }
 
     /// <summary>Height blended between hex centres (smoothstep over the skewed lattice of centres), plus the hills there.</summary>

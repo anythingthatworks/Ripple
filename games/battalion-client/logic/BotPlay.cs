@@ -5,6 +5,7 @@
 // and on the way there ranges the ground ahead every three seconds).
 // "ui" (the UI test area) stays about its spot facing Red: it pings and lases the soldiers it sees, side-steps now and then, and holds the map out a while,
 // zooming and drawing. "drag" drags a downed mate back to the start. "map" holds the hologram map out, pinging and drawing on it. "pilot", "rider", "chin" and "jumper" fly, ride, man the chin gun and jump out of the dropship (CraftBot).
+// "diver" tries the stances: a sprint and a dive prone, firing prone, crouched and standing.
 // Four times a second it asks which of the nearest enemies it can see.
 void BotPlay(Written<long> FrameCount)
 {
@@ -78,6 +79,15 @@ void BotPlay(Written<long> FrameCount)
                 float dh = Vector3.Distance(hurt.Position, Body.Player);
                 c = c with { Move = new Vector2(0, dh > 1.5f ? 1 : 0), Aim = true, AimYawTo = YawTo(Body.Player, hurt.Position), AimPitchTo = 0, Drag = dh < 2.5f };
             }
+        }
+        else if (Args.Bot == "diver" && Seat == 0) // tries the stances, over and over: sprints and dives prone, fires lying down, crouches and fires, stands and fires
+        {
+            float s = t % 24;
+            c = c with
+            {
+                Aim = true, AimYawTo = LookYaw, AimPitchTo = 0.05f, Tool = 1, Move = new Vector2(0, s > 4 && s < 7 ? 1 : 0), Sprint = s > 4 && s < 6.5f, Prone = s > 6.4f && s < 6.6f,
+                Crouch = (s > 13 && s < 13.2f) || (s > 18 && s < 18.2f), Fire = (s > 9 && s < 11) || (s > 15 && s < 17) || (s > 20 && s < 22),
+            };
         }
         else if (Args.Bot is "pilot" or "highpilot" or "leaver" or "lockpilot" or "rider" or "chin" or "jumper") (c, m) = CraftBot(Args.Bot, Server, Body, Seat, InCraft, m, t, dt, seen);
         else if (Seat == 0)

@@ -41,6 +41,30 @@ public partial class HelmetHud : Control
 
     public override void _Process(double delta) => QueueRedraw();
 
+    private Transform3D _inv;
+    private Projection _proj;
+    private Vector2 _vsize;
+
+    /// <summary>Where p shows on a screen of this size through cam as drawn this frame (smoothed between physics steps); null behind it.</summary>
+    public static Vector2? ScreenOf(Camera3D cam, Vector3 p, Vector2 size)
+    {
+        Vector3 l = cam.GetGlobalTransformInterpolated().AffineInverse() * p;
+        if (l.Z > -0.05f) return null;
+        Vector4 c = cam.GetCameraProjection() * new Vector4(l.X, l.Y, l.Z, 1);
+        return new Vector2((c.X / c.W * 0.5f + 0.5f) * size.X, (0.5f - c.Y / c.W * 0.5f) * size.Y);
+    }
+
+    /// <summary>Whether p is behind the camera as drawn this frame.</summary>
+    private bool Behind(Vector3 p) => (_inv * p).Z > -0.05f;
+
+    /// <summary>Where p is on the screen, through the camera as drawn this frame.</summary>
+    private Vector2 Screen(Vector3 p)
+    {
+        Vector3 l = _inv * p;
+        Vector4 c = _proj * new Vector4(l.X, l.Y, l.Z, 1);
+        return new Vector2((c.X / c.W * 0.5f + 0.5f) * _vsize.X, (0.5f - c.Y / c.W * 0.5f) * _vsize.Y);
+    }
+
     public override void _Draw()
     {
         if (_net == null || !Active) return;
@@ -48,6 +72,10 @@ public partial class HelmetHud : Control
         if (cam == null) return;
         Font font = ThemeDB.FallbackFont;
         Vector2 size = GetViewportRect().Size;
+        // marks go where things are drawn: through the camera as it is drawn this frame (smoothed between physics steps), not as it was last step
+        _inv = cam.GetGlobalTransformInterpolated().AffineInverse();
+        _proj = cam.GetCameraProjection();
+        _vsize = size;
         PlayerView me = _net.Me();
         float t = Time.GetTicksMsec() / 1000f;
         if (me != null && me.Bleed >= 0 && !me.Down) Vignette(size, 0.25f + 0.15f * Mathf.Sin(t * 3));
@@ -79,8 +107,8 @@ public partial class HelmetHud : Control
             if (!_net.Bodies.TryGetValue(id, out BodyView b) || !b.Alive || b.Side != 1) continue;
             if (_units.Locate(id) is not Vector3 feet) continue;
             Vector3 p = feet + Vector3.Up * (b.Kind == "Inf" ? (b.Stance == 2 ? 0.3f : b.Stance == 1 ? 0.8f : 1.1f) : 1.6f);
-            if (cam.IsPositionBehind(p)) continue;
-            Vector2 s = cam.UnprojectPosition(p);
+            if (Behind(p)) continue;
+            Vector2 s = Screen(p);
             float d = eye.DistanceTo(p);
             float r = Mathf.Clamp(300f / Mathf.Max(d, 1), 4, 7) * (b.Kind == "Inf" ? 1 : 1.4f);
             if (!float.IsFinite(s.X) || !float.IsFinite(s.Y)) continue;
@@ -100,8 +128,8 @@ public partial class HelmetHud : Control
             bool downed = p.Bleed >= 0;
             Vector3 head = at + Vector3.Up * (downed ? 0.6f : 2.1f);
             float d = eye.DistanceTo(head);
-            bool behind = cam.IsPositionBehind(head);
-            Vector2 s = cam.UnprojectPosition(head);
+            bool behind = Behind(head);
+            Vector2 s = Screen(head);
             bool off = behind || s.X < 0 || s.Y < 0 || s.X > size.X || s.Y > size.Y;
             if (off)
             {
@@ -155,9 +183,9 @@ public partial class HelmetHud : Control
         if (Gunship == 1 && CraftVelocity.Length() > 3)
         {
             Vector3 ahead = cam.GlobalPosition + CraftVelocity.Normalized() * 400;
-            if (!cam.IsPositionBehind(ahead))
+            if (!Behind(ahead))
             {
-                Vector2 v = cam.UnprojectPosition(ahead);
+                Vector2 v = Screen(ahead);
                 DrawArc(v, 9, 0, Mathf.Tau, 24, Green, 2, true);
                 DrawLine(v + new Vector2(-9, 0), v + new Vector2(-20, 0), Green, 2);
                 DrawLine(v + new Vector2(9, 0), v + new Vector2(20, 0), Green, 2);
@@ -168,9 +196,9 @@ public partial class HelmetHud : Control
         {
             // the guns' crosshair: off the nose, or on the lased spot they snap to; the small dot in the middle is where he is steering
             Vector3 aim = LockAt != Vector3.Zero ? LockAt : NoseAt + NoseDir * 800;
-            if (!cam.IsPositionBehind(aim))
+            if (!Behind(aim))
             {
-                Vector2 g = cam.UnprojectPosition(aim);
+                Vector2 g = Screen(aim);
                 Color gc = LockAt != Vector3.Zero ? Red : Colors.White;
                 DrawLine(g + new Vector2(-18, 0), g + new Vector2(-6, 0), gc, 2.5f); DrawLine(g + new Vector2(6, 0), g + new Vector2(18, 0), gc, 2.5f);
                 DrawLine(g + new Vector2(0, -18), g + new Vector2(0, -6), gc, 2.5f); DrawLine(g + new Vector2(0, 6), g + new Vector2(0, 18), gc, 2.5f);
@@ -187,15 +215,15 @@ public partial class HelmetHud : Control
         float now = Time.GetTicksMsec();
         foreach (PlayerView p in _net.Lasers)
         {
-            if (p.LaserSeq <= 0 || now - p.LaserAt > 700 || cam.IsPositionBehind(p.LaserTo)) continue;
+            if (p.LaserSeq <= 0 || now - p.LaserAt > 700 || Behind(p.LaserTo)) continue;
             if (LockAt != Vector3.Zero && p.LaserTo.DistanceTo(LockAt) < 3) continue;
-            Vector2 s = cam.UnprojectPosition(p.LaserTo);
+            Vector2 s = Screen(p.LaserTo);
             Vector2[] d = [s + new Vector2(0, -8), s + new Vector2(8, 0), s + new Vector2(0, 8), s + new Vector2(-8, 0), s + new Vector2(0, -8)];
             DrawPolyline(d, Red, 2, true);
         }
-        if (Gunship == 1 && LockAt != Vector3.Zero && !cam.IsPositionBehind(LockAt))
+        if (Gunship == 1 && LockAt != Vector3.Zero && !Behind(LockAt))
         {
-            Vector2 s = cam.UnprojectPosition(LockAt);
+            Vector2 s = Screen(LockAt);
             float r = 16 + 5 * Mathf.Sin(t * 8); // the box breathes: locked
             DrawRect(new Rect2(s - new Vector2(r, r), new Vector2(r, r) * 2), Red, false, 2.5f);
             DrawCircle(s, 3, Red);

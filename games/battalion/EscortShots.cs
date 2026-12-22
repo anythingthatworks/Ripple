@@ -1,2 +1,2 @@
-// The escort's rounds of the last second (for clients to draw as tracers; Hit: it struck one of the enemy there).
-ImmutableArray<DrillShot> EscortShots = ImmutableArray<DrillShot>.Empty;
+// The escort's rounds in flight and of the last moments (for clients to draw: tracers, rockets).
+ImmutableArray<EscortShot> EscortShots = ImmutableArray<EscortShot>.Empty;

@@ -253,10 +253,10 @@ void Players(ImmutableArray<NetClient> Clients)
         if (seat == 4 && before == 4 && hasCraft) cs = cs with { GunLYaw = ci.AimYaw, GunLPitch = ci.AimPitch };
         if (seat == 5 && before == 5 && hasCraft) cs = cs with { GunRYaw = ci.AimYaw, GunRPitch = ci.AimPitch };
         if (seat == 8 && before == 8 && hasCraft) cs = cs with { ChinYaw = ci.AimYaw, ChinPitch = ci.AimPitch };
-        Pose[e] = new PlayerPose(ci.Position, ci.Yaw, ci.Pitch, seat);
+        Pose[e] = new PlayerPose(ci.Position, ci.Yaw, ci.Pitch, seat, seat == 0 ? ci.Stance : 0);
         float health = Strength.Has(e) ? Strength[e] : 100;
         NetPlayer[e] = new NetPlayerView(ci.Id, ci.Name, ci.Position.X, ci.Position.Y, ci.Position.Z, ci.Yaw, ci.Pitch, health, down, seat, hasVeh ? veh.Id : -1, mark, Ping.Has(e) ? Ping[e] : new PingMark(0, default),
-            bleeding ? MathF.Max(0, Combat[e].BleedUntil - SimTime) : -1, Dragger.Has(e) ? Dragger[e] : -1, kit, kit == "leader");
+            bleeding ? MathF.Max(0, Combat[e].BleedUntil - SimTime) : -1, Dragger.Has(e) ? Dragger[e] : -1, kit, kit == "leader", seat == 0 ? ci.Stance : 0);
     // the practice areas by the start: laid out for each battlefield, their men put there
     if (Drills.Seed != Map.Seed || Drill.Count == 0)
     {
@@ -338,7 +338,7 @@ void Players(ImmutableArray<NetClient> Clients)
             Entity pe = new Entity(s.Target);
             if (!blocked && Pose.Has(pe) && Combat.Has(pe) && Combat[pe].BleedUntil < 0 && Combat[pe].DownUntil < 0 && Pose[pe].Seat == 0)
             {
-                Vector3 chest = Pose[pe].Position + new Vector3(0, 1.2f, 0);
+                Vector3 chest = Pose[pe].Position + new Vector3(0, ChestUp(Pose[pe].Stance), 0);
                 float along = Vector3.Dot(chest - s.From, dir);
                 Vector3 off = chest - (s.From + dir * along);
                 if (along > 0 && along < (s.Arrive - s.T) * 120 + 3 && off.Length() < 0.45f) { hit = true; end = s.From + dir * along; }
@@ -392,7 +392,7 @@ void Players(ImmutableArray<NetClient> Clients)
                         {
                             long key = (long)(SimTime * 1000) + d.Id * 7919L;
                             bool hit = Hash01(key, 1) < 0.4f;
-                            Vector3 aim = target.P + new Vector3(0, 1.2f, 0);
+                            Vector3 aim = target.P + new Vector3(0, ChestUp(Pose.Has(target.E) ? Pose[target.E].Stance : 0), 0);
                             Vector3 to = hit ? aim : aim + new Vector3(Hash01(key, 2) * 2 - 1, Hash01(key, 3) * 1.5f - 0.5f, Hash01(key, 4) * 2 - 1) * 1.5f;
                             float dist = Vector3.Distance(eye, to);
                             fired.Add(new DrillShot(SimTime, eye, eye + Vector3.Normalize(to - eye) * (dist + 40), false, target.E.Id, SimTime + dist / 120, false));
@@ -528,13 +528,17 @@ void Players(ImmutableArray<NetClient> Clients)
             ps.Add((pe.Id, at, pp.Yaw, lm.Seq, lm.To));
         }
         ImmutableArray<(int Body, int Unit, Vector3 P)>.Builder foes = ImmutableArray.CreateBuilder<(int Body, int Unit, Vector3 P)>();
-        if (Escort.AimUntil > SimTime)
+        // the enemy near the spot it fires on, and near where its rounds in flight will strike
+        Vector3[] strikes = EscortShots.Where(x => !x.Done).Select(x => x.To).ToArray();
+        if (Escort.AimUntil > SimTime || strikes.Length > 0)
             foreach ((Entity b, BodyAt ba) in Placed)
-                if (ba.Side == 1 && ba.Alive && Body.Has(b) && Body[b].Hp > 0 && new Vector2(ba.To.X - Escort.Aim.X, ba.To.Z - Escort.Aim.Z).Length() < 12) foes.Add((b.Id, Body[b].Platoon, ba.To));
-        (EscortState es, ImmutableArray<DrillShot> efx, ImmutableArray<(int Unit, int Body)> ehits) = EscortStep(Escort, EscortShots, SimTime, DeltaTime, Map, hm, ps.ToImmutable(), foes.ToImmutable());
+                if (ba.Side == 1 && ba.Alive && Body.Has(b) && Body[b].Hp > 0
+                    && ((Escort.AimUntil > SimTime && new Vector2(ba.To.X - Escort.Aim.X, ba.To.Z - Escort.Aim.Z).Length() < 12) || strikes.Any(x => Vector3.Distance(x, ba.To) < 14)))
+                    foes.Add((b.Id, Body[b].Platoon, ba.To));
+        (EscortState es, ImmutableArray<EscortShot> efx, ImmutableArray<(int Unit, int Body, float Damage)> ehits) = EscortStep(Escort, EscortShots, SimTime, DeltaTime, Map, hm, ps.ToImmutable(), foes.ToImmutable(), c.CannonDamage, c.RocketDamage);
         Entity fe = new Entity(es.Follow);
-        foreach ((int hu, int hb) in ehits)
-            shots.Add(new PlayerShot(++seq, es.Follow, hu, hb, c.CannonDamage, true, SimTime, Units.Has(fe) ? Units[fe] : null));
+        foreach ((int hu, int hb, float dmg) in ehits)
+            shots.Add(new PlayerShot(++seq, es.Follow, hu, hb, dmg, true, SimTime, Units.Has(fe) ? Units[fe] : null));
         if (es != Escort) Escort = es;
         if (!efx.SequenceEqual(EscortShots)) EscortShots = efx;
     }

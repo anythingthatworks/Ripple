@@ -131,7 +131,7 @@ public partial class Main : Node3D
         air.Init(_net, _units);
         EscortView escort = new EscortView();
         AddChild(escort);
-        escort.Init(_net);
+        escort.Init(_net, _terrain, _units.SmokeNode);
         DrillView drills = new DrillView();
         AddChild(drills);
         drills.Init(_net, _terrain);
@@ -315,6 +315,13 @@ public partial class Main : Node3D
         _feed.Text = _hudView.Feed;
         _cross.Text = _hudView.HitMark ? "x" : "+";
         _cross.Modulate = _hudView.HitMark ? new Color(1, 0.3f, 0.3f) : Colors.White;
+        // the crosshair sits where the gun points (it drifts and kicks; the view does not)
+        Vector2 mid = GetViewport().GetVisibleRect().Size / 2;
+        Vector2 crossAt = mid;
+        Camera3D crossCam = GetViewport().GetCamera3D();
+        Vector3 crossP = new Vector3(_hudView.Cross.X, _hudView.Cross.Y, _hudView.Cross.Z);
+        if (crossP != Vector3.Zero && crossCam != null && HelmetHud.ScreenOf(crossCam, crossP, mid * 2) is Vector2 cs) crossAt = cs;
+        _cross.Position = crossAt + new Vector2(-6, -14);
         _flash.Color = _flash.Color with { A = _hudView.Flash };
         UpdateCameras();
         UpdateInspect();
@@ -511,7 +518,8 @@ public partial class Main : Node3D
             R.SetInput("Args", new HostArgs(_name, _bot, _kit, _uiTest));
             bool mouse = !_spectator.Active; // the debug camera's clicks are not the player's
             R.SetInput("Mouse", new MouseState(new V2(_mouseDelta.X, _mouseDelta.Y), mouse && Input.IsMouseButtonPressed(MouseButton.Left),
-                mouse && Input.IsMouseButtonPressed(MouseButton.Right), mouse && Input.MouseMode == Input.MouseModeEnum.Captured, _wheel));
+                mouse && Input.IsMouseButtonPressed(MouseButton.Right), mouse && Input.MouseMode == Input.MouseModeEnum.Captured, _wheel,
+                mouse && Input.IsMouseButtonPressed(MouseButton.Xbutton2), Input.IsKeyPressed(Key.Alt)));
             R.SetInput("Body", report);
             // a lase goes stale without a message: while any is fresh, the server's view is looked at again every frame
             bool lasing = _net.Players.Values.Any(p => p.LaserSeq > 0 && Godot.Time.GetTicksMsec() - p.LaserAt < 800);

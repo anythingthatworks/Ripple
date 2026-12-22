@@ -1,5 +1,5 @@
 // Every tree and building as clients draw them (Terrain.BuildTrees and BuildFeatures, the same scatter): per tree a trunk
-// and two cylinders for its cone of a crown (which starts above head height), per building a box. Recomputed when forests
+// and two cylinders for its cone of a crown (which starts above head height), per building a box, and the towns' houses wall by wall. Recomputed when forests
 // are shot away.
 ObstacleGrid Obstacles
 {
@@ -48,16 +48,7 @@ ObstacleGrid Obstacles
                     Add(new Obstacle(false, x, z, 1.2f * s, 0, y + 4.5f * hs, y + 7 * hs));
                 }
             }
-            if (m.Feat[t] == Feature.City)
-            {
-                for (int k = 0; k < blocks; k++)
-                {
-                    float x = c.X + (Scatter01(t, 10 * k) - 0.5f) * hm * 0.75f;
-                    float z = c.Y + (Scatter01(t, 10 * k + 5) - 0.5f) * hm * 0.75f;
-                    Building(x, z, 8 + Scatter01(t, 10 * k + 1) * 10, 6 + Scatter01(t, 10 * k + 2) * 14, 8 + Scatter01(t, 10 * k + 3) * 10);
-                }
-            }
-            else if (m.Feat[t] == Feature.Factory)
+            if (m.Feat[t] == Feature.Factory)
             {
                 Building(c.X, c.Y, 30, 10, 18);
                 Building(c.X + 10, c.Y + 12, 3, 24, 3);
@@ -68,6 +59,10 @@ ObstacleGrid Obstacles
                 Building(c.X + 9, c.Y, 8, 5, 8);
             }
         }
+        // the towns' houses, piece by piece (rounds go in at the doors and windows; the sills are not in the way)
+        foreach (House h in TownHouses(m, hm))
+            foreach (HousePart part in HouseParts(h))
+                if (part.Kind != 4) Add(new Obstacle(true, part.C.X, part.C.Z, part.S.X / 2, part.S.Z / 2, part.C.Y - part.S.Y / 2, part.C.Y + part.S.Y / 2));
         return new ObstacleGrid(cell, gw, gh, cells.Select(l => l is null ? ImmutableArray<Obstacle>.Empty : l.ToImmutableArray()).ToImmutableArray());
     }
 }

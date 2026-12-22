@@ -167,7 +167,8 @@ public partial class Terrain : Node3D
     /// <summary>The buildings (middle x, z; half sizes; height), for the hologram map.</summary>
     public IEnumerable<(float X, float Z, float HX, float HZ, float H)> Buildings()
     {
-        foreach (Obs o in _bldObs) yield return (o.X, o.Z, o.R, o.HZ, o.Y1 - o.Y0);
+        for (int i = 0; i < Math.Min(_loneBuildings, _bldObs.Count); i++) yield return (_bldObs[i].X, _bldObs[i].Z, _bldObs[i].R, _bldObs[i].HZ, _bldObs[i].Y1 - _bldObs[i].Y0);
+        foreach ((float X, float Z, float HX, float HZ, float H) o in HouseOutlines()) yield return o;
     }
 
     /// <summary>Where the trees stand (their trunks), for the hologram map.</summary>
@@ -463,6 +464,7 @@ public partial class Terrain : Node3D
     /// <summary>A tree's trunk or crown layer (upright cylinder, radius R) or a building (box, half sizes R and HZ), Y0..Y1.</summary>
     private readonly record struct Obs(bool Box, float X, float Z, float R, float HZ, float Y0, float Y1);
     private readonly List<Obs> _treeObs = new(), _bldObs = new();
+    private int _loneBuildings; // the first of _bldObs are whole buildings (factories, oil); after them the towns' house parts
     private List<Obs>[] _obsCells = [];
     private int _ogw, _ogh;
     private const float ObsCell = 25;
@@ -628,16 +630,6 @@ public partial class Terrain : Node3D
             Vector3 c = HexCenter(t);
             switch (Map.Feat[t])
             {
-                case "City":
-                    int blocks = (int)(9 * _hm * _hm / 10000); // as dense as ever whatever the hex size
-                    for (int k = 0; k < blocks; k++)
-                    {
-                        float x = c.X + (H01(t, 10 * k) - 0.5f) * _hm * 0.75f;
-                        float z = c.Z + (H01(t, 10 * k + 5) - 0.5f) * _hm * 0.75f;
-                        Vector3 size = new Vector3(8 + H01(t, 10 * k + 1) * 10, 6 + H01(t, 10 * k + 2) * 14, 8 + H01(t, 10 * k + 3) * 10);
-                        Building(new Vector3(x, HeightAt(x, z), z), size, new Color(0.55f, 0.53f, 0.5f).Lerp(new Color(0.7f, 0.6f, 0.5f), H01(t, 10 * k + 4)));
-                    }
-                    break;
                 case "Factory":
                     Building(new Vector3(c.X, HeightAt(c.X, c.Z), c.Z), new Vector3(30, 10, 18), new Color(0.32f, 0.34f, 0.38f));
                     Building(new Vector3(c.X + 10, HeightAt(c.X + 10, c.Z + 12), c.Z + 12), new Vector3(3, 24, 3), new Color(0.4f, 0.3f, 0.25f));
@@ -656,6 +648,9 @@ public partial class Terrain : Node3D
         }
         st.GenerateNormals();
         AddChild(new MeshInstance3D { Mesh = st.Commit(), MaterialOverride = new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.9f } });
+        int lone = _bldObs.Count;
+        BuildTowns(bodyShapes);
+        _loneBuildings = lone;
         IndexObstacles();
 
         // objective flags (coloured by owner, updated by UpdateOwners)

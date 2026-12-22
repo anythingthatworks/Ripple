@@ -517,6 +517,27 @@ void Players(ImmutableArray<NetClient> Clients)
     if (notes.Count > 0) PlayerNotes = [.. notes.AsEnumerable().Reverse().Concat(PlayerNotes).Take(40)];
     ImmutableSortedDictionary<int, int> insp = inspect.ToImmutable();
     if (!insp.SequenceEqual(Inspecting)) Inspecting = insp;
+    // the escort dropship: keeps by the players, fires on what they lase (EscortStep); its hits go to the fire phase as the player's who lased
+    {
+        ImmutableArray<(int Id, Vector3 P, float Yaw, int Seq, Vector3 To)>.Builder ps = ImmutableArray.CreateBuilder<(int Id, Vector3 P, float Yaw, int Seq, Vector3 To)>();
+        foreach ((Entity pe, PlayerPose pp) in Pose)
+        {
+            if (!NetPlayer.Has(pe) || !Combat.Has(pe) || Combat[pe].DownUntil >= 0) continue;
+            LaserMark lm = Laser.Has(pe) ? Laser[pe] : new LaserMark(0, default, default, 0);
+            Vector3 at = pp.Seat >= 3 && Craft.Count > 0 ? Craft.First().Value.Position : pp.Position;
+            ps.Add((pe.Id, at, pp.Yaw, lm.Seq, lm.To));
+        }
+        ImmutableArray<(int Body, int Unit, Vector3 P)>.Builder foes = ImmutableArray.CreateBuilder<(int Body, int Unit, Vector3 P)>();
+        if (Escort.AimUntil > SimTime)
+            foreach ((Entity b, BodyAt ba) in Placed)
+                if (ba.Side == 1 && ba.Alive && Body.Has(b) && Body[b].Hp > 0 && new Vector2(ba.To.X - Escort.Aim.X, ba.To.Z - Escort.Aim.Z).Length() < 12) foes.Add((b.Id, Body[b].Platoon, ba.To));
+        (EscortState es, ImmutableArray<DrillShot> efx, ImmutableArray<(int Unit, int Body)> ehits) = EscortStep(Escort, EscortShots, SimTime, DeltaTime, Map, hm, ps.ToImmutable(), foes.ToImmutable());
+        Entity fe = new Entity(es.Follow);
+        foreach ((int hu, int hb) in ehits)
+            shots.Add(new PlayerShot(++seq, es.Follow, hu, hb, c.CannonDamage, true, SimTime, Units.Has(fe) ? Units[fe] : null));
+        if (es != Escort) Escort = es;
+        if (!efx.SequenceEqual(EscortShots)) EscortShots = efx;
+    }
     if (shots.Count != Shots.Length || seq != ShotSeq)
     {
         Shots = shots.ToImmutable();

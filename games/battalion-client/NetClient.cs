@@ -194,6 +194,7 @@ public sealed class NetClient : INetEventListener
     /// <summary>Every rangefinder mark: the players', then the fixed ones.</summary>
     public IEnumerable<PlayerView> Lasers => System.Linq.Enumerable.Concat(Players.Values, Fixed);
     public List<DrillShotInfo> DrillShots = new();
+    public EscortInfo Escort; // the escort dropship (null: none yet)
     /// <summary>The air war (NetAir): missiles in flight (where, velocity, chasing a flare), flares burning, the Gepards' latest bursts (from, to, SimTime).</summary>
     public List<(Godot.Vector3 P, Godot.Vector3 V, bool Fooled)> Missiles = new();
     public List<Godot.Vector3> FlaresBurning = new();
@@ -392,6 +393,12 @@ public sealed class NetClient : INetEventListener
             Drill = new DrillInfo(I(l, "Seed"), F(l, "Kx"), F(l, "Kz"), F(l, "Ux"), F(l, "Uz"), F(l, "PadX"), F(l, "PadZ"), new(Arr(l, "Walls", w => (F(w, "X0"), F(w, "Z0"), F(w, "X1"), F(w, "Z1")))));
             Godot.Vector3 P(JsonElement p) => new Godot.Vector3(F(p, "X"), F(p, "Y"), F(p, "Z"));
             DrillShots = new(Arr(drill, "Shots", s => new DrillShotInfo(F(s, "T"), P(s.GetProperty("From")), P(s.GetProperty("To")), s.GetProperty("Hit").GetBoolean())));
+        }
+        if (g.TryGetProperty("NetEscort", out JsonElement esc) && esc.ValueKind == JsonValueKind.Object)
+        {
+            Godot.Vector3 P(JsonElement p) => new Godot.Vector3(F(p, "X"), F(p, "Y"), F(p, "Z"));
+            Escort = new EscortInfo(P(esc.GetProperty("P")), F(esc, "Yaw"), P(esc.GetProperty("Aim")), esc.GetProperty("Engaging").GetBoolean(),
+                new(Arr(esc, "Shots", s => new DrillShotInfo(F(s, "T"), P(s.GetProperty("From")), P(s.GetProperty("To")), s.GetProperty("Hit").GetBoolean()))));
         }
         if (g.TryGetProperty("NetGun", out JsonElement gun) && gun.ValueKind == JsonValueKind.Object)
             Gun = new GunInfo(F(gun, "X"), F(gun, "Z"), F(gun, "Yaw"), F(gun, "Last"), I(gun, "Shots"), F(gun, "Hp"));

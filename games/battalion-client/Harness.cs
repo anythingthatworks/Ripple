@@ -58,6 +58,8 @@ public partial class Main
             if (args[i] == "--watch-heron") _heronAt = F();
             if (args[i] == "--watch-mates") _matesAt = F();
             if (args[i] == "--watch-town") _townAt = F();
+            if (args[i] == "--watch-sky") _skyAt = F();
+            if (args[i] == "--watch-escort") _escortAt = F();
             if (args[i] == "--watch-inside") _insideAt = F();
             if (args[i] == "--strategy") _strategyAtStart = v == "1";
             if (args[i] == "--ov-zoom") _ovStartZoom = F();
@@ -83,6 +85,13 @@ public partial class Main
         if (_pickAt >= 0 && _clock > _pickAt && _spectator.Active) { _pickAt = -1; PickNearestRed(); }
         if (_watchFlak && _net.Flak.Count > 0 && _terrain?.Map != null) { _watchFlak = false; WatchFlak(); }
         if (_gepardAt >= 0 && _clock > _gepardAt && _terrain?.Map != null) WatchGepard();
+        if (_escortAt >= 0 && _clock > _escortAt && _net.Escort is EscortInfo esc && esc.P != Vector3.Zero)
+        {
+            Vector3 back = new Vector3(-Mathf.Sin(esc.Yaw), 0, Mathf.Cos(esc.Yaw));
+            Vector3 look = esc.Engaging ? esc.Aim : esc.P + new Vector3(Mathf.Sin(esc.Yaw), -0.4f, -Mathf.Cos(esc.Yaw)) * 40;
+            _spectator.Enter(new Transform3D(Basis.Identity, esc.P + back * 30 + new Vector3(0, 10, 0)).LookingAt(look, Vector3.Up));
+        }
+        if (_skyAt >= 0 && _clock > _skyAt && _terrain?.Map != null && _player != null && _terrain.TownView(_player.GlobalPosition.X, _player.GlobalPosition.Z, false, true) is Transform3D skyView) { _skyAt = -1; _spectator.Enter(skyView); }
         foreach (bool inside in new[] { false, true })
         {
             ref float when = ref inside ? ref _insideAt : ref _townAt;
@@ -306,7 +315,8 @@ public partial class Main
     }
 
     /// <summary>--watch-gepard s: after s seconds, the debug camera 14 m off the first Gepard (a Red tank), a little above, looking at it.</summary>
-    private float _townAt = -1, _insideAt = -1; // --watch-town s / --watch-inside s: the debug camera on the nearest town house, from the street or inside
+    private float _escortAt = -1; // --watch-escort s: the debug camera follows the escort dropship from then on, from behind and above
+    private float _townAt = -1, _insideAt = -1, _skyAt = -1; // --watch-sky s: over the nearest town, looking down // --watch-town s / --watch-inside s: the debug camera on the nearest town house, from the street or inside
     private float _matesAt = -1; // --watch-mates s: the debug camera in front of the other players, to see their kits
     private float _gepardAt = -1, _heronAt = -1; // --watch-heron s: the debug camera off the gunship's quarter
     private void WatchGepard()

@@ -13,11 +13,12 @@ Vector2 ClearOf(ObstacleGrid g, Vector2 p, float pad)
             if (o.Box)
             {
                 float hx = o.R + pad, hz = o.HZ + pad;
-                float dx = p.X - o.X, dz = p.Y - o.Z;
+                Vector2 l = ObsLocal(o, p);
+                float dx = l.X, dz = l.Y;
                 if (MathF.Abs(dx) >= hx || MathF.Abs(dz) >= hz) continue;
                 // out through the nearest side
                 float ex = hx - MathF.Abs(dx), ez = hz - MathF.Abs(dz);
-                p = ex < ez ? new Vector2(o.X + MathF.CopySign(hx, dx == 0 ? 1 : dx), p.Y) : new Vector2(p.X, o.Z + MathF.CopySign(hz, dz == 0 ? 1 : dz));
+                p = ObsWorld(o, ex < ez ? new Vector2(MathF.CopySign(hx, dx == 0 ? 1 : dx), dz) : new Vector2(dx, MathF.CopySign(hz, dz == 0 ? 1 : dz)));
                 moved = true;
             }
             else if (o.R < 1)

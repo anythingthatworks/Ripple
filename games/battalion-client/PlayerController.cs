@@ -186,7 +186,9 @@ public partial class PlayerController : CharacterBody3D
             }
         }
         _rig.Visible = onFoot;
-        _rig.Position = new Vector3(0, Camera.Position.Y - 0.5f, -0.11f); // close against the belly: seen only looking well down
+        bool lying = Camera.Position.Y < 0.9f;
+        _rig.Position = lying ? new Vector3(0, Camera.Position.Y - 0.2f, -0.42f) : new Vector3(0, Camera.Position.Y - 0.5f, -0.11f); // close against the belly: seen only looking well down (lying downed: just before his face, above the ground)
+        _rig.Rotation = new Vector3(lying ? 0.9f : 0, 0, 0);
         for (int i = 0; i < _rigMags.Count; i++) _rigMags[i].Visible = i < rig.Mags.Length;
         float s = rig.Check ? 1 : rig.Reload < 0 ? 0 : Mathf.Min(1, Mathf.Sin(Mathf.Clamp(rig.Reload, 0, 1) * Mathf.Pi) * 1.6f);
         _held.Visible = _heldCount.Visible = rig.Check && onFoot;

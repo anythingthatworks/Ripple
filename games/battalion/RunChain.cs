@@ -13,7 +13,7 @@
     }
     if (hold) return (null, true);
     PlanState plan = null;
-    foreach (string id in Responses(u.Type, trig))
+    foreach (string id in Responses(u.Type, trig).Where(id => !(w.C.Mission && id == "withdraw"))) // the mission's defenders hold their ground however many come at them
     {
         if (plan is not null) { notes.Add($"{id}: skip"); continue; }
         (bool ok, PlanState p, string note) = RunNode(w, ref u, k, id);

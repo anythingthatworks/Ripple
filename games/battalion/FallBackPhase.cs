@@ -9,7 +9,8 @@ void FallBackPhase(World w, StrategyMap s)
         UnitState l = w.U[i];
         if (!l.Alive || l.Type == UnitType.Log || IsPlayerT(l.Type) || l.Lead != l.Id || l.P.Node == "withdraw") continue;
         int[] squads = Enumerable.Range(0, w.U.Length).Where(j => w.U[j].Alive && w.U[j].Lead == l.Id && w.U[j].Type != UnitType.Log).ToArray();
-        float left = squads.Sum(j => w.U[j].Strength) / (100 * Math.Max(1, Tc(w, l.Type).Squads));
+        // in the mission a platoon is what was deployed together (often one squad alone): weighed against the squads it has, not a full platoon
+        float left = squads.Sum(j => w.U[j].Strength) / (100 * Math.Max(1, w.C.Mission ? squads.Length : Tc(w, l.Type).Squads));
         if (left < (l.Assaulter ? c.BreakAssault : c.BreakHold) && squads.Any(j => Ago(w, w.U[j].LastHitT) < 30))
         {
             int home = NearestEntry(w, l.Side, l.Tile);

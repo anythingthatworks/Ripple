@@ -22,9 +22,10 @@
         {
             float t0 = 0, t1 = 1;
             bool miss = false;
+            Vector2 la = ObsLocal(o, a), ld = ObsLocal(o, b) - la;
             for (int k = 0; k < 2 && !miss; k++)
             {
-                float s = k == 0 ? a.X - o.X : a.Y - o.Z, v = k == 0 ? d.X : d.Y, h = (k == 0 ? o.R : o.HZ) + pad;
+                float s = k == 0 ? la.X : la.Y, v = k == 0 ? ld.X : ld.Y, h = (k == 0 ? o.R : o.HZ) + pad;
                 if (MathF.Abs(v) < 1e-5f) { miss = MathF.Abs(s) >= h; continue; }
                 float u0 = (-h - s) / v, u1 = (h - s) / v;
                 t0 = MathF.Max(t0, MathF.Min(u0, u1));
@@ -49,7 +50,7 @@
     foreach (Obstacle o in walls)
         for (int k = 0; k < 4; k++)
         {
-            Vector2 c = new Vector2(o.X + ((k & 1) == 0 ? -1 : 1) * (o.R + pad + 0.2f), o.Z + ((k & 2) == 0 ? -1 : 1) * (o.HZ + pad + 0.2f));
+            Vector2 c = ObsWorld(o, new Vector2(((k & 1) == 0 ? -1 : 1) * (o.R + pad + 0.2f), ((k & 2) == 0 ? -1 : 1) * (o.HZ + pad + 0.2f)));
             if (!InWall(g, c, pad)) at.Add(c);
         }
     // from the goal back, nearest first, until a corner in sight of the start cannot be bettered

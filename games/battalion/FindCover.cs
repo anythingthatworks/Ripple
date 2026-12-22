@@ -26,7 +26,7 @@ CoverSpot FindCover(HexMap m, float hm, ObstacleGrid g, Vector2 slot, Vector3 fo
                     {
                         // the corner furthest to that side as the enemy sees it (of two in line, the back one)
                         Vector2 corner = new[] { new Vector2(o.R, o.HZ), new Vector2(o.R, -o.HZ), new Vector2(-o.R, o.HZ), new Vector2(-o.R, -o.HZ) }
-                            .MaxBy(q => Vector2.Dot(q, across) * s - Vector2.Dot(q, e) * 0.25f);
+                            .Select(q => ObsWorld(o, q) - c).MaxBy(q => Vector2.Dot(q, across) * s - Vector2.Dot(q, e) * 0.25f);
                         hide = ClearOf(g, c + corner - across * s * 0.9f - e * 0.9f, 0.5f);
                         peek = c + corner + across * s * 0.6f - e * 0.4f;
                     }

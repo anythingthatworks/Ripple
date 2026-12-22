@@ -129,6 +129,9 @@ public partial class Main : Node3D
         AirView air = new AirView();
         AddChild(air);
         air.Init(_net, _units);
+        EscortView escort = new EscortView();
+        AddChild(escort);
+        escort.Init(_net);
         DrillView drills = new DrillView();
         AddChild(drills);
         drills.Init(_net, _terrain);

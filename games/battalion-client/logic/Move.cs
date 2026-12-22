@@ -19,7 +19,7 @@ void Move(Written<float> DeltaTime)
         {
             LookYaw = c.Aim ? c.AimYawTo : LookYaw - c.Look.X * Sens;
             LookPitch = Math.Clamp(c.Aim ? c.AimPitchTo : LookPitch - c.Look.Y * Sens, -1.45f, 1.45f);
-            if (MagCheck) LookPitch += (-1.2f - LookPitch) * MathF.Min(1, dt * 10); // looking at the magazine and the rig: the view stays down there
+            if (MagCheck) LookPitch += ((Downed ? -0.5f : -1.2f) - LookPitch) * MathF.Min(1, dt * 10); // looking at the magazine and the rig: the view stays down there (lying downed, only a little down: the rig is before him)
         }
         else if (seat == 2)
         {

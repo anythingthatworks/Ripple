@@ -462,7 +462,7 @@ public partial class Terrain : Node3D
     // ------------------------------------------------------------------ what stops rounds
 
     /// <summary>A tree's trunk or crown layer (upright cylinder, radius R) or a building (box, half sizes R and HZ), Y0..Y1.</summary>
-    private readonly record struct Obs(bool Box, float X, float Z, float R, float HZ, float Y0, float Y1);
+    private readonly record struct Obs(bool Box, float X, float Z, float R, float HZ, float Y0, float Y1, float Cos = 1, float Sin = 0); // a box may be turned: its X axis (Cos, Sin) on the ground
     private readonly List<Obs> _treeObs = new(), _bldObs = new();
     private int _loneBuildings; // the first of _bldObs are whole buildings (factories, oil); after them the towns' house parts
     private List<Obs>[] _obsCells = [];
@@ -481,8 +481,8 @@ public partial class Terrain : Node3D
 
     private void FileObstacle(Obs o)
     {
-        float rz = o.Box ? o.HZ : o.R;
-        int i0 = Math.Max(0, (int)((o.X - o.R) / ObsCell)), i1 = Math.Min(_ogw - 1, (int)((o.X + o.R) / ObsCell));
+        float rz = o.Box ? MathF.Abs(o.R * o.Sin) + MathF.Abs(o.HZ * o.Cos) : o.R, rx = o.Box ? MathF.Abs(o.R * o.Cos) + MathF.Abs(o.HZ * o.Sin) : o.R;
+        int i0 = Math.Max(0, (int)((o.X - rx) / ObsCell)), i1 = Math.Min(_ogw - 1, (int)((o.X + rx) / ObsCell));
         int j0 = Math.Max(0, (int)((o.Z - rz) / ObsCell)), j1 = Math.Min(_ogh - 1, (int)((o.Z + rz) / ObsCell));
         for (int j = j0; j <= j1; j++)
             for (int i = i0; i <= i1; i++)
@@ -509,12 +509,19 @@ public partial class Terrain : Node3D
             if (cell == null) continue;
             foreach (Obs o in cell)
             {
-                float t = o.Box ? SegAabb(a, b, new Vector3(o.X - o.R, o.Y0, o.Z - o.HZ), new Vector3(o.X + o.R, o.Y1, o.Z + o.HZ)) : SegCylinder(a, b, o);
+                float t = o.Box ? SegAabb(Turned(a, o), Turned(b, o), new Vector3(-o.R, o.Y0, -o.HZ), new Vector3(o.R, o.Y1, o.HZ)) : SegCylinder(a, b, o);
                 if (t >= 0 && (best < 0 || t < best)) best = t;
             }
             if (best >= 0 && best <= k / (float)n) break;
         }
         return best;
+    }
+
+    /// <summary>A point in a box obstacle's own frame (from its middle on the ground; height as is).</summary>
+    private static Vector3 Turned(Vector3 p, Obs o)
+    {
+        float dx = p.X - o.X, dz = p.Z - o.Z;
+        return new Vector3(dx * o.Cos + dz * o.Sin, p.Y, -dx * o.Sin + dz * o.Cos);
     }
 
     private static float SegAabb(Vector3 a, Vector3 b, Vector3 lo, Vector3 hi)

@@ -6,6 +6,6 @@ bool InWall(ObstacleGrid g, Vector2 p, float pad)
     for (int j = j0; j <= j1; j++)
         for (int i = i0; i <= i1; i++)
             foreach (Obstacle o in g.Cells[j * g.GW + i])
-                if (o.Box && MathF.Abs(p.X - o.X) < o.R + pad && MathF.Abs(p.Y - o.Z) < o.HZ + pad) return true;
+                if (o.Box && MathF.Abs(ObsLocal(o, p).X) < o.R + pad && MathF.Abs(ObsLocal(o, p).Y) < o.HZ + pad) return true;
     return false;
 }

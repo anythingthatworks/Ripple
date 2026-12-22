@@ -14,8 +14,8 @@ ObstacleGrid Obstacles
         System.Collections.Generic.List<Obstacle>[] cells = new System.Collections.Generic.List<Obstacle>[gw * gh];
         void Add(Obstacle o)
         {
-            float rz = o.Box ? o.HZ : o.R;
-            int i0 = Math.Max(0, (int)((o.X - o.R) / cell)), i1 = Math.Min(gw - 1, (int)((o.X + o.R) / cell));
+            float rz = o.Box ? MathF.Abs(o.R * o.Sin) + MathF.Abs(o.HZ * o.Cos) : o.R, rx = o.Box ? MathF.Abs(o.R * o.Cos) + MathF.Abs(o.HZ * o.Sin) : o.R; // a turned box: the square round it
+            int i0 = Math.Max(0, (int)((o.X - rx) / cell)), i1 = Math.Min(gw - 1, (int)((o.X + rx) / cell));
             int j0 = Math.Max(0, (int)((o.Z - rz) / cell)), j1 = Math.Min(gh - 1, (int)((o.Z + rz) / cell));
             for (int j = j0; j <= j1; j++)
                 for (int i = i0; i <= i1; i++)
@@ -62,7 +62,7 @@ ObstacleGrid Obstacles
         // the towns' houses, piece by piece (rounds go in at the doors and windows; the sills are not in the way)
         foreach (House h in TownHouses(m, hm))
             foreach (HousePart part in HouseParts(h))
-                if (part.Kind != 4) Add(new Obstacle(true, part.C.X, part.C.Z, part.S.X / 2, part.S.Z / 2, part.C.Y - part.S.Y / 2, part.C.Y + part.S.Y / 2));
+                if (part.Kind != 4) Add(new Obstacle(true, h.X + part.C.X * h.Cos - part.C.Z * h.Sin, h.Z + part.C.X * h.Sin + part.C.Z * h.Cos, part.S.X / 2, part.S.Z / 2, part.C.Y - part.S.Y / 2, part.C.Y + part.S.Y / 2, h.Cos, h.Sin));
         return new ObstacleGrid(cell, gw, gh, cells.Select(l => l is null ? ImmutableArray<Obstacle>.Empty : l.ToImmutableArray()).ToImmutableArray());
     }
 }

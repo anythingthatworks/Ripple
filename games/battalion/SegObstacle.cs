@@ -17,11 +17,13 @@ float SegObstacle(ObstacleGrid g, Vector3 a, Vector3 b)
         foreach (Obstacle o in g.Cells[idx])
         {
             float t = o.Box
-                ? SegBox(a - new Vector3(o.X, (o.Y0 + o.Y1) / 2, o.Z), b - new Vector3(o.X, (o.Y0 + o.Y1) / 2, o.Z), new Vector3(o.R, (o.Y1 - o.Y0) / 2, o.HZ))
+                ? SegBox(Turned(a, o), Turned(b, o), new Vector3(o.R, (o.Y1 - o.Y0) / 2, o.HZ))
                 : SegCylinder(a, b, o);
             if (t >= 0 && (best < 0 || t < best)) best = t;
         }
         if (best >= 0 && best <= k / (float)n) break; // nothing further along can come first
     }
     return best;
+    // a point in the box's own frame, from its middle
+    Vector3 Turned(Vector3 p, Obstacle o) { Vector2 l = ObsLocal(o, new Vector2(p.X, p.Z)); return new Vector3(l.X, p.Y - (o.Y0 + o.Y1) / 2, l.Y); }
 }

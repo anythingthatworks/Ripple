@@ -84,7 +84,7 @@ void Players(ImmutableArray<NetClient> Clients)
         bool down = Combat.Has(e) && Combat[e].DownUntil >= 0;
         bool wasDown = NetPlayer.Has(e) && NetPlayer[e].Down;
         bool bleeding = !down && Combat.Has(e) && Combat[e].BleedUntil >= 0; // downed: lying there, fighting on, bleeding out
-        string kit = ci.Kit is "mg" or "at" or "medic" or "shield" ? ci.Kit : ci.Kit == "leader" && ci.Id == leader ? "leader" : "rifle";
+        string kit = ci.Kit is "mg" or "at" or "medic" or "shield" or "sniper" ? ci.Kit : ci.Kit == "leader" && ci.Id == leader ? "leader" : "rifle";
         if (!Kit.Has(e) || Kit[e] != kit) Kit[e] = kit;
         if (down || bleeding)
         {
@@ -119,7 +119,7 @@ void Players(ImmutableArray<NetClient> Clients)
                 case "ping":
                     if (down || (seat != 0 && seat != 6)) break;
                     Ping[e] = new PingMark((Ping.Has(e) ? Ping[e].Seq : 0) + 1, a.Point);
-                    if (a.Target >= 0 && (Body.Has(new Entity((int)a.Target)) || Drill.Has(new Entity((int)a.Target)))) spotted[(int)a.Target] = SimTime; // a ping on an enemy spots him
+                    if (a.Target >= 0 && (Body.Has(new Entity((int)a.Target)) || Drill.Has(new Entity((int)a.Target)) || FlakGuns.Has(new Entity((int)a.Target)))) spotted[(int)a.Target] = SimTime; // a ping on an enemy spots him
                     break;
                 case "laser":
                     if (down || bleeding || (seat != 0 && seat != 6)) break;
@@ -170,7 +170,7 @@ void Players(ImmutableArray<NetClient> Clients)
                 case "spot":
                     // an enemy this player sees: every helmet shows him for a while
                     if (down) break;
-                    if (Body.Has(new Entity((int)a.Target)) || Drill.Has(new Entity((int)a.Target))) spotted[(int)a.Target] = SimTime;
+                    if (Body.Has(new Entity((int)a.Target)) || Drill.Has(new Entity((int)a.Target)) || FlakGuns.Has(new Entity((int)a.Target))) spotted[(int)a.Target] = SimTime;
                     break;
                 case "revive":
                 {
@@ -224,11 +224,18 @@ void Players(ImmutableArray<NetClient> Clients)
                 {
                     if (down) break;
                     Entity te = new Entity((int)a.Target);
+                    float bullet = kit == "sniper" && seat == 0 ? c.SniperDamage : c.RifleDamage;
+                    if (FlakGuns.Has(te))
+                    {
+                        // a flak gun: only cannon rounds and rockets hurt it
+                        if (a.Kind != "hit") FlakGuns[te] = FlakGuns[te] with { Hp = FlakGuns[te].Hp - (a.Kind == "rocket" ? c.RocketDamage : c.CannonDamage) };
+                        break;
+                    }
                     if (Drill.Has(te))
                     {
                         // a man of the killhouse (those of the UI area take no harm)
                         DrillMan dm = Drill[te];
-                        if (dm.Site == "kill" && dm.DeadAt < 0) Drill[te] = dm with { Hp = dm.Hp - (a.Kind == "rocket" ? c.RocketDamage : a.Kind == "cannon" ? c.CannonDamage : c.RifleDamage) };
+                        if (dm.Site == "kill" && dm.DeadAt < 0) Drill[te] = dm with { Hp = dm.Hp - (a.Kind == "rocket" ? c.RocketDamage : a.Kind == "cannon" ? c.CannonDamage : bullet) };
                         break;
                     }
                     int unit = -1, body = -1;
@@ -237,7 +244,7 @@ void Players(ImmutableArray<NetClient> Clients)
                     if (unit < 0) break;
                     bool cannon = a.Kind is "cannon" or "rocket";
                     int shooter = cannon && seat == 2 && hasVeh ? veh.Id : e.Id;
-                    shots.Add(new PlayerShot(++seq, shooter, unit, body, a.Kind == "rocket" ? c.RocketDamage : cannon ? c.CannonDamage : c.RifleDamage, cannon, SimTime,
+                    shots.Add(new PlayerShot(++seq, shooter, unit, body, a.Kind == "rocket" ? c.RocketDamage : cannon ? c.CannonDamage : bullet, cannon, SimTime,
                         seat >= 3 && Units.Has(e) ? Units[e] : null));
                     break;
                 }
@@ -332,7 +339,7 @@ void Players(ImmutableArray<NetClient> Clients)
             foreach ((Entity se, PlayerPose sp) in Pose)
             {
                 if (sp.Seat != 0 || !Kit.Has(se) || Kit[se] != "shield" || !Combat.Has(se) || Combat[se].BleedUntil >= 0 || Combat[se].DownUntil >= 0) continue;
-                float sh = ShieldHit(sp.Position, sp.Yaw, s.From, at);
+                float sh = ShieldHit(sp.Position, s.From, at);
                 if (sh >= 0 && sh < nearest) { nearest = sh; blocked = true; end = Vector3.Lerp(s.From, at, sh); }
             }
             Entity pe = new Entity(s.Target);
@@ -419,7 +426,8 @@ void Players(ImmutableArray<NetClient> Clients)
     }
     if (hasCraft)
     {
-        // the air war: the missile site, the Gepards
+        // the air war: the missile site, the Gepards, the flak guns; on its own clock
+        AirClock += DeltaTime;
         System.Collections.Generic.Dictionary<int, Vector3> at = new System.Collections.Generic.Dictionary<int, Vector3>();
         foreach ((Entity b, BodyInfo bi) in Body) if (Placed.Has(b)) at[bi.Platoon] = Placed[b].To;
         ImmutableArray<(int, Vector3)>.Builder gepards = ImmutableArray.CreateBuilder<(int, Vector3)>();
@@ -432,14 +440,19 @@ void Players(ImmutableArray<NetClient> Clients)
         Vector3 radar = new Vector3(gunAt.X, GroundY(Map, hm, gunAt.X, radarZ) + 15, radarZ);
         bool wasLost = ars.Hp <= 0;
         (Arsenal na, ImmutableArray<Missile> ms, ImmutableSortedDictionary<int, float> spin, ImmutableArray<Flak> flak, ImmutableArray<Vector3> fl) =
-            AirWar(Map, c, SimTime, DeltaTime, cs, ars, Missiles, flares.ToImmutable(), AaSpin, gepards.ToImmutable(), FlakShown, radar, (long)(SimTime * 1000));
-        ars = na;
+            AirWar(Map, c, AirClock, DeltaTime, cs, ars, Missiles, flares.ToImmutable(), AaSpin, gepards.ToImmutable(), FlakShown, radar, (long)(AirClock * 1000));
+        ImmutableArray<(int Id, FlakGun G)> flaks = FlakGuns.Select(x => (x.Item1.Id, x.Item2)).ToImmutableArray();
+        (ImmutableArray<FlakShell> shells, ImmutableArray<(int Id, FlakGun G)> laid, float hull, bool firing) = FlakStep(Map, c, AirClock, DeltaTime, cs, na.Hp, flaks, FlakShells);
+        for (int k = 0; k < laid.Length; k++) if (laid[k].G != flaks[k].G) FlakGuns[new Entity(laid[k].Id)] = laid[k].G;
+        if (!shells.SequenceEqual(FlakShells)) FlakShells = shells;
+        ars = na with { Hp = MathF.Max(0, hull), Lock = firing && na.Lock == 0 ? 3 : na.Lock };
         if (!ms.SequenceEqual(Missiles)) Missiles = ms;
         if (!spin.SequenceEqual(AaSpin)) AaSpin = spin;
         if (!flak.SequenceEqual(FlakShown)) FlakShown = flak;
         if (!fl.SequenceEqual(Flares)) Flares = fl;
         if (!wasLost && ars.Hp <= 0)
         {
+            ars = ars with { LostAt = SimTime };
             // shot down: everyone aboard dies with it
             foreach ((Entity pe, PlayerPose pp) in Pose)
                 if (pp.Seat >= 3 && UnitId.Has(pe) && redUnit >= 0)
@@ -509,7 +522,7 @@ void Players(ImmutableArray<NetClient> Clients)
         if (!hurt || !close) Dragger.Remove(pe);
     }
     // spotted enemies fade from the helmets; drawn lines fade from the maps after three minutes
-    foreach (int b in spotted.Keys.ToArray()) if (SimTime - spotted[b] > c.SpotSeconds || !(Body.Has(new Entity(b)) || (Drill.Has(new Entity(b)) && Drill[new Entity(b)].DeadAt < 0))) spotted.Remove(b);
+    foreach (int b in spotted.Keys.ToArray()) if (SimTime - spotted[b] > c.SpotSeconds || !(Body.Has(new Entity(b)) || (Drill.Has(new Entity(b)) && Drill[new Entity(b)].DeadAt < 0) || (FlakGuns.Has(new Entity(b)) && FlakGuns[new Entity(b)].Hp > 0))) spotted.Remove(b);
     for (int i = strokes.Count - 1; i >= 0; i--) if (SimTime - strokes[i].T > 180 || !ids.Contains(strokes[i].Client)) strokes.RemoveAt(i);
     ImmutableSortedDictionary<int, float> spNow = spotted.ToImmutable();
     if (!spNow.Keys.SequenceEqual(Spotted.Keys) || !spNow.Values.SequenceEqual(Spotted.Values)) Spotted = spNow;
@@ -541,13 +554,34 @@ void Players(ImmutableArray<NetClient> Clients)
                 if (dm.Site == "kill" && dm.DeadAt < 0 && dm.Hp > 0
                     && ((Escort.AimUntil > SimTime && new Vector2(dm.Home.X - Escort.Aim.X, dm.Home.Z - Escort.Aim.Z).Length() < 12) || strikes.Any(x => Vector3.Distance(x, dm.Home) < 14)))
                     foes.Add((d.Id, -2, dm.Home));
+        // and the flak guns (unit -2 too: their health is their own)
+        if (Escort.AimUntil > SimTime || strikes.Length > 0)
+            foreach ((Entity g, FlakGun fg) in FlakGuns)
+                if (fg.Hp > 0 && ((Escort.AimUntil > SimTime && new Vector2(fg.P.X - Escort.Aim.X, fg.P.Z - Escort.Aim.Z).Length() < 12) || strikes.Any(x => Vector3.Distance(x, fg.P) < 14)))
+                    foes.Add((g.Id, -2, fg.P));
         (EscortState es, ImmutableArray<EscortShot> efx, ImmutableArray<(int Unit, int Body, float Damage)> ehits) = EscortStep(Escort, EscortShots, SimTime, DeltaTime, Map, hm, ps.ToImmutable(), foes.ToImmutable(), c.CannonDamage, c.RocketDamage);
         Entity fe = new Entity(es.Follow);
         foreach ((int hu, int hb, float dmg) in ehits)
-            if (hu == -2) { Entity de = new Entity(hb); if (Drill.Has(de) && Drill[de].DeadAt < 0) Drill[de] = Drill[de] with { Hp = Drill[de].Hp - dmg }; }
+            if (hu == -2) { Entity de = new Entity(hb); if (FlakGuns.Has(de)) FlakGuns[de] = FlakGuns[de] with { Hp = FlakGuns[de].Hp - dmg }; else if (Drill.Has(de) && Drill[de].DeadAt < 0) Drill[de] = Drill[de] with { Hp = Drill[de].Hp - dmg }; }
             else shots.Add(new PlayerShot(++seq, es.Follow, hu, hb, dmg, true, SimTime, Units.Has(fe) ? Units[fe] : null));
         if (es != Escort) Escort = es;
         if (!efx.SequenceEqual(EscortShots)) EscortShots = efx;
+    }
+    // the flak guns' bodies, for rounds to hit and clients to draw; a wreck where one was knocked out
+    foreach ((Entity g, FlakGun fg) in FlakGuns)
+    {
+        if (fg.Hp > 0)
+        {
+            BodyAt stands = new BodyAt(fg.P, fg.P, fg.Yaw, fg.Yaw, true, 0, UnitType.Art, 1, 0, Arms.Rifle, fg.Yaw, 0.4f);
+            if (!Placed.Has(g) || Placed[g] != stands) Placed[g] = stands;
+        }
+        else if (fg.Wreck < 0)
+        {
+            Entity wreck = Spawn();
+            Fallen[wreck] = new FallenAt(fg.P.X, fg.P.Z, fg.Yaw, fg.Yaw, UnitType.Art, 1, Arms.Rifle, SimTime);
+            FlakGuns[g] = fg with { Wreck = wreck.Id };
+            if (Placed.Has(g)) Placed.Remove(g);
+        }
     }
     if (shots.Count != Shots.Length || seq != ShotSeq)
     {

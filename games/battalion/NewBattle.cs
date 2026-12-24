@@ -73,4 +73,17 @@ craft:
     Flares = ImmutableArray<Vector3>.Empty;
     FlakShown = ImmutableArray<Flak>.Empty;
     AaSpin = ImmutableSortedDictionary<int, float>.Empty;
+    // the flak guns, facing the way the players come
+    foreach ((Entity e, FlakGun _) in FlakGuns) Destroy(e);
+    FlakShells = ImmutableArray<FlakShell>.Empty;
+    if (c.Mission)
+    {
+        Mission plan = MissionLayout(Map, c.HexMeters);
+        foreach (int t in FlakSites(Map, c.HexMeters, plan))
+        {
+            Entity g = Spawn();
+            Vector2 at = HexCenter(Map, c.HexMeters, t);
+            FlakGuns[g] = new FlakGun(new Vector3(at.X, GroundY(Map, c.HexMeters, at.X, at.Y), at.Y), plan.Toward, c.FlakHp);
+        }
+    }
 }

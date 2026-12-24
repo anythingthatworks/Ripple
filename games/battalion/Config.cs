@@ -36,6 +36,16 @@ record Config
     public float AaRange { get; init; } = 2200;
     public float AaSpinUp { get; init; } = 2;
     public float AaDamage { get; init; } = 0.35f;
+    // The flak guns (FlakStep): how far they reach (m), how long they take to lay on the gunship, how often they fire (s), their shells' speed and what a burst
+    // costs its hull (of 100); what it takes to knock one out (a cannon round CannonDamage, a rocket RocketDamage; rifles do nothing).
+    public float FlakRange { get; init; } = 700;
+    public float FlakLay { get; init; } = 1.2f;
+    public float FlakEvery { get; init; } = 1.1f;
+    public float FlakSpeed { get; init; } = 450;
+    public float FlakDamage { get; init; } = 8;
+    public float FlakHp { get; init; } = 150;
+    // A sniper's round (a soldier has 100).
+    public float SniperDamage { get; init; } = 200;
     // A battalion comes to each side this often (Reinforce), in battle seconds.
     public float ReinforceSeconds { get; init; } = 60;
     // No battalion comes to a side that has this many.

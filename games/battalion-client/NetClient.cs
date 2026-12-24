@@ -203,6 +203,8 @@ public sealed class NetClient : INetEventListener
     /// <summary>Godot's ticks (ms) when the air war last came.</summary>
     public ulong AirAt;
     public List<(Godot.Vector3 From, Godot.Vector3 To, float T)> Flak = new();
+    /// <summary>The flak guns' shells in flight: from, to (kept on the gunship), how far along (0..1) when the message came (AirAt), the whole flight's seconds.</summary>
+    public List<(long Id, Godot.Vector3 From, Godot.Vector3 To, float F, float Flight)> FlakShells = new();
     public readonly ServerClock Clock = new();
     public int ClockVersion;
     /// <summary>The frame of the server's AI tick (0..9) at Clock.Cursor: bodies are (Phase + 1) / 10 of the way, 0 at 9.</summary>
@@ -382,6 +384,7 @@ public sealed class NetClient : INetEventListener
             Missiles = new(Arr(air, "Missiles", q => (P(q.GetProperty("P")), P(q.GetProperty("V")), B(q, "Fooled"))));
             FlaresBurning = new(Arr(air, "Flares", P));
             Flak = new(Arr(air, "Flak", q => (P(q.GetProperty("From")), P(q.GetProperty("To")), F(q, "T"))));
+            FlakShells = new(Arr(air, "Shells", q => (q.GetProperty("Id").GetInt64(), P(q.GetProperty("From")), P(q.GetProperty("To")), F(q, "F"), F(q, "Flight"))));
         }
         if (g.TryGetProperty("NetMarks", out JsonElement marks) && marks.ValueKind == JsonValueKind.Object)
         {

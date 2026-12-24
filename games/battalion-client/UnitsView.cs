@@ -25,10 +25,13 @@ public partial class UnitsView : Node3D
         /// <summary>How a vehicle is drawn this frame (its riders sit in it); when a wreck was first seen, and its smoke last rose.</summary>
         public Transform3D Hull;
         public float FellAt, SmokedAt;
+        /// <summary>An anti-aircraft gun's barrels as they follow the gunship (yaw clockwise from north, elevation).</summary>
+        public float SkyYaw, SkyLift;
+        public bool SkyOn;
     }
 
     /// <summary>The models drawn: soldiers by stance (standing, crouching, prone), with a rifle, a machine gun or the rocket launcher (Tube; Slung: on his back); tanks and SPGs in hull, turret and barrel; trucks.</summary>
-    private static readonly string[] Kinds = ["Inf", "Inf1", "Inf2", "Mg", "Mg1", "Mg2", "Slung", "Slung1", "Slung2", "Rocket", "Rocket1", "Rocket2", "Tube", "Tube1", "Tube2", "Tank", "TankTurret", "TankGun", "Gepard", "GepardTurret", "GepardGun", "GepardRadar", "Art", "ArtTurret", "ArtGun", "Log"];
+    private static readonly string[] Kinds = ["Inf", "Inf1", "Inf2", "Mg", "Mg1", "Mg2", "Slung", "Slung1", "Slung2", "Rocket", "Rocket1", "Rocket2", "Tube", "Tube1", "Tube2", "Tank", "TankTurret", "TankGun", "Gepard", "GepardTurret", "GepardGun", "GepardRadar", "Art", "ArtTurret", "ArtGun", "Flak", "FlakMount", "FlakGun", "Log"];
     private readonly Dictionary<int, Track> _tracks = new();
     private readonly Dictionary<string, MultiMesh> _alive = new();
     private readonly Dictionary<string, MultiMesh> _dead = new();
@@ -140,6 +143,7 @@ public partial class UnitsView : Node3D
             case "Medic": Soldier(st, 0, 3); break;   // players' kits (standing)
             case "Leader": Soldier(st, 0, 4); break;
             case "ShieldMan": Soldier(st, 0, 5); break;
+            case "Sniper": Soldier(st, 0, 6); break;
             case "AtMan": Soldier(st, 0, 1); st.SetColor(new Color(0.55f, 0.6f, 0.35f)); SlungLauncher(st, 0); break;
             case "Slung": case "Slung1": case "Slung2": SlungLauncher(st, kind.Length == 5 ? 0 : kind[^1] - '0'); break;
             case "Rocket": case "Rocket1": case "Rocket2": Soldier(st, kind.Length == 6 ? 0 : kind[^1] - '0', 0); break;
@@ -186,6 +190,37 @@ public partial class UnitsView : Node3D
                 st.SetColor(new Color(0.8f, 0.8f, 0.8f));
                 Terrain.AddBox(st, Vector3.Zero, new Vector3(1.9f, 0.55f, 0.12f));
                 Terrain.AddBox(st, new Vector3(0, 0, 0.2f), new Vector3(0.2f, 0.2f, 0.4f));
+                break;
+            case "Flak": // a flak gun's emplacement: a cross of girders on the ground inside a ring of sandbags, shells stacked beside it
+                Terrain.AddBox(st, new Vector3(0, 0.25f, 0), new Vector3(0.5f, 0.3f, 4.4f));
+                Terrain.AddBox(st, new Vector3(0, 0.25f, 0), new Vector3(4.4f, 0.3f, 0.5f));
+                Terrain.AddBox(st, new Vector3(0, 0.75f, 0), new Vector3(1.1f, 0.9f, 1.1f));
+                st.SetColor(new Color(0.62f, 0.55f, 0.4f));
+                for (int k = 0; k < 14; k++)
+                {
+                    float a = k * Mathf.Tau / 14;
+                    if (k is 6 or 7 or 8) continue; // the way in, at the back
+                    Terrain.AddBox(st, new Vector3(3.1f * Mathf.Sin(a), 0.45f, -3.1f * Mathf.Cos(a)), new Vector3(1.25f, 0.9f, 1.25f));
+                }
+                st.SetColor(new Color(0.45f, 0.42f, 0.25f));
+                Terrain.AddBox(st, new Vector3(1.7f, 0.35f, 1.5f), new Vector3(0.9f, 0.7f, 0.6f));
+                st.SetColor(Colors.White);
+                break;
+            case "FlakMount": // about its pivot: the cradle, a tall shield with a slot for the barrel, the layers' seats
+                Terrain.AddBox(st, new Vector3(0, -0.2f, 0.2f), new Vector3(1.3f, 0.7f, 1.6f));
+                foreach (float side in new[] { -0.95f, 0.95f })
+                {
+                    Terrain.AddBox(st, new Vector3(side, 0.35f, -0.9f), new Vector3(1.2f, 1.7f, 0.12f));
+                    Terrain.AddBox(st, new Vector3(side, -0.35f, 0.9f), new Vector3(0.45f, 0.12f, 0.45f));
+                }
+                break;
+            case "FlakGun": // one long barrel, its recoil cylinder over it, its breech behind, about the trunnions
+                st.SetColor(new Color(0.7f, 0.7f, 0.7f));
+                Terrain.AddBox(st, new Vector3(0, 0, -2.6f), new Vector3(0.22f, 0.22f, 5f));
+                Terrain.AddBox(st, new Vector3(0, 0, -5.2f), new Vector3(0.36f, 0.36f, 0.5f));
+                Terrain.AddBox(st, new Vector3(0, 0.26f, -0.9f), new Vector3(0.2f, 0.2f, 2.2f));
+                Terrain.AddBox(st, new Vector3(0, 0, 0.6f), new Vector3(0.5f, 0.5f, 1.1f));
+                st.SetColor(Colors.White);
                 break;
             case "Art":
                 Terrain.AddBox(st, new Vector3(0, 1.0f, 0), new Vector3(2.1f, 1.0f, 6.6f));
@@ -291,6 +326,18 @@ public partial class UnitsView : Node3D
             Box(-0.24f, 1.05f, -0.2f, 0.12f, 0.1f, 0.3f);
             st.SetColor(new Color(0.3f, 0.85f, 1f));
             Box(-0.24f, 1.11f, -0.2f, 0.06f, 0.03f, 0.2f);
+            st.SetColor(Colors.White);
+            return;
+        }
+        if (weapon == 6)
+        {
+            // the sniper: a long rifle with a big scope, a brimmed cover of rags over head and shoulders
+            Box(0.2f, hold, z - 0.35f, 0.08f, 0.11f, 0.8f);
+            Box(0.2f, hold + 0.01f, z - 1.1f, 0.045f, 0.045f, 0.9f);
+            Box(0.2f, hold + 0.12f, z - 0.3f, 0.08f, 0.08f, 0.36f);
+            st.SetColor(new Color(0.34f, 0.4f, 0.2f));
+            Box(0, stance == 2 ? 0.5f : stance == 1 ? 1.36f : 1.81f, stance == 2 ? -0.62f : stance == 1 ? -0.1f : 0, 0.4f, 0.07f, 0.42f);
+            Box(0, back + 0.12f, backZ - 0.02f, 0.58f, stance == 2 ? 0.1f : 0.4f, stance == 2 ? 0.5f : 0.1f);
             st.SetColor(Colors.White);
             return;
         }
@@ -505,7 +552,8 @@ public partial class UnitsView : Node3D
             Transform3D hull = new Transform3D(OnGround(p, tr.Yaw), p);
             tr.Hull = hull;
             bool gepard = tr.Kind == "Tank" && tr.Side == 1 && _net.Gun != null; // in the mission Red's tanks are the Gepards
-            Draw(gepard ? "Gepard" : tr.Kind, hull);
+            bool flak = tr.Kind == "Art" && tr.Side == 1 && _net.Gun != null; // and its guns the flak guns
+            Draw(gepard ? "Gepard" : flak ? "Flak" : tr.Kind, hull);
             if (!tr.Alive && _clock - tr.FellAt < 240 && _clock - tr.SmokedAt > 0.35f)
             {
                 tr.SmokedAt = _clock;
@@ -515,7 +563,36 @@ public partial class UnitsView : Node3D
             // the turret turns on the hull, and the barrel rises and falls in the turret
             float t = prevSlide < 1 ? 0 : Math.Min(slide, 1);
             float turretYaw = Mathf.LerpAngle(tr.TurretFrom, tr.TurretTo, t), lift = Mathf.Lerp(tr.GunFrom, tr.GunTo, t);
-            Transform3D turret = hull * new Transform3D(new Basis(Vector3.Up, tr.Yaw - turretYaw), tr.Kind == "Tank" ? new Vector3(0, 1.95f, 0) : new Vector3(0, 2.5f, 0.3f));
+            Transform3D turret = hull * new Transform3D(new Basis(Vector3.Up, tr.Yaw - turretYaw), tr.Kind == "Tank" ? new Vector3(0, 1.95f, 0) : flak ? new Vector3(0, 1.6f, 0) : new Vector3(0, 2.5f, 0.3f));
+            // an anti-aircraft gun on the gunship: its barrels on it (a flak gun's ahead of it by the shell's flight), else idle at the sky ahead
+            Vector3? sky = null;
+            if (tr.Alive && Craft != null && Craft.Visible)
+            {
+                float far = p.DistanceTo(Craft.GlobalPosition);
+                if (flak && far < 850) sky = Craft.GlobalPosition + Craft.Velocity * (far / 450);
+                else if (gepard) foreach ((Vector3 ff, Vector3 _, float _) in _net.Flak) if (ff.DistanceTo(p) < 15) sky = Craft.GlobalPosition;
+            }
+            if (sky is { } up)
+            {
+                Vector3 to = up - turret.Origin;
+                float want = Mathf.Atan2(to.X, -to.Z), wantLift = Mathf.Atan2(to.Y, new Vector2(to.X, to.Z).Length());
+                float ease = Mathf.Min(1, (float)GetProcessDeltaTime() * 4);
+                tr.SkyYaw = tr.SkyOn ? Mathf.LerpAngle(tr.SkyYaw, want, ease) : turretYaw;
+                tr.SkyLift = tr.SkyOn ? Mathf.Lerp(tr.SkyLift, wantLift, ease) : lift;
+                tr.SkyOn = true;
+            }
+            else if (!flak) tr.SkyOn = false; // a flak gun stays as it last pointed
+            if (tr.SkyOn)
+            {
+                turret = new Transform3D(new Basis(Vector3.Up, -tr.SkyYaw), turret.Origin);
+                lift = Mathf.Clamp(tr.SkyLift, -0.1f, 1.45f);
+            }
+            if (flak)
+            {
+                Draw("FlakMount", turret);
+                Draw("FlakGun", turret * new Transform3D(new Basis(Vector3.Right, lift), new Vector3(0, 0.35f, 0)));
+                continue;
+            }
             if (gepard)
             {
                 // its guns ride high, and the search radar turns while it lives
@@ -607,7 +684,7 @@ public partial class UnitsView : Node3D
             if (p.Client == _net.MyId || p.Seat is 1 or 2 || (aboard && (Craft == null || !Craft.Visible))) continue;
             seen.Add(p.Id);
             // the kit's weapon shows: rifle, machine gun, medic, leader, anti-tank
-            string look = p.Kit switch { "mg" => "Mg", "medic" => "Medic", "leader" => "Leader", "at" => "AtMan", "shield" => "ShieldMan", _ => "Inf" };
+            string look = p.Kit switch { "mg" => "Mg", "medic" => "Medic", "leader" => "Leader", "at" => "AtMan", "shield" => "ShieldMan", "sniper" => "Sniper", _ => "Inf" };
             if (_players.TryGetValue(p.Id, out (Node3D Node, Label3D Label) had) && _playerLook.TryGetValue(p.Id, out string was0) && was0 != look)
             {
                 ((MeshInstance3D)had.Node).Mesh = MeshFor(look);
@@ -643,7 +720,7 @@ public partial class UnitsView : Node3D
             // the shield bearer's force field, up while he is on his feet on foot
             bool field = p.Kit == "shield" && !p.Down && p.Bleed < 0 && p.Seat == 0;
             Node3D ff = v.Node.GetNodeOrNull<Node3D>("Field");
-            if (field && ff == null) { ff = ForceField.Make(strength: 0.7f); ff.Name = "Field"; v.Node.AddChild(ff); }
+            if (field && ff == null) { ff = ForceField.Make(0.8f); ff.Name = "Field"; v.Node.AddChild(ff); }
             if (ff != null) ff.Visible = field;
             v.Label.Text = p.Down ? $"{p.Name} (down)" : p.Name;
             v.Label.Visible = false; // the helmet display names them (HelmetHud)
@@ -823,16 +900,16 @@ public partial class UnitsView : Node3D
     /// <summary>Heavy weapons charging up: where, since when, for how long, whose.</summary>
     private readonly List<(Vector3 P, float T0, float Life, int Side)> _charges = new();
 
-    /// <summary>Where along a..b a round meets a shield bearer's shield (the server's ShieldHit), or -1.</summary>
-    private static float ShieldHit(Vector3 p, float yaw, Vector3 a, Vector3 b)
+    /// <summary>Where along a..b a round coming in from outside meets a shield bearer's dome about p (the server's ShieldHit), or -1.</summary>
+    private static float ShieldHit(Vector3 p, Vector3 a, Vector3 b)
     {
-        Vector3 fwd = new Vector3(Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)), right = new Vector3(Mathf.Cos(yaw), 0, Mathf.Sin(yaw));
-        Vector3 c = p + fwd * 0.75f + new Vector3(0, 1.0f, 0);
-        float da = (a - c).Dot(fwd), db = (b - c).Dot(fwd);
-        if (da == db || (da > 0) == (db > 0)) return -1;
-        float t = da / (da - db);
-        Vector3 q = a.Lerp(b, t) - c;
-        return Mathf.Abs(q.Dot(right)) <= 0.6f && Mathf.Abs(q.Y) <= 0.95f ? t : -1;
+        Vector3 o = a - p, d = b - a;
+        float qa = d.Dot(d), qb = o.Dot(d), qc = o.Dot(o) - ForceField.R * ForceField.R;
+        if (qc <= 0 || qb >= 0 || qa < 1e-9f) return -1;
+        float disc = qb * qb - qa * qc;
+        if (disc < 0) return -1;
+        float t = (-qb - Mathf.Sqrt(disc)) / qa;
+        return t <= 1 ? t : -1;
     }
 
     private void UpdateFx()
@@ -882,13 +959,14 @@ public partial class UnitsView : Node3D
             }
             float wall = _terrain.SegObstacle(a, b);
             if (wall >= 0 && wall < best) best = wall;
-            // the shield bearers' shields stop the enemy's rounds (as on the server: ShieldHit)
+            bool onDome = false;
+            // the shield bearers' domes stop the enemy's rounds (as on the server: ShieldHit)
             if (s.Side != 0)
                 foreach (PlayerView pl in _net.Players.Values)
                 {
                     if (pl.Kit != "shield" || pl.Down || pl.Bleed >= 0 || pl.Seat != 0) continue;
-                    float sh = ShieldHit(new Vector3(pl.X, pl.Y, pl.Z), pl.Yaw, a, b);
-                    if (sh >= 0 && sh < best) best = sh;
+                    float sh = ShieldHit(pl.Client == _net.MyId && LocalPlayer is { } mine ? mine : new Vector3(pl.X, pl.Y, pl.Z), a, b);
+                    if (sh >= 0 && sh < best) { best = sh; onDome = true; }
                 }
             s.Age += dt;
             Vector3 end = best <= 1 ? a.Lerp(b, best) : b;
@@ -906,6 +984,7 @@ public partial class UnitsView : Node3D
             {
                 if (s.Kind == "art") SpawnBlast(end, 0, 14);
                 else if (s.Kind is "tank" or "rocket") SpawnBlast(end, 0, 4);
+                else if (onDome) _smoke.Puff(end, Vector3.Zero, 0.15f, 0.9f, 0.25f, new Color(0.4f, 0.85f, 1f, 0.9f)); // a splash of light on the dome
                 else if (eyeAt.DistanceTo(end) < 500) _smoke.Puff(end, Vector3.Up * 1.5f, 0.15f, 0.7f, 0.7f, new Color(0.55f, 0.47f, 0.36f, 0.6f)); // it kicks up the dirt
                 _shells.RemoveAt(i);
                 continue;

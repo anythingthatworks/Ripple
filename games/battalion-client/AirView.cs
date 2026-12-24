@@ -7,7 +7,8 @@ namespace Battalion;
 /// <summary>
 /// The air war as the server reports it (NetAir): missiles from the off-map site (a hot glow with a smoke trail and a rising whistle), flares (white-hot
 /// falling balls), and the Gepards' bursts: each burst the server reports becomes a stream of tracer rounds from the two barrels that fly out at
-/// FlakSpeed (two seconds to cross the Gepard's range, sagging a little), so the sky fills with long strings of them, popping into black puffs where they end. The pilot hears the missile site's lock as a
+/// FlakSpeed (two seconds to cross the Gepard's range, sagging a little), so the sky fills with long strings of them, popping into black puffs where they end. A flak gun's
+/// shells are single bright slugs that follow the gunship and burst about it in a flash and a black cloud. The pilot hears the missile site's lock as a
 /// beeping tone: slow while its radar has him, fast while a missile is coming.
 /// </summary>
 public partial class AirView : Node3D
@@ -18,6 +19,9 @@ public partial class AirView : Node3D
     private Smoke _smoke;
     private readonly List<MeshInstance3D> _missiles = new(), _flares = new();
     private float _lastFlak = -1, _beep;
+    // flak shells in flight as last heard of: one that is gone from the server's list has burst where it was going
+    private readonly Dictionary<long, (Vector3 To, float F)> _shells = new();
+    private readonly List<long> _done = new();
     private StandardMaterial3D _hot, _white;
     // Gepard rounds in flight: where from, which way (aimed above the target by the sag), how far it goes, when it left (local clock)
     private readonly List<(Vector3 From, Vector3 Dir, float Dist, float T0)> _rounds = new();
@@ -83,6 +87,8 @@ public partial class AirView : Node3D
             if ((Engine.GetProcessFrames() + (ulong)i) % 3 == 0) _smoke.Puff(p, Vector3.Up, 0.8f, 3, 4, new Color(0.9f, 0.9f, 0.9f, 0.5f));
         }
         for (; i < _flares.Count; i++) _flares[i].Visible = false;
+        // the server started anew: its clock with it
+        foreach ((Vector3 _, Vector3 _, float t) in _net.Flak) if (t < _lastFlak - 5) _lastFlak = -1;
         // Gepard bursts: each once, as a stream of rounds from two barrels a metre and a half apart
         float clock = Godot.Time.GetTicksMsec() / 1000f;
         foreach ((Vector3 from, Vector3 to, float t) in _net.Flak)
@@ -126,6 +132,36 @@ public partial class AirView : Node3D
             float w = Math.Max(0.15f, eye.DistanceTo(p) / 350);
             float len = Math.Min(s, 11); // a third of the gap between rounds: dashes, not a beam
             mm.SetInstanceTransform(shown++, new Transform3D(Along(v, w, len), p - v * len * 0.5f));
+        }
+        // the flak guns' shells
+        float since = Math.Min(0.3f, (Godot.Time.GetTicksMsec() - _net.AirAt) / 1000f);
+        _done.Clear();
+        _done.AddRange(_shells.Keys);
+        foreach ((long id, Vector3 from, Vector3 to, float f0, float flight) in _net.FlakShells)
+        {
+            _done.Remove(id);
+            if (!_shells.ContainsKey(id))
+            {
+                _sounds.Play("cannon", from);
+                _smoke.Puff(from.Lerp(to, 6 / Math.Max(12, from.DistanceTo(to))), Vector3.Up * 2, 1, 5, 2.5f, new Color(0.75f, 0.73f, 0.7f, 0.6f));
+            }
+            _shells[id] = (to, f0);
+            if (shown >= mm.InstanceCount) continue;
+            Vector3 line = to - from;
+            Vector3 p = from + line * Math.Min(1, f0 + since / flight), v = line.Normalized();
+            float w = Math.Max(0.35f, eye.DistanceTo(p) / 220);
+            mm.SetInstanceTransform(shown++, new Transform3D(Along(v, w, 14), p - v * 7));
+        }
+        foreach (long id in _done)
+        {
+            (Vector3 at, float f) = _shells[id];
+            _shells.Remove(id);
+            if (f < 0.5f) continue; // the battle was started over
+            // it bursts by the gunship: within a few metres, never right in the crew's eyes
+            Vector3 o = new Vector3(MathF.Sin(id * 1.7f), 0.5f + 0.5f * MathF.Sin(id * 2.9f), MathF.Cos(id * 1.7f)).Normalized() * 11;
+            _units.SpawnBlast(at + o, 0, 6);
+            for (int k = 0; k < 6; k++)
+                _smoke.Puff(at + o + new Vector3(MathF.Sin(k * 2.1f), MathF.Cos(k * 1.3f), MathF.Sin(k * 3.7f)) * 1.5f, new Vector3(MathF.Sin(k * 2.1f), 0.3f, MathF.Cos(k * 2.1f)), 2, 7, 7, new Color(0.06f, 0.06f, 0.06f, 0.85f));
         }
         mm.VisibleInstanceCount = shown;
         foreach ((Vector3 _, Vector3 _, float t) in _net.Flak) _lastFlak = Math.Max(_lastFlak, t);

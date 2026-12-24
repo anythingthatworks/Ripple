@@ -85,6 +85,7 @@ void LandImpacts(World w, FireField field, ImmutableArray<Impact> impacts, long 
             if (d > 60 || h.Body == imp.Body && h.Unit == imp.Unit) continue;
             float dug = Math.Clamp(GroundY(w.M, w.C.HexMeters, h.To.X, h.To.Z) - h.To.Y, 0, 1);
             float hurt = BlastDamage(art, h.Kind, h.Stance, dug, d, Hash01(r.Seq * 1000 + (h.Body >= 0 ? h.Body : h.Unit), 27));
+            if (hurt > 0 && h.Kind == UnitType.Player && Shielded(field.Boxes, h.Side, imp.At, h.To)) continue; // under a dome
             if (hurt > 0 && (d < 2 || SegObstacle(field.Obs, burst, h.To + new Vector3(0, EyeUp(h.Stance), 0)) < 0)) Hurt(r, h.Unit, h.Body, hurt);
         }
         foreach ((int unit, float d) in near)

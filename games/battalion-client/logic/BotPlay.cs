@@ -7,6 +7,7 @@
 // zooming and drawing. "drag" drags a downed mate back to the start. "map" holds the hologram map out, pinging and drawing on it. "pilot", "rider", "chin" and "jumper" fly, ride, man the chin gun and jump out of the dropship (CraftBot).
 // "killlase" goes into the killhouse like "killhouse" but lases its men for the escort; "checker" fires and holds R to look at the rig.
 // "diver" tries the stances: a sprint and a dive prone, firing prone, crouched and standing.
+// "scope" stands aiming down its sights at the nearest enemy (with kit "at": its launcher at a flak gun first).
 // Four times a second it asks which of the nearest enemies it can see.
 void BotPlay(Written<long> FrameCount)
 {
@@ -47,6 +48,11 @@ void BotPlay(Written<long> FrameCount)
                 Look = map ? new Vector2(MathF.Sin(t * 0.7f) * 4, MathF.Cos(t * 0.5f) * 3) : Vector2.Zero, Wheel = map && phase < 15.4f ? 0.1f : map && phase > 19.6f ? -0.1f : 0,
             };
             if (phase is > 11 and < 15) c = c with { Tool = 1, AimPitchTo = phase < 11.8f ? -0.3f : -1.05f, Fire = phase < 11.8f, Zoom = false, Reload = phase is > 12 and < 12.1f or > 13 and < 14.8f }; // a burst, it swaps the magazine (a tap of R), then looks at it (R held)
+        }
+        else if (Args.Bot == "scope" && Seat == 0) // stands with the zoom held on the nearest enemy, a shot every few seconds
+        {
+            EnemyBody target = Server.Enemies.OrderBy(e => Server.Me.Kit == "at" && e.Kind == "Art" ? -1 : seen.Contains(e.Id) ? 0 : 1).ThenBy(e => Vector3.DistanceSquared(e.Position, Body.Player)).FirstOrDefault();
+            if (target is not null) c = c with { Tool = Server.Me.Kit == "at" ? 3 : 1, Aim = true, AimYawTo = YawTo(Body.Eye, target.Position), AimPitchTo = PitchTo(Body.Eye, target.Position), Zoom = t % 12 > 3, Fire = t % 4 < 0.2f };
         }
         else if (Args.Bot == "edge" && Seat == 0) c = c with { Aim = true, AimYawTo = MathF.PI, AimPitchTo = 0, Move = new Vector2(0, 1), Sprint = true }; // sprints south off the map (the killbox)
         else if (Args.Bot == "checker" && Seat == 0) // looks a little up, fires a burst, then holds R a while to look at the rig, again and again
@@ -96,7 +102,7 @@ void BotPlay(Written<long> FrameCount)
                 Crouch = (s > 13 && s < 13.2f) || (s > 18 && s < 18.2f), Fire = (s > 9 && s < 11) || (s > 15 && s < 17) || (s > 20 && s < 22),
             };
         }
-        else if (Args.Bot is "pilot" or "highpilot" or "leaver" or "lockpilot" or "rider" or "chin" or "jumper") (c, m) = CraftBot(Args.Bot, Server, Body, Seat, InCraft, m, t, dt, seen);
+        else if (Args.Bot is "pilot" or "highpilot" or "flakpilot" or "leaver" or "lockpilot" or "rider" or "chin" or "jumper") (c, m) = CraftBot(Args.Bot, Server, Body, Seat, InCraft, m, t, dt, seen);
         else if (Seat == 0)
         {
             float toVeh = Vector3.Distance(Body.Player, Body.Vehicle);

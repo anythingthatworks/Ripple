@@ -17,8 +17,9 @@ void Move(Written<float> DeltaTime)
     {
         if ((seat == 0 || seat is 6 or 7) && !HoloOut)
         {
-            LookYaw = c.Aim ? c.AimYawTo : LookYaw - c.Look.X * Sens;
-            LookPitch = Math.Clamp(c.Aim ? c.AimPitchTo : LookPitch - c.Look.Y * Sens, -1.45f, 1.45f);
+            float turn1 = Sens * (Server.Me.Kit == "sniper" && Tool == 1 ? 1 - 0.87f * Zoom : 1); // through the scope the mouse moves the view as much on the screen
+            LookYaw = c.Aim ? c.AimYawTo : LookYaw - c.Look.X * turn1;
+            LookPitch = Math.Clamp(c.Aim ? c.AimPitchTo : LookPitch - c.Look.Y * turn1, -1.45f, 1.45f);
             if (MagCheck)
             {
                 if (CheckPitch < -5) CheckPitch = LookPitch; // where he was looking, to go back to

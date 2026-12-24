@@ -55,6 +55,7 @@ public partial class Main
             if (args[i] == "--watch-gun") _gunAt = F();
             if (args[i] == "--watch-flak") _watchFlak = v == "1";
             if (args[i] == "--watch-gepard") _gepardAt = F();
+            if (args[i] == "--watch-gun") { _gepardAt = F(); _watchKind = "Art"; } // a flak gun
             if (args[i] == "--watch-heron") _heronAt = F();
             if (args[i] == "--watch-mates") _matesAt = F();
             if (args[i] == "--watch-town") _townAt = F();
@@ -102,6 +103,7 @@ public partial class Main
         if (_matesAt >= 0 && _clock > _matesAt)
         {
             System.Collections.Generic.List<PlayerView> others = _net.Players.Values.Where(p => p.Client != _net.MyId && p.Seat == 0 && !p.Down).ToList();
+            if (others.Any(p => p.Kit == "shield")) others = others.Where(p => p.Kit == "shield").Take(1).ToList(); // a dome, if there is one
             if (others.Count > 0)
             {
                 _matesAt = -1;
@@ -318,17 +320,18 @@ public partial class Main
     private float _escortAt = -1; // --watch-escort s: the debug camera follows the escort dropship from then on, from behind and above
     private float _townAt = -1, _insideAt = -1, _skyAt = -1; // --watch-sky s: over the nearest town, looking down // --watch-town s / --watch-inside s: the debug camera on the nearest town house, from the street or inside
     private float _matesAt = -1; // --watch-mates s: the debug camera in front of the other players, to see their kits
+    private string _watchKind = "Tank";
     private float _gepardAt = -1, _heronAt = -1; // --watch-heron s: the debug camera off the gunship's quarter
     private void WatchGepard()
     {
-        BodyView g = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1 && b.Kind == "Tank" && _units.Locate(b.Id) != null).OrderBy(b => b.Id).FirstOrDefault();
+        BodyView g = _net.Bodies.Values.Where(b => b.Alive && b.Side == 1 && b.Kind == _watchKind && _units.Locate(b.Id) != null).OrderBy(b => b.Id).FirstOrDefault();
         if (g == null) return;
         _gepardAt = -1;
         Vector3 p = _units.Locate(g.Id).Value;
         Vector3 eye = p + new Vector3(10, 0, 10);
         eye.Y = Mathf.Max(_terrain.HeightAt(eye.X, eye.Z), p.Y) + 5;
         _spectator.Enter(new Transform3D(Basis.Identity, eye).LookingAt(p + new Vector3(0, 2, 0), Vector3.Up));
-        Log($"watching a Gepard at ({p.X:0},{p.Y:0},{p.Z:0})");
+        Log($"watching a {_watchKind} at ({p.X:0},{p.Y:0},{p.Z:0})");
     }
 
     /// <summary>--pick s: a left click on the red body nearest the debug camera that is in view.</summary>

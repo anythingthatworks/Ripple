@@ -75,10 +75,10 @@ public partial class PlayerController : CharacterBody3D
     }
 
     private string _kitShown = "";
-    private Node3D _shield; // the shield bearer's shield, on his left arm (kit "shield"; shown on foot whatever he holds)
+    private Node3D _shield; // the shield bearer's dome, about his feet (kit "shield"; up on foot whatever he holds)
     /// <summary>Builds the kit's weapon in the hands: the rifleman's rifle, the machine gunner's heavy belt-fed gun (its ammunition box, a bipod folded
     /// under the barrel), the medic's short submachine gun, the leader's rifle with a scope and a grenade launcher under the barrel, the anti-tank
-    /// man's short carbine. _gunMag is what comes out at a reload.</summary>
+    /// man's short carbine, the sniper's long heavy rifle under a big scope. _gunMag is what comes out at a reload.</summary>
     public void SetKit(string kit)
     {
         if (kit == _kitShown || _gun == null) return;
@@ -119,16 +119,29 @@ public partial class PlayerController : CharacterBody3D
                 _gunMag = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.03f, 0.11f, 0.05f) }, Position = new Vector3(0, -0.08f, -0.06f), Rotation = new Vector3(0.25f, 0, 0), MaterialOverride = metal };
                 break;
             case "shield":
-                // a pistol in the right hand, and the force field before him (seen from inside: faint, brighter at its edges)
+                // a pistol in the right hand, and the dome round him (seen from inside: faint)
                 Part(new Vector3(0.035f, 0.05f, 0.16f), new Vector3(0, 0.02f, -0.02f), metal);
                 Part(new Vector3(0.03f, 0.09f, 0.04f), new Vector3(0, -0.04f, 0.04f), furniture);
                 _gunMag = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.022f, 0.08f, 0.03f) }, Position = new Vector3(0, -0.07f, 0.04f), MaterialOverride = metal };
                 if (_shield == null)
                 {
-                    _shield = new Node3D();
-                    _shield.AddChild(ForceField.Make(-1.55f, 0.35f, 0.78f, 0.9f, 0.18f)); // the eye 1.6 m up: the field from the ground to over his head
-                    _gun.GetParent().AddChild(_shield); // wherever the viewmodel is
+                    _shield = ForceField.Make(0.45f);
+                    AddChild(_shield); // about his feet
                 }
+                break;
+            case "sniper":
+                Part(new Vector3(0.045f, 0.07f, 0.34f), Vector3.Zero, metal);
+                Tube(0.013f, 0.62f, new Vector3(0, 0.012f, -0.48f), metal);                              // a long heavy barrel
+                Part(new Vector3(0.036f, 0.032f, 0.07f), new Vector3(0, 0.012f, -0.81f), metal);         // the muzzle brake
+                Tube(0.026f, 0.24f, new Vector3(0, 0.085f, -0.02f), metal);                              // the big scope
+                Tube(0.034f, 0.06f, new Vector3(0, 0.085f, -0.16f), metal);
+                Tube(0.031f, 0.01f, new Vector3(0, 0.085f, -0.193f), glass);
+                Part(new Vector3(0.05f, 0.09f, 0.24f), new Vector3(0, -0.015f, 0.28f), furniture);       // the stock and its cheek rest
+                Part(new Vector3(0.04f, 0.03f, 0.12f), new Vector3(0, 0.045f, 0.27f), furniture);
+                Part(new Vector3(0.05f, 0.045f, 0.26f), new Vector3(0, -0.02f, -0.28f), furniture);      // the long forend
+                Part(new Vector3(0.06f, 0.014f, 0.014f), new Vector3(0.045f, 0.02f, 0.07f), metal);      // the bolt handle
+                foreach (float s in new[] { -0.02f, 0.02f }) Part(new Vector3(0.01f, 0.01f, 0.22f), new Vector3(s, -0.03f, -0.52f), metal); // the bipod, folded
+                _gunMag = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.032f, 0.07f, 0.08f) }, Position = new Vector3(0, -0.065f, -0.05f), MaterialOverride = metal }; // a short box magazine
                 break;
             case "at":
                 Part(new Vector3(0.045f, 0.075f, 0.26f), Vector3.Zero, metal);                           // a short carbine
@@ -152,8 +165,8 @@ public partial class PlayerController : CharacterBody3D
     public void Command(PlayerCmd cmd)
     {
         _cmd = cmd;
-        _gun.Visible = cmd.Tool == 1;
-        if (_shield != null) _shield.Visible = _kitShown == "shield" && cmd.Eye > 0.9f; // dropped while he lies downed
+        _gun.Visible = cmd.Tool == 1 && !(_kitShown == "sniper" && Camera.Fov < 45); // his eye at the scope: only what it shows (HelmetHud)
+        if (_shield != null) _shield.Visible = _kitShown == "shield" && cmd.OnFoot && cmd.Eye > 0.4f; // dropped while he lies downed, and not up aboard
         _finder.Visible = cmd.Tool == 2;
         _tube.Visible = cmd.Tool == 3;
         Camera.Position = new Vector3(0, Mathf.Lerp(Camera.Position.Y, cmd.Eye, 0.12f), 0); // lower lying downed
@@ -221,7 +234,6 @@ public partial class PlayerController : CharacterBody3D
         _finder.Reparent(cam, false);
         _held.Reparent(cam, false);
         _tube.Reparent(cam, false);
-        _shield?.Reparent(cam, false);
     }
 
     public override void _PhysicsProcess(double delta)

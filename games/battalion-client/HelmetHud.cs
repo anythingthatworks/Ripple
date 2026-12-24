@@ -81,6 +81,7 @@ public partial class HelmetHud : Control
         if (me != null && me.Bleed >= 0 && !me.Down) Vignette(size, 0.25f + 0.15f * Mathf.Sin(t * 3));
         Vector3 eye = cam.GlobalPosition;
         if (Gunship > 0) GunshipMarks(cam, size, t);
+        if (me != null && me.Kit == "sniper" && me.Seat == 0 && !me.Down && cam.Fov < 25) Scope(size);
         bool medic = me != null && me.Kit == "medic";
 
         // the enemies the squad spotted that you cannot see: a small diamond (those in sight you see for yourself)
@@ -167,7 +168,21 @@ public partial class HelmetHud : Control
         }
     }
 
-    private static string KitTag(string kit) => kit switch { "mg" => "  MG", "at" => "  AT", "medic" => "  +MED", _ => "" };
+    private static string KitTag(string kit) => kit switch { "mg" => "  MG", "at" => "  AT", "medic" => "  +MED", "sniper" => "  SNIPER", "shield" => "  SHIELD", _ => "" };
+
+    /// <summary>The sniper's eye at his scope: a round view, black about it, fine posts in from its edge (the crosshair drifts inside it: Sway).</summary>
+    private void Scope(Vector2 size)
+    {
+        Vector2 mid = size / 2;
+        float r = size.Y * 0.47f, w = size.X;
+        Color black = new Color(0, 0, 0, 1), fine = new Color(0, 0, 0, 0.75f);
+        DrawArc(mid, r + w / 2, 0, Mathf.Tau, 128, black, w);
+        DrawArc(mid, r, 0, Mathf.Tau, 128, new Color(0, 0, 0, 0.5f), 10, true);
+        foreach (Vector2 d in new[] { Vector2.Left, Vector2.Right, Vector2.Down })
+            DrawLine(mid + d * r, mid + d * r * 0.55f, fine, 4);
+        foreach (Vector2 d in new[] { Vector2.Left, Vector2.Right, Vector2.Down, Vector2.Up })
+            DrawLine(mid + d * r * 0.55f, mid + d * r * 0.16f, fine, 1.2f);
+    }
 
     private void Text(Font font, Vector2 at, string text, Color c, int size)
     {

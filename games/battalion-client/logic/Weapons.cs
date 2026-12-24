@@ -121,12 +121,12 @@ void Weapons(Written<float> Time)
         // the rifle, or the machine gunner's machine gun: faster, and it scatters
         bool cannon = Seat == 2;
         bool mg = hands && kit == "mg";
-        NextFireAt = t + (cannon ? 0.35f : door ? 0.08f : mg ? 0.075f : kit == "shield" ? 0.2f : 0.13f); // the shield bearer's pistol: slower
+        NextFireAt = t + (cannon ? 0.35f : door ? 0.08f : mg ? 0.075f : kit == "shield" ? 0.2f : kit == "sniper" ? 1.4f : 0.13f); // the shield bearer's pistol: slower; the sniper works his bolt
         ShotsFired++;
         if (!cannon && !door) MagIn--;
         // the rifle fires from its muzzle, at what the crosshair is on (where the gun points: Sway; its tracer shows), and kicks the crosshair:
         // up and a little aside, less crouched or prone, and adds to its drift (Bloom)
-        Vector3 from = cannon ? Body.Muzzle : door ? Body.GunMuzzle : HandAt(Body.Eye, AimDir, 0.17f, 0.16f, 0.85f);
+        Vector3 from = cannon ? Body.Muzzle : door ? Body.GunMuzzle : kit == "sniper" && Zoom > 0.5f ? HandAt(Body.Eye, AimDir, 0, 0.06f, 1.2f) : HandAt(Body.Eye, AimDir, 0.17f, 0.16f, 0.85f); // (at the scope: just under the eye, so its tracer runs up the middle)
         Vector3 dir = cannon ? Body.MuzzleDir : door ? Body.GunDir : Vector3.Normalize(Body.Eye + GunDir * AimDist - from);
         if (hands && Seat == 0 && !InCraft)
         {
@@ -136,7 +136,7 @@ void Weapons(Written<float> Time)
             Bloom += MathF.Max(0, MathF.Min(f.Bloom * hold, 0.035f - Bloom));
         }
         // the door guns: heavy rounds (they hurt armour, without the cannon's burst), carried on with the gunship's speed
-        flying.Insert(0, new Round(FrameCount * 64 + (door ? 5 : 0), cannon || door, from + dir * 0.5f, dir * (cannon ? 300 : door ? 250 : 220) + (door ? Body.CraftVelocity : Vector3.Zero), 0, 0));
+        flying.Insert(0, new Round(FrameCount * 64 + (door ? 5 : 0), cannon || door, from + dir * 0.5f, dir * (cannon ? 300 : door ? 250 : kit == "sniper" ? 700 : 220) + (door ? Body.CraftVelocity : Vector3.Zero), 0, 0));
     }
     if (launcher && c.Fire && t >= NextFireAt && AtRockets > 0)
     {

@@ -20,13 +20,13 @@
     }
     if (!aboard) return (c, m);
     if (role == "leaver" && seat is 6 or 7 && m.StuckT > 30) return (c, m with { StuckT = m.StuckT + dt }); // "leaver" flew off and stood up: it stays in the bay, the gunship flying on alone
-    if (role is "pilot" or "highpilot" && seat is 4 or 5 or 7) return (c with { Mount = t % 2 < 0.2f }, m); // respawned on a gun or bench: up, to the cockpit
+    if (role is "pilot" or "highpilot" or "flakpilot" && seat is 4 or 5 or 7) return (c with { Mount = t % 2 < 0.2f }, m); // respawned on a gun or bench: up, to the cockpit
     m = m with { StuckT = m.StuckT + dt };
     if (seat == 6)
     {
         Vector3[] round = [new(-1.2f, 0.6f, 3.2f), new(1.2f, 0.6f, -2.0f), new(1.2f, 0.6f, 3.2f), new(-1.2f, 0.6f, -2.0f)];
-        bool settle = role is "pilot" or "highpilot" or "leaver" or "lockpilot" or "chin" || (role == "rider" && m.StuckT >= 8);
-        Vector3 goal = role is "pilot" or "highpilot" or "leaver" or "lockpilot" ? StationSpot(3) : role == "chin" ? StationSpot(8) : role == "jumper" ? (m.StuckT > 20 ? new Vector3(4, 0.6f, 0) : new Vector3(0.5f, 0.6f, 0)) : settle ? StationSpot(4) : round[(int)(m.StuckT / 2) % 4];
+        bool settle = role is "pilot" or "highpilot" or "flakpilot" or "leaver" or "lockpilot" or "chin" || (role == "rider" && m.StuckT >= 8);
+        Vector3 goal = role is "pilot" or "highpilot" or "flakpilot" or "leaver" or "lockpilot" ? StationSpot(3) : role == "chin" ? StationSpot(8) : role == "jumper" ? (m.StuckT > 20 ? new Vector3(4, 0.6f, 0) : new Vector3(0.5f, 0.6f, 0)) : settle ? StationSpot(4) : round[(int)(m.StuckT / 2) % 4];
         Vector3 to = goal - b.Aboard;
         float d = new Vector2(to.X, to.Z).Length();
         if (d < 0.8f && settle)
@@ -55,6 +55,13 @@
         float want = high ? 220 : 50;
         float lift = b.CraftAgl < want - 10 ? 1 : b.CraftAgl > want + 10 ? -0.6f : 0;
         c = c with { Move = new Vector2(0, b.CraftAgl < 25 ? 0 : 1), Lift = lift, Aim = true, AimYawTo = yaw };
+        // "flakpilot" flies at the nearest flak gun, low, and fires its chin guns and rockets at it once it is near
+        EnemyBody aa = role == "flakpilot" ? s.Enemies.Where(e => e.Kind == "Art").OrderBy(e => Vector3.Distance(e.Position, b.Craft)).FirstOrDefault() : null;
+        if (aa is not null)
+        {
+            float off = MathF.Abs(WrapAngle(YawTo(b.Craft, aa.Position) - b.CraftYaw)), away = Vector3.Distance(aa.Position, b.Craft);
+            c = c with { AimYawTo = YawTo(b.Craft, aa.Position), AimPitchTo = away < 900 ? PitchTo(b.Craft + new Vector3(0, 10, 0), aa.Position) : 0, Fire = off < 0.15f && away < 500, Zoom = off < 0.1f && away < 450 && t % 1 < 0.3f };
+        }
         if (role == "leaver" && m.StuckT > 30) c = c with { Mount = t % 2 < 0.2f }; // then it leaves the seat in flight
         if (high) c = c with { Flare = s.Craft.Lock == 2, Fire = t % 6 < 1, Zoom = t % 15 < 0.5f };
         // it looks down at a mate's lased spot ahead, if there is one (its guns snap to it), else a little down

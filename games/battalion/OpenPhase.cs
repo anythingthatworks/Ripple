@@ -5,8 +5,8 @@ void OpenPhase(World w, StrategyMap s, float before, Mission layout)
 {
     if (w.C.Mission)
     {
-        // the mission: Red's defences, once
-        if (!w.F[1].S.Deployed) MissionDeploy(w, layout);
+        // the mission: Red's defences, once (again if a new battle began in the same instant and took them away)
+        if (!w.F[1].S.Deployed || (w.T < 3 && !w.U.Any(u => u.Alive && u.Side == 1))) MissionDeploy(w, layout);
         foreach (FacW f in w.F) f.S = f.S with { Deployed = true };
         return;
     }

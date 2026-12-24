@@ -6,6 +6,7 @@
 //  it with 2 chances in 3. A hit costs MissileDamage.
 //  Gepards (Red's single tanks in the mission) see it within AaRange over open ground: AaSpinUp seconds to spin up (the pilot is warned), then a burst every
 //  0.6 s, each hitting more the nearer and slower it is.
+// now is the air war's own clock (AirClock), not battle time, which moves in half-second steps: the bursts are counted by it.
 // Returns the new arsenal, missiles, spin-ups, bursts and flares; damage is taken off Hp here.
 (Arsenal A, ImmutableArray<Missile> M, ImmutableSortedDictionary<int, float> Spin, ImmutableArray<Flak> Flak, ImmutableArray<Vector3> Flares)
     AirWar(HexMap m, Config c, float now, float dt, CraftState cs, Arsenal a, ImmutableArray<Missile> missiles, ImmutableArray<Vector3> flares,
